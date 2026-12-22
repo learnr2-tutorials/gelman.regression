@@ -1,0 +1,41 @@
+Package: gelman.regression
+Title: Tutorials for Regression and Other Stories
+Version: 0.1.0
+Authors@R:
+    c(
+    person(given = "David",
+           family = "Kane",
+           role = c("aut", "cre", "cph"),
+           email = "dave.kane@gmail.com",
+           comment = c(ORCID = "0000-0002-6660-3934")))
+Description: Collection of tutorials, one per chapter, accompanying 'Regression and Other Stories' by Andrew Gelman, Jennifer Hill, and Aki Vehtari. Students work through measurement, simulation, classical and Bayesian linear regression, diagnostics and cross-validation, transformations, logistic and generalized linear models, study design, poststratification and imputation, causal inference, and multilevel and nonlinear models in R, using AI to build an analysis in their own Quarto document. Built with the 'learnr2' package.
+Depends: R (>= 4.1.0)
+License: MIT + file LICENSE
+Encoding: UTF-8
+Roxygen: list(markdown = TRUE)
+Config/testthat/edition: 3
+BugReports: https://github.com/learnr2-tutorials/gelman.regression/issues
+URL: https://learnr2-tutorials.github.io/gelman.regression/, https://github.com/learnr2-tutorials/gelman.regression
+Imports:
+    learnr2
+Suggests:
+    AER,
+    HistData,
+    MASS,
+    MatchIt,
+    WeightIt,
+    babynames,
+    broom,
+    broom.mixed,
+    knitr,
+    lme4,
+    loo,
+    patchwork,
+    quarto,
+    rstanarm,
+    scales,
+    testthat,
+    tidyverse
+SystemRequirements: Quarto command line tool
+    (https://github.com/quarto-dev/quarto-cli).
+Config/roxygen2/version: 8.1.2
