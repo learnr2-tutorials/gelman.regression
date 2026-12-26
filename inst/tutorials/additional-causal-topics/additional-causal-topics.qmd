@@ -1,0 +1,1308 @@
+---
+title: "Additional Topics in Causal Inference"
+subtitle: "Instrumental variables, local average treatment effects, and regression discontinuity designs."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 21
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(tidyverse)
+library(AER)
+library(rstanarm)
+library(broom)
+library(scales)
+
+dir.create("data", showWarnings = FALSE)
+ses_src <- system.file("tutorials", "randomized-experiments", "data", "sesame.csv", package = "gelman.regression")
+if (!nzchar(ses_src)) {
+  ses_src <- "../randomized-experiments/data/sesame.csv"
+}
+file.copy(ses_src, "data/sesame.csv", overwrite = TRUE)
+
+sesame <- read_csv("data/sesame.csv", show_col_types = FALSE)
+chile <- read_csv("data/chile.csv", show_col_types = FALSE) |>
+  mutate(running = (read88 + math88) / 2 - cutoff)
+
+fit_rd5 <- stan_glm(
+  read92 ~ eligible * running + read88 + math88,
+  data = filter(chile, abs(running) <= 5),
+  chains = 2,
+  iter = 1000,
+  refresh = 0,
+  seed = 1
+)
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers Chapter 21: Additional Topics in Causal Inference from [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/) by [Andrew Gelman](https://sites.stat.columbia.edu/gelman/), Jennifer Hill, and Aki Vehtari. You will learn how to identify local causal effects when treatment assignment is not ignorable, using randomized encouragement as an instrumental variable and administrative score cutoffs as a regression discontinuity.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `additional-causal-topics`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"Additional Topics in Causal Inference"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named additional-causal-topics. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"Additional Topics in Causal Inference\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+Standard observational regressions require treatment receipt to be ignorable given measured baseline covariates, an assumption that breaks whenever unmeasured motivation or need drives participation. Quasi-experimental designs replace full-sample treatment ignorability with narrower design features, such as a randomly assigned encouragement or a known eligibility threshold, recovering credible causal estimates for a well-defined local subgroup.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads **[tidyverse](https://www.tidyverse.org/)**, **[AER](https://cran.r-project.org/package=AER)**, **[rstanarm](https://mc-stan.org/rstanarm/)**, **[broom](https://broom.tidymodels.org/)**, and **[scales](https://scales.r-lib.org/)**, with `#| message: false` so startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads tidyverse, AER, rstanarm, broom, and scales, with #| message: false so startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(tidyverse)
+library(AER)
+library(rstanarm)
+library(broom)
+library(scales)
+```
+
+###
+
+Loading **tidyverse** attaches **[readr](https://readr.tidyverse.org/)**, **[dplyr](https://dplyr.tidyverse.org/)**, **[tidyr](https://tidyr.tidyverse.org/)**, **[purrr](https://purrr.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)** for summarizing compliance strata and plotting threshold jumps, while **broom** and **scales** tidy model fits and format axis labels. For causal estimation, **AER** fits two-stage least squares with properly adjusted residual variances, and **rstanarm** fits Bayesian local linear regressions around policy cutoffs.
+
+### Exercise 3
+
+Create a `data` directory at the top level of the `additional-causal-topics` repo.
+
+In the bash Terminal, run `ls`. CP/CR.
+
+```{r}
+#| label: introduction-3
+#| echo: false
+learnr2::question(
+  "Create a data directory at the top level of the additional-causal-topics repo. In the bash Terminal, run ls. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+additional-causal-topics $ ls
+analysis.html  analysis.qmd  data
+```
+
+###
+
+Quantitative policy work distinguishes forward questions about *effects of causes* (how much a specific intervention shifts an outcome) from reverse questions about *causes of effects* (why an unexpected regional cluster or earnings gap appeared). Reverse causal puzzles act as implicit model checks: spotting an unexplained pattern generates concrete candidate interventions whose forward effects can be estimated through experiments or quasi-experiments.
+
+## Instrumental variables and noncompliance
+
+When investigators cannot force participants to take or avoid an exposure $T$, they can sometimes randomize encouragement $z$ and use it as an instrumental variable. Using data on `240` preschoolers from the *Sesame Street* encouragement trial, this section separates compliers from always-takers and never-takers, computes the Wald ratio and covariate-adjusted two-stage least squares estimates, and shows why weak instruments magnify tiny assumption failures.
+
+### Exercise 1
+
+Download `sesame.csv` from `https://github.com/learnr2-tutorials/gelman.regression/raw/refs/heads/main/inst/tutorials/randomized-experiments/data/sesame.csv` into your `data/` directory.
+
+In the bash Terminal, run `ls data`. CP/CR.
+
+```{r}
+#| label: instrumental-variables-and-noncompliance-1
+#| echo: false
+learnr2::question(
+  "Download sesame.csv from https://github.com/learnr2-tutorials/gelman.regression/raw/refs/heads/main/inst/tutorials/randomized-experiments/data/sesame.csv into your data/ directory. In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+additional-causal-topics $ ls data
+sesame.csv
+```
+
+###
+
+Conducted by the Educational Testing Service in `1970`, the *Sesame Street* study could neither force preschoolers to watch television nor block control families from tuning in to a public broadcast. Researchers instead randomized household and classroom encouragement (`encouraged`) across `240` children at five U.S. study sites and measured alphabet recognition before (`prelet`) and after (`postlet`) the season.
+
+### Exercise 2
+
+Add a new working chunk to `analysis.qmd` that reads `data/sesame.csv` without column-type messages, selects the nine core variables (`id`, `site`, `setting`, `age`, `encouraged`, `viewcat`, `watched`, `prelet`, and `postlet`), and displays their column types and initial values. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: instrumental-variables-and-noncompliance-2
+#| echo: false
+learnr2::question(
+  "Add a new working chunk to analysis.qmd that reads data/sesame.csv without column-type messages, selects the nine core variables (id, site, setting, age, encouraged, viewcat, watched, prelet, and postlet), and displays their column types and initial values. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: instrumental-variables-and-noncompliance-2-answer
+#| echo: true
+read_csv("data/sesame.csv", show_col_types = FALSE) |>
+  select(id, site, setting, age, encouraged, viewcat, watched, prelet, postlet) |>
+  glimpse()
+```
+
+###
+
+Full `sesame.csv` spans `32` columns across `240` children with zero missing values. Weekly viewing frequency `viewcat` runs from `1` (rarely watched) through `4` (more than five sessions per week), while `watched` (duplicated in the file as `regular`) treats category `1` as non-viewing (`0`) and categories `2` through `4` as regular viewing (`1`).
+
+### Exercise 3
+
+Replace the code in that chunk so it saves `data/sesame.csv` as `sesame` and counts children across `encouraged`, `viewcat`, and `watched`, adding a column `pct_arm` giving each category's percentage within its `encouraged` group rounded to `1` decimal place. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: instrumental-variables-and-noncompliance-3
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so it saves data/sesame.csv as sesame and counts children across encouraged, viewcat, and watched, adding a column pct_arm giving each category's percentage within its encouraged group rounded to 1 decimal place. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: instrumental-variables-and-noncompliance-3-answer
+#| echo: true
+sesame <- read_csv("data/sesame.csv", show_col_types = FALSE)
+
+sesame |>
+  count(encouraged, viewcat, watched) |>
+  mutate(pct_arm = round(100 * n / sum(n), 1), .by = encouraged)
+```
+
+###
+
+Noncompliance runs in both directions: `48` of the `88` unencouraged children (`14.8% + 19.3% + 20.5% = 54.5%`) watched regularly anyway, while `14` of the `152` encouraged children (`9.2%`) remained in rare-viewing category `1`. Collapsing `viewcat` into binary `watched` is also essential for identification because a single binary instrument (`encouraged`) cannot separately identify distinct dosage effects across categories `2`, `3`, and `4` without extra parametric assumptions.
+
+### Exercise 4
+
+Remove the category breakdown from that chunk so `sesame` stays stored silently, then add a new working chunk below it that summarizes `sesame` by `encouraged` (`0` then `1`), reporting child count `n`, regular-viewing share `watch_rate`, rare-viewing share `rare_rate`, mean pre-test score `mean_prelet`, and mean post-test score `mean_postlet`, rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: instrumental-variables-and-noncompliance-4
+#| echo: false
+learnr2::question(
+  "Remove the category breakdown from that chunk so sesame stays stored silently, then add a new working chunk below it that summarizes sesame by encouraged (0 then 1), reporting child count n, regular-viewing share watch_rate, rare-viewing share rare_rate, mean pre-test score mean_prelet, and mean post-test score mean_postlet, rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: instrumental-variables-and-noncompliance-4-answer
+#| echo: true
+sesame |>
+  summarize(
+    n = n(),
+    watch_rate = mean(watched),
+    rare_rate = 1 - mean(watched),
+    mean_prelet = mean(prelet),
+    mean_postlet = mean(postlet),
+    .by = encouraged
+  ) |>
+  arrange(encouraged) |>
+  mutate(across(where(is.numeric) & !n, ~ round(.x, 3)))
+```
+
+###
+
+Under *monotonicity* (ruling out *defiers* who watch only if discouraged), `54.5%` of children are *always-takers* (`watch_rate = 0.545` when `encouraged = 0`), `9.2%` are *never-takers* (`rare_rate = 0.092` when `encouraged = 1`), and the remaining `36.2%` (`0.908 - 0.545 = 0.362`) are *compliers* whose viewing follows encouragement. Notice too that `mean_prelet` starts `1.7` points lower among encouraged children (`15.3` vs `17.0`), signaling unequal encouragement probabilities across baseline groups.
+
+### Exercise 5
+
+Replace the code in the working chunk to compare four unadjusted regressions on `sesame`—the first stage (`watched` on `encouraged`), the reduced-form intent-to-treat effect (`postlet` on `encouraged`), the Wald instrumental-variables model (`postlet` on `watched` instrumented by `encouraged`), and naive ordinary least squares (`postlet` on `watched`)—displaying `estimand`, `estimate`, `std.error`, and `statistic` rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: instrumental-variables-and-noncompliance-5
+#| echo: false
+learnr2::question(
+  "Replace the code in the working chunk to compare four unadjusted regressions on sesame---the first stage (watched on encouraged), the reduced-form intent-to-treat effect (postlet on encouraged), the Wald instrumental-variables model (postlet on watched instrumented by encouraged), and naive ordinary least squares (postlet on watched)---displaying estimand, estimate, std.error, and statistic rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: instrumental-variables-and-noncompliance-5-answer
+#| echo: true
+bind_rows(
+  tidy(lm(watched ~ encouraged, data = sesame)) |>
+    filter(term == "encouraged") |>
+    mutate(estimand = "First stage (watched ~ encouraged)"),
+  tidy(lm(postlet ~ encouraged, data = sesame)) |>
+    filter(term == "encouraged") |>
+    mutate(estimand = "Reduced-form ITT (postlet ~ encouraged)"),
+  tidy(ivreg(postlet ~ watched | encouraged, data = sesame)) |>
+    filter(term == "watched") |>
+    mutate(estimand = "Wald IV / CACE (ITT / First stage)"),
+  tidy(lm(postlet ~ watched, data = sesame)) |>
+    filter(term == "watched") |>
+    mutate(estimand = "Naive OLS (postlet ~ watched)")
+) |>
+  select(estimand, estimate, std.error, statistic) |>
+  mutate(across(where(is.numeric), ~ round(.x, 2)))
+```
+
+###
+
+Under the *exclusion restriction* (zero direct encouragement effect on always-takers and never-takers), dividing the `2.88`-point reduced-form ITT by the `0.36` first-stage complier share ($t = 7.10$, $F = 50.5$) yields the Wald *complier average causal effect* (CACE) of `7.93` points (`SE = 4.61`). Naive least squares (`12.69`, `SE = 1.90`) looks deceptively precise yet mixes causal viewing gains with baseline advantages of self-selected viewers.
+
+### Exercise 6
+
+Investigate why `mean_prelet` differed across encouragement arms in Exercise 4. Replace the code in the working chunk to summarize `sesame` across its five study sites (`site`), reporting `n`, encouragement percentage `pct_enc`, viewing percentage `pct_watch`, `mean_pre`, and `mean_post`, rounded to `1` decimal place. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: instrumental-variables-and-noncompliance-6
+#| echo: false
+learnr2::question(
+  "Investigate why mean_prelet differed across encouragement arms in Exercise 4. Replace the code in the working chunk to summarize sesame across its five study sites (site), reporting n, encouragement percentage pct_enc, viewing percentage pct_watch, mean_pre, and mean_post, rounded to 1 decimal place. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: instrumental-variables-and-noncompliance-6-answer
+#| echo: true
+sesame |>
+  summarize(
+    n = n(),
+    pct_enc = 100 * mean(encouraged),
+    pct_watch = 100 * mean(watched),
+    mean_pre = mean(prelet),
+    mean_post = mean(postlet),
+    .by = site
+  ) |>
+  arrange(site) |>
+  mutate(across(where(is.numeric) & !c(site, n), ~ round(.x, 1)))
+```
+
+###
+
+Randomization took place *within* sites and settings at unequal rates: `78.1%` of children were encouraged in low-scoring Site `3` (`mean_pre = 13.3`, `mean_post = 20.0`) compared with only `53.3%` in Site `1` (`mean_pre = 17.6`) and `46.5%` in Site `4` (`mean_pre = 14.4`). Because instrument ignorability holds only conditional on these randomization blocks, omitting `site` biased the unadjusted `2.88` ITT and `7.93` Wald ratio downward.
+
+### Exercise 7
+
+Verify how two-stage least squares incorporates baseline controls and adjusts standard errors across both stages. Replace the code in the working chunk to fit manual Stage 1 (`watched` on `encouraged`, `prelet`, and categorical `site`) and Stage 2 (`postlet` on predicted `watched_hat`, `prelet`, and categorical `site`), comparing its `watched_hat` row against **AER** two-stage least squares (`postlet` on `watched`, `prelet`, and categorical `site` instrumented by `encouraged`, `prelet`, and categorical `site`), rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: instrumental-variables-and-noncompliance-7
+#| echo: false
+learnr2::question(
+  "Verify how two-stage least squares incorporates baseline controls and adjusts standard errors across both stages. Replace the code in the working chunk to fit manual Stage 1 (watched on encouraged, prelet, and categorical site) and Stage 2 (postlet on predicted watched_hat, prelet, and categorical site), comparing its watched_hat row against AER two-stage least squares (postlet on watched, prelet, and categorical site instrumented by encouraged, prelet, and categorical site), rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: instrumental-variables-and-noncompliance-7-answer
+#| echo: true
+stage1 <- lm(watched ~ encouraged + prelet + factor(site), data = sesame)
+stage2_naive <- sesame |>
+  mutate(watched_hat = fitted(stage1)) |>
+  lm(postlet ~ watched_hat + prelet + factor(site), data = _)
+iv_site <- ivreg(
+  postlet ~ watched + prelet + factor(site) | encouraged + prelet + factor(site),
+  data = sesame
+)
+
+bind_rows(
+  tidy(stage2_naive, conf.int = TRUE) |>
+    filter(term == "watched_hat") |>
+    mutate(method = "Manual Stage 2 (naive SE)"),
+  tidy(iv_site, conf.int = TRUE) |>
+    filter(term == "watched") |>
+    mutate(method = "Two-stage least squares (adjusted SE)")
+) |>
+  select(method, estimate, std.error, conf.low, conf.high) |>
+  mutate(across(where(is.numeric), ~ round(.x, 2)))
+```
+
+###
+
+Controlling for `prelet` and `site` in *both* stages raises the estimated complier effect from `7.93` to `12.96` (`13.0` rounded) points in both fits. Manual Stage 2 reports the wrong standard error (`3.78` vs `3.61`) because residual variance must be evaluated against observed `watched` rather than smoothed Stage 1 predictions `watched_hat`.
+
+### Exercise 8
+
+Add classroom versus home `setting` alongside `prelet` and categorical `site` to compare four estimators side by side: `"1. Adjusted ITT (encouraged)"`, `"2. Adjusted Naive OLS (watched)"`, `"3. 2SLS (prelet + site)"`, and `"4. 2SLS (prelet + site + setting)"`, displaying `estimator`, `estimate`, `std.error`, `conf.low`, and `conf.high` (`95%` confidence intervals) rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: instrumental-variables-and-noncompliance-8
+#| echo: false
+learnr2::question(
+  "Add classroom versus home setting alongside prelet and categorical site to compare four estimators side by side: \"1. Adjusted ITT (encouraged)\", \"2. Adjusted Naive OLS (watched)\", \"3. 2SLS (prelet + site)\", and \"4. 2SLS (prelet + site + setting)\", displaying estimator, estimate, std.error, conf.low, and conf.high (95% confidence intervals) rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: instrumental-variables-and-noncompliance-8-answer
+#| echo: true
+bind_rows(
+  tidy(lm(postlet ~ encouraged + prelet + factor(site) + setting, data = sesame), conf.int = TRUE) |>
+    filter(term == "encouraged") |>
+    mutate(estimator = "1. Adjusted ITT (encouraged)"),
+  tidy(lm(postlet ~ watched + prelet + factor(site) + setting, data = sesame), conf.int = TRUE) |>
+    filter(term == "watched") |>
+    mutate(estimator = "2. Adjusted Naive OLS (watched)"),
+  tidy(ivreg(postlet ~ watched + prelet + factor(site) | encouraged + prelet + factor(site), data = sesame), conf.int = TRUE) |>
+    filter(term == "watched") |>
+    mutate(estimator = "3. 2SLS (prelet + site)"),
+  tidy(ivreg(postlet ~ watched + prelet + factor(site) + setting | encouraged + prelet + factor(site) + setting, data = sesame), conf.int = TRUE) |>
+    filter(term == "watched") |>
+    mutate(estimator = "4. 2SLS (prelet + site + setting)")
+) |>
+  select(estimator, estimate, std.error, conf.low, conf.high) |>
+  mutate(across(where(is.numeric), ~ round(.x, 2)))
+```
+
+###
+
+Adjusting for `prelet`, `site`, and `setting` yields a `4.81`-point intent-to-treat gain (`95%` CI `[2.08, 7.54]`) per encouraged child and a `14.04`-point CACE (`SE = 3.89`, `95%` CI `[6.41, 21.67]`) among induced viewers, exceeding naive adjusted OLS (`9.86`). Reporting both `4.81` (policy-wide outreach impact) and `14.04` (local effect on the `36%` complier subgroup) clarifies what an outreach campaign delivers versus what regular viewing achieves for marginal viewers.
+
+### Exercise 9
+
+Test how sensitive instrumental-variables estimates are when encouragement leaks a direct effect `alpha` onto never-takers (for instance, parents reading extra books after receiving promotional flyers), creating bias $\alpha \cdot \Pr(\text{never-taker}) / \Pr(\text{complier})$. Replace the code in the working chunk to evaluate `alpha = c(0, 1, 2, 4)` around true CACE `14.04` for `"Sesame (36.2%)"` (`p_comp = 0.362`, `p_never = 0.092`) versus `"Weak IV (5.0%)"` (`p_comp = 0.050`, `p_never = 0.850`), printing `instrument`, `alpha`, `p_comp`, `p_never`, `bias`, and `est_cace` rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: instrumental-variables-and-noncompliance-9
+#| echo: false
+learnr2::question(
+  "Test how sensitive instrumental-variables estimates are when encouragement leaks a direct effect alpha onto never-takers (for instance, parents reading extra books after receiving promotional flyers), creating bias alpha * Pr(never-taker) / Pr(complier). Replace the code in the working chunk to evaluate alpha = c(0, 1, 2, 4) around true CACE 14.04 for \"Sesame (36.2%)\" (p_comp = 0.362, p_never = 0.092) versus \"Weak IV (5.0%)\" (p_comp = 0.050, p_never = 0.850), printing instrument, alpha, p_comp, p_never, bias, and est_cace rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: instrumental-variables-and-noncompliance-9-answer
+#| echo: true
+expand_grid(
+  instrument = c("Sesame (36.2%)", "Weak IV (5.0%)"),
+  alpha = c(0, 1, 2, 4)
+) |>
+  mutate(
+    p_comp = if_else(instrument == "Sesame (36.2%)", 0.362, 0.050),
+    p_never = if_else(instrument == "Sesame (36.2%)", 0.092, 0.850),
+    bias = alpha * p_never / p_comp,
+    est_cace = 14.04 + bias
+  ) |>
+  mutate(across(c(bias, est_cace), ~ round(.x, 2)))
+```
+
+###
+
+Because compliers (`36.2%`) outnumber never-takers (`9.2%`) nearly four to one in *Sesame Street*, a `2`-point direct parent-reading effect adds just `0.51` points of bias (`14.55` vs `14.04`). Under a weak `5.0%`-complier instrument with `85.0%` never-takers, dividing by `0.050` magnifies that identical `2`-point exclusion-restriction leak `17`-fold into `+34.00` points of bias (`48.04` apparent CACE).
+
+### Exercise 10
+
+Inspect how first-stage viewing inducement and letter-score gains vary across the five study sites. Replace the code in the working chunk to compute `gain = postlet - prelet` and summarize within each `site` the child count `n`, the encouragement difference in viewing (`first_stage`), the encouragement difference in raw `postlet` (`itt_postlet`), and the encouragement difference in `gain` (`itt_gain`), rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: instrumental-variables-and-noncompliance-10
+#| echo: false
+learnr2::question(
+  "Inspect how first-stage viewing inducement and letter-score gains vary across the five study sites. Replace the code in the working chunk to compute gain = postlet - prelet and summarize within each site the child count n, the encouragement difference in viewing (first_stage), the encouragement difference in raw postlet (itt_postlet), and the encouragement difference in gain (itt_gain), rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: instrumental-variables-and-noncompliance-10-answer
+#| echo: true
+sesame |>
+  mutate(gain = postlet - prelet) |>
+  summarize(
+    n = n(),
+    first_stage = mean(watched[encouraged == 1]) - mean(watched[encouraged == 0]),
+    itt_postlet = mean(postlet[encouraged == 1]) - mean(postlet[encouraged == 0]),
+    itt_gain = mean(gain[encouraged == 1]) - mean(gain[encouraged == 0]),
+    .by = site
+  ) |>
+  arrange(site) |>
+  mutate(across(c(first_stage, itt_postlet, itt_gain), ~ round(.x, 2)))
+```
+
+###
+
+First-stage inducement stays positive across every single site—ranging from `0.13` in high-viewing Site `2` up to `0.63` in Site `4` and `0.86` in Site `5`—reassuring us against reverse-direction mechanisms that would violate monotonicity. Sites with large viewing lifts like Site `4` (`first_stage = 0.63`) and Site `5` (`0.86`) also register strong `9.42`-point and `6.00`-point letter-gain lifts.
+
+### Exercise 11
+
+Make a rough horizontal interval plot in the working chunk comparing `95%` confidence intervals (`estimate`, `conf.low`, `conf.high`) across three estimands—`"Intent-to-Treat (Encouraged)"`, `"Naive OLS (Watched)"`, and `"2SLS / CACE (Compliers)"`—contrasting `"Unadjusted"` fits against `"Adjusted (Pre-test + Site + Setting)"` fits alongside a dashed vertical reference line at `0`. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: instrumental-variables-and-noncompliance-11
+#| echo: false
+learnr2::question(
+  "Make a rough horizontal interval plot in the working chunk comparing 95% confidence intervals (estimate, conf.low, conf.high) across three estimands---\"Intent-to-Treat (Encouraged)\", \"Naive OLS (Watched)\", and \"2SLS / CACE (Compliers)\"---contrasting \"Unadjusted\" fits against \"Adjusted (Pre-test + Site + Setting)\" fits alongside a dashed vertical reference line at 0. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: instrumental-variables-and-noncompliance-11-answer
+#| echo: true
+#| fig-alt: "Horizontal interval plot comparing 95% confidence intervals for Intent-to-Treat, Naive OLS, and 2SLS / CACE estimates of Sesame Street letter-score gains under unadjusted and covariate-adjusted specifications. Covariate adjustment shifts Intent-to-Treat and 2SLS upward away from zero while pulling Naive OLS downward, with 2SLS intervals wider than ITT and OLS."
+est_df <- bind_rows(
+  tidy(lm(postlet ~ encouraged, data = sesame), conf.int = TRUE) |>
+    filter(term == "encouraged") |>
+    mutate(spec = "Unadjusted", estimand = "Intent-to-Treat (Encouraged)"),
+  tidy(lm(postlet ~ encouraged + prelet + factor(site) + setting, data = sesame), conf.int = TRUE) |>
+    filter(term == "encouraged") |>
+    mutate(spec = "Adjusted (Pre-test + Site + Setting)", estimand = "Intent-to-Treat (Encouraged)"),
+  tidy(lm(postlet ~ watched, data = sesame), conf.int = TRUE) |>
+    filter(term == "watched") |>
+    mutate(spec = "Unadjusted", estimand = "Naive OLS (Watched)"),
+  tidy(lm(postlet ~ watched + prelet + factor(site) + setting, data = sesame), conf.int = TRUE) |>
+    filter(term == "watched") |>
+    mutate(spec = "Adjusted (Pre-test + Site + Setting)", estimand = "Naive OLS (Watched)"),
+  tidy(ivreg(postlet ~ watched | encouraged, data = sesame), conf.int = TRUE) |>
+    filter(term == "watched") |>
+    mutate(spec = "Unadjusted", estimand = "2SLS / CACE (Compliers)"),
+  tidy(ivreg(postlet ~ watched + prelet + factor(site) + setting | encouraged + prelet + factor(site) + setting, data = sesame), conf.int = TRUE) |>
+    filter(term == "watched") |>
+    mutate(spec = "Adjusted (Pre-test + Site + Setting)", estimand = "2SLS / CACE (Compliers)")
+)
+
+ggplot(est_df, aes(x = estimate, y = estimand, color = spec)) +
+  geom_vline(xintercept = 0, linetype = "dashed") +
+  geom_pointrange(
+    aes(xmin = conf.low, xmax = conf.high),
+    position = position_dodge(width = 0.5)
+  )
+```
+
+###
+
+Plotting all six intervals together makes two structural trade-offs immediately visible: blocking on `site`, `setting`, and `prelet` eliminates cross-site randomization imbalance (moving unadjusted `7.93` `[-1.09, 16.96]` cleanly above zero to `14.04` `[6.41, 21.67]`), while rescaling the ITT by the `0.36` complier fraction nearly triples interval width relative to `4.81` `[2.08, 7.54]`.
+
+### Exercise 12
+
+Polish that causal estimator comparison into a publication-ready graphic. Order the y-axis from `"Intent-to-Treat (Encouraged)"` at the bottom through `"Naive OLS (Watched)"` to `"2SLS / CACE (Compliers)"` at the top, format the x-axis in score points (`suffix = " pts"`), place the legend at the top, apply `theme_minimal()`, and add a declarative title, a takeaway subtitle citing the adjusted `14.04`-point CACE (`95%` CI `[6.41, 21.67]`) versus `4.81` ITT (`[2.08, 7.54]`), clear labels, and a source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: instrumental-variables-and-noncompliance-12
+#| echo: false
+learnr2::question(
+  "Polish that causal estimator comparison into a publication-ready graphic. Order the y-axis from \"Intent-to-Treat (Encouraged)\" at the bottom through \"Naive OLS (Watched)\" to \"2SLS / CACE (Compliers)\" at the top, format the x-axis in score points (suffix = \" pts\"), place the legend at the top, apply theme_minimal(), and add a declarative title, a takeaway subtitle citing the adjusted 14.04-point CACE (95% CI [6.41, 21.67]) versus 4.81 ITT ([2.08, 7.54]), clear labels, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: instrumental-variables-and-noncompliance-12-answer
+#| echo: true
+#| fig-alt: "Horizontal point-and-interval chart comparing unadjusted and covariate-adjusted 95% confidence intervals across Intent-to-Treat, Naive OLS, and 2SLS / CACE estimators in the 240-child Sesame Street study. Adjusting for baseline letter scores, site, and setting lifts the 2SLS complier effect from 7.93 to 14.04 points (95% CI [6.41, 21.67]), compared with 9.86 points for Naive OLS and 4.81 points ([2.08, 7.54]) for Intent-to-Treat."
+est_df <- bind_rows(
+  tidy(lm(postlet ~ encouraged, data = sesame), conf.int = TRUE) |>
+    filter(term == "encouraged") |>
+    mutate(spec = "Unadjusted", estimand = "Intent-to-Treat (Encouraged)"),
+  tidy(lm(postlet ~ encouraged + prelet + factor(site) + setting, data = sesame), conf.int = TRUE) |>
+    filter(term == "encouraged") |>
+    mutate(spec = "Adjusted (Pre-test + Site + Setting)", estimand = "Intent-to-Treat (Encouraged)"),
+  tidy(lm(postlet ~ watched, data = sesame), conf.int = TRUE) |>
+    filter(term == "watched") |>
+    mutate(spec = "Unadjusted", estimand = "Naive OLS (Watched)"),
+  tidy(lm(postlet ~ watched + prelet + factor(site) + setting, data = sesame), conf.int = TRUE) |>
+    filter(term == "watched") |>
+    mutate(spec = "Adjusted (Pre-test + Site + Setting)", estimand = "Naive OLS (Watched)"),
+  tidy(ivreg(postlet ~ watched | encouraged, data = sesame), conf.int = TRUE) |>
+    filter(term == "watched") |>
+    mutate(spec = "Unadjusted", estimand = "2SLS / CACE (Compliers)"),
+  tidy(ivreg(postlet ~ watched + prelet + factor(site) + setting | encouraged + prelet + factor(site) + setting, data = sesame), conf.int = TRUE) |>
+    filter(term == "watched") |>
+    mutate(spec = "Adjusted (Pre-test + Site + Setting)", estimand = "2SLS / CACE (Compliers)")
+) |>
+  mutate(
+    estimand = factor(
+      estimand,
+      levels = c(
+        "Intent-to-Treat (Encouraged)",
+        "Naive OLS (Watched)",
+        "2SLS / CACE (Compliers)"
+      )
+    ),
+    spec = factor(
+      spec,
+      levels = c("Unadjusted", "Adjusted (Pre-test + Site + Setting)")
+    )
+  )
+
+ggplot(est_df, aes(x = estimate, y = estimand, color = spec)) +
+  geom_vline(xintercept = 0, linetype = "dashed", color = "gray45") +
+  geom_pointrange(
+    aes(xmin = conf.low, xmax = conf.high),
+    position = position_dodge(width = 0.45),
+    linewidth = 0.7,
+    size = 0.5
+  ) +
+  scale_x_continuous(labels = label_number(suffix = " pts")) +
+  theme_minimal() +
+  theme(legend.position = "top") +
+  labs(
+    title = "Sesame Street Letter-Recognition Effects Across Causal Estimators",
+    subtitle = "Adjusting for pre-test, site, and setting lifts 2SLS complier gains\nto 14.04 points (95% CI [6.41, 21.67]) vs. 4.81 ITT ([2.08, 7.54])",
+    x = "Estimated Post-Test Letter Score Gain (95% CI)",
+    y = NULL,
+    color = "Model Specification",
+    caption = "Source: Educational Testing Service Sesame Street experiment (Bogatz & Ball, 1971; n = 240)"
+  )
+```
+
+###
+
+Natural experiments outside randomized trials—such as Vietnam draft lottery numbers for military service or stormy ocean weather for wholesale fish supply—rely on this exact two-stage logic while trading treatment ignorability for instrument ignorability and the exclusion restriction. Whenever instrument randomness is doubtful or multiple endogenous treatments compete for a single instrument, structural equations cannot rescue identification.
+
+### Exercise 13
+
+Commit `analysis.qmd` with the message below, and push.
+
+```default
+Estimate complier causal effects in Sesame Street
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: instrumental-variables-and-noncompliance-13
+#| echo: false
+learnr2::question(
+  "Commit analysis.qmd with the message below, and push. Estimate complier causal effects in Sesame Street In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+additional-causal-topics $ git log --oneline -3
+9c4b218 (HEAD -> main, origin/main) Estimate complier causal effects in Sesame Street
+4e20b11 Initial commit
+```
+
+###
+
+Randomized encouragement created overlap across treatment and control arms inside every study site. Policy programs that allocate aid strictly to schools or households scoring below a test or income cutoff eliminate overlap completely, requiring regression modeling right across the cutoff boundary.
+
+## Regression discontinuity around policy cutoffs
+
+In `1990`, Chile launched its *900 Schools Program* (`P-900`), channeling infrastructure, books, teacher workshops, and after-school tutoring to public schools whose `1988` fourth-grade test averages fell below regional thresholds. Using `2,591` schools in `chile.csv`, this section evaluates sharp eligibility jumps across global and local bandwidths, fuzzy two-stage least squares for actual `P-900` enrollment, and regression-to-the-mean bias in naive difference-in-differences models.
+
+### Exercise 1
+
+Download `chile.csv` from `https://github.com/learnr2-tutorials/gelman.regression/raw/refs/heads/main/inst/tutorials/additional-causal-topics/data/chile.csv` into your `data/` directory.
+
+In the bash Terminal, run `ls data`. CP/CR.
+
+```{r}
+#| label: regression-discontinuity-around-policy-cutoffs-1
+#| echo: false
+learnr2::question(
+  "Download chile.csv from https://github.com/learnr2-tutorials/gelman.regression/raw/refs/heads/main/inst/tutorials/additional-causal-topics/data/chile.csv into your data/ directory. In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+additional-causal-topics $ ls data
+chile.csv  sesame.csv
+```
+
+###
+
+Compiled from national SIMCE fourth-grade assessments by Kenneth Chay, Patrick McEwan, and Miguel Urquiola, `chile.csv` tracks `2,591` Chilean public schools with `1988` and `1992` reading (`read88`, `read92`) and math (`math88`, `math92`) averages, regional threshold rules (`cutoff`, `rule2`, `eligible`), and actual `1990` program receipt (`p90`).
+
+### Exercise 2
+
+Add a new working chunk to `analysis.qmd` that reads `data/chile.csv` without column-type messages and summarizes the `7` combined regions (`cmb_regn`) ordered from lowest to highest `cutoff`, reporting `n_schools`, `cutoff`, percentage below the cutoff (`pct_elig`), and percentage enrolled in `P-900` (`pct_p90`) rounded to `1` decimal place. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: regression-discontinuity-around-policy-cutoffs-2
+#| echo: false
+learnr2::question(
+  "Add a new working chunk to analysis.qmd that reads data/chile.csv without column-type messages and summarizes the 7 combined regions (cmb_regn) ordered from lowest to highest cutoff, reporting n_schools, cutoff, percentage below the cutoff (pct_elig), and percentage enrolled in P-900 (pct_p90) rounded to 1 decimal place. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: regression-discontinuity-around-policy-cutoffs-2-answer
+#| echo: true
+read_csv("data/chile.csv", show_col_types = FALSE) |>
+  summarize(
+    n_schools = n(),
+    cutoff = first(cutoff),
+    pct_elig = 100 * mean(eligible),
+    pct_p90 = 100 * mean(p90),
+    .by = cmb_regn
+  ) |>
+  arrange(cutoff) |>
+  mutate(across(c(pct_elig, pct_p90), ~ round(.x, 1)))
+```
+
+###
+
+Regional cutoffs span `10` full test points—from `42.4` in Region `7` (`10.9%` eligible) and `46.4` in Santiago's Region `13` (`951` schools, `21.5%` eligible) up to `52.4` in Regions `11, 12` (`20.5%` eligible). Subtracting each school's regional `cutoff` from its `1988` composite `(read88 + math88) / 2` aligns every region onto a common centered running variable (stored in `chile.csv` as `rule2`) where `eligible = 1` strictly below `0`.
+
+### Exercise 3
+
+Replace the code in that chunk so it saves `data/chile.csv` with `running = (read88 + math88) / 2 - cutoff` into `chile`, then compares `"All schools"` against `"|running| <= 5"` by `eligible` (`0` and `1`), reporting `n`, `pct_p90`, `run_mean`, `read88_m`, and `read92_m` rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: regression-discontinuity-around-policy-cutoffs-3
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so it saves data/chile.csv with running = (read88 + math88) / 2 - cutoff into chile, then compares \"All schools\" against \"|running| <= 5\" by eligible (0 and 1), reporting n, pct_p90, run_mean, read88_m, and read92_m rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: regression-discontinuity-around-policy-cutoffs-3-answer
+#| echo: true
+chile <- read_csv("data/chile.csv", show_col_types = FALSE) |>
+  mutate(running = (read88 + math88) / 2 - cutoff)
+
+bind_rows(
+  chile |> mutate(window = "All schools"),
+  chile |> filter(abs(running) <= 5) |> mutate(window = "|running| <= 5")
+) |>
+  summarize(
+    n = n(),
+    pct_p90 = 100 * mean(p90),
+    run_mean = mean(running),
+    read88_m = mean(read88),
+    read92_m = mean(read92),
+    .by = c(window, eligible)
+  ) |>
+  arrange(window, eligible) |>
+  mutate(across(where(is.numeric) & !c(eligible, n), ~ round(.x, 2)))
+```
+
+###
+
+Unlike a randomized block study where propensity scores stay strictly between `0` and `1`, `eligible` has zero overlap on `running` (`-4.51` vs `10.81` globally) and a `15.8`-point baseline `read88_m` gap (`43.47` vs `59.26`), which narrows to `5.19` points (`45.73` vs `50.92`) among the `883` schools within `5` points of `0`. Actual enrollment is *fuzzy*: inside `|running| <= 5`, `60.61%` of eligible schools and `5.33%` of ineligible schools entered `P-900` (`68.53%` vs `1.78%` overall).
+
+### Exercise 4
+
+Replace the summary pipeline in that chunk so `chile` stays defined and it fits a Bayesian local linear regression `fit_rd5` on schools within `5` points of the cutoff (`abs(running) <= 5`), modeling `read92` on `eligible`, `running`, their interaction `eligible:running`, `read88`, and `math88` (`2` chains, `1,000` iterations, `refresh = 0`, `seed = 1`), and prints `fit_rd5` to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: regression-discontinuity-around-policy-cutoffs-4
+#| echo: false
+learnr2::question(
+  "Replace the summary pipeline in that chunk so chile stays defined and it fits a Bayesian local linear regression fit_rd5 on schools within 5 points of the cutoff (abs(running) <= 5), modeling read92 on eligible, running, their interaction eligible:running, read88, and math88 (2 chains, 1,000 iterations, refresh = 0, seed = 1), and prints fit_rd5 to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: regression-discontinuity-around-policy-cutoffs-4-answer
+#| echo: true
+print(fit_rd5, digits = 2)
+```
+
+###
+
+Because `running` equals `0` right at each region's cutoff, the `eligible` posterior median of `2.12` points (`MAD_SD = 0.84`) directly measures the intent-to-treat jump $\text{E}[y^1 - y^0 \mid \text{running} = 0]$ in `1992` reading scores at the threshold, while `eligible:running` (`0.08`, `MAD_SD = 0.33`) lets slopes differ freely on either side. Once `read88` (`0.61`) and `math88` (`0.16`) enter as pre-treatment controls, `running` (`0.11`) adds little extra slope, yet retaining `running` remains essential to guard against zero-overlap extrapolation bias.
+
+### Exercise 5
+
+Remove `print(fit_rd5, digits = 2)` from that chunk so `chile` and `fit_rd5` remain stored silently, then add a new working chunk below it comparing classical separate-slope discontinuity estimates (`eligible * running`, with and without `read88 + math88`) across four bandwidth windows: `"Global (all)"`, `"BW <= 10"`, `"BW <= 5"`, and `"BW <= 2.5"`, printing `window`, `n`, `est_sep`, `est_adj`, `se_adj`, `ci_low`, and `ci_high` (`95%` bounds on `est_adj`) rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: regression-discontinuity-around-policy-cutoffs-5
+#| echo: false
+learnr2::question(
+  "Remove print(fit_rd5, digits = 2) from that chunk so chile and fit_rd5 remain stored silently, then add a new working chunk below it comparing classical separate-slope discontinuity estimates (eligible * running, with and without read88 + math88) across four bandwidth windows: \"Global (all)\", \"BW <= 10\", \"BW <= 5\", and \"BW <= 2.5\", printing window, n, est_sep, est_adj, se_adj, ci_low, and ci_high (95% bounds on est_adj) rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: regression-discontinuity-around-policy-cutoffs-5-answer
+#| echo: true
+tibble(
+  window = c("Global (all)", "BW <= 10", "BW <= 5", "BW <= 2.5"),
+  bw = c(Inf, 10, 5, 2.5)
+) |>
+  mutate(
+    sub = map(bw, ~ if (is.infinite(.x)) chile else filter(chile, abs(running) <= .x)),
+    n = map_int(sub, nrow),
+    sep = map(sub, ~ tidy(lm(read92 ~ eligible * running, data = .x)) |>
+      filter(term == "eligible")),
+    adj = map(sub, ~ tidy(lm(read92 ~ eligible * running + read88 + math88, data = .x), conf.int = TRUE) |>
+      filter(term == "eligible")),
+    est_sep = map_dbl(sep, "estimate"),
+    est_adj = map_dbl(adj, "estimate"),
+    se_adj = map_dbl(adj, "std.error"),
+    ci_low = map_dbl(adj, "conf.low"),
+    ci_high = map_dbl(adj, "conf.high")
+  ) |>
+  select(window, n, est_sep, est_adj, se_adj, ci_low, ci_high) |>
+  mutate(across(where(is.numeric) & !n, ~ round(.x, 2)))
+```
+
+###
+
+Bandwidth choice exposes the bias–variance trade-off at the heart of regression discontinuity: fitting all `2,591` schools (`running` up to `+39.2`) cuts `se_adj` to `0.53` yet pulls the cutoff jump down to `0.88` (`0.60` unadjusted) because affluent high-scoring schools far from `0` lever the linear line. Narrowing to `BW <= 10` (`1,591` schools, `1.29`), `BW <= 5` (`883` schools, `2.11`, `95%` CI `[0.28, 3.95]`), and `BW <= 2.5` (`462` schools, `3.02`, `SE = 1.27`) removes distant leverage at the cost of wider standard errors.
+
+### Exercise 6
+
+Test whether the eligibility jump inside `abs(running) <= 5` varies systematically with baseline reading achievement. Replace the code in the working chunk to standardize `read88` and `math88` within `abs(running) <= 5` (`z_read88` and `z_math88`), fit `read92` on `eligible`, `running`, `z_read88`, `z_math88`, and `eligible:z_read88`, and display `term`, `estimate`, `std.error`, `conf.low`, and `conf.high` rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: regression-discontinuity-around-policy-cutoffs-6
+#| echo: false
+learnr2::question(
+  "Test whether the eligibility jump inside abs(running) <= 5 varies systematically with baseline reading achievement. Replace the code in the working chunk to standardize read88 and math88 within abs(running) <= 5 (z_read88 and z_math88), fit read92 on eligible, running, z_read88, z_math88, and eligible:z_read88, and display term, estimate, std.error, conf.low, and conf.high rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: regression-discontinuity-around-policy-cutoffs-6-answer
+#| echo: true
+chile |>
+  filter(abs(running) <= 5) |>
+  mutate(
+    z_read88 = (read88 - mean(read88)) / sd(read88),
+    z_math88 = (math88 - mean(math88)) / sd(math88)
+  ) |>
+  lm(read92 ~ eligible + running + z_read88 + z_math88 + eligible:z_read88, data = _) |>
+  tidy(conf.int = TRUE) |>
+  select(term, estimate, std.error, conf.low, conf.high) |>
+  mutate(across(where(is.numeric), ~ round(.x, 2)))
+```
+
+###
+
+Standardizing `read88` keeps the main `eligible` jump interpretable (`2.00` points at local average baseline reading, `95%` CI `[0.18, 3.83]`), whereas the interaction `eligible:z_read88` is `-0.27` (`SE = 0.59`, `95%` CI `[-1.43, 0.88]`). Because `z_read88` is tightly collinear with `running` inside a `10`-point window, local discontinuity samples rarely carry enough independent variation to pin down covariate interactions precisely.
+
+### Exercise 7
+
+Check for strategic score manipulation and baseline discontinuities across `1`-point bins immediately surrounding the `0` threshold (`running >= -4` and `running < 4`). Replace the code in the working chunk to group by `bin_floor = floor(running)` and report `n_schools`, `pct_elig`, `pct_p90`, `mean_read88`, and `mean_math88` rounded to `1` decimal place. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: regression-discontinuity-around-policy-cutoffs-7
+#| echo: false
+learnr2::question(
+  "Check for strategic score manipulation and baseline discontinuities across 1-point bins immediately surrounding the 0 threshold (running >= -4 and running < 4). Replace the code in the working chunk to group by bin_floor = floor(running) and report n_schools, pct_elig, pct_p90, mean_read88, and mean_math88 rounded to 1 decimal place. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: regression-discontinuity-around-policy-cutoffs-7-answer
+#| echo: true
+chile |>
+  filter(running >= -4, running < 4) |>
+  mutate(bin_floor = floor(running)) |>
+  summarize(
+    n_schools = n(),
+    pct_elig = 100 * mean(eligible),
+    pct_p90 = 100 * mean(p90),
+    mean_read88 = mean(read88),
+    mean_math88 = mean(math88),
+    .by = bin_floor
+  ) |>
+  arrange(bin_floor) |>
+  mutate(across(c(pct_elig, pct_p90, mean_read88, mean_math88), ~ round(.x, 1)))
+```
+
+###
+
+Because `P-900` was designed in `1990` using pre-existing `1988` national exam records, schools could not artificially bunch *below* the threshold (`73` schools in `[-1, 0)` versus `114` in `[0, 1)`), and baseline `mean_read88` (`47.6` to `49.0`) and `mean_math88` (`45.9` to `46.6`) progress smoothly across `0`. Meanwhile, actual `pct_p90` drops sharply from `49.3%` in `[-1, 0)` to `17.5%` in `[0, 1)` and `3.0%` in `[1, 2)`, confirming a strong yet fuzzy enrollment discontinuity right at the derived cutoff.
+
+### Exercise 8
+
+Combine instrumental variables with regression discontinuity (*fuzzy RD*) to estimate the effect of actually participating in `p90` among threshold-complier schools, using `eligible` as an instrument for `p90` while controlling for `running`, `read88`, and `math88`. Replace the code in the working chunk to compare `"BW <= 10"` (`abs(running) <= 10`) and `"BW <= 5"` (`abs(running) <= 5`), reporting `window`, `n`, first-stage jump `fs`, reduced-form jump `itt`, `fuzzy_iv`, `iv_se`, `ci_low`, and `ci_high` rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: regression-discontinuity-around-policy-cutoffs-8
+#| echo: false
+learnr2::question(
+  "Combine instrumental variables with regression discontinuity (fuzzy RD) to estimate the effect of actually participating in p90 among threshold-complier schools, using eligible as an instrument for p90 while controlling for running, read88, and math88. Replace the code in the working chunk to compare \"BW <= 10\" (abs(running) <= 10) and \"BW <= 5\" (abs(running) <= 5), reporting window, n, first-stage jump fs, reduced-form jump itt, fuzzy_iv, iv_se, ci_low, and ci_high rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: regression-discontinuity-around-policy-cutoffs-8-answer
+#| echo: true
+tibble(
+  window = c("BW <= 10", "BW <= 5"),
+  bw = c(10, 5)
+) |>
+  mutate(
+    sub = map(bw, ~ filter(chile, abs(running) <= .x)),
+    n = map_int(sub, nrow),
+    fs = map_dbl(sub, ~ coef(lm(p90 ~ eligible + running + read88 + math88, data = .x))[["eligible"]]),
+    itt = map_dbl(sub, ~ coef(lm(read92 ~ eligible + running + read88 + math88, data = .x))[["eligible"]]),
+    iv = map(sub, ~ tidy(
+      ivreg(read92 ~ p90 + running + read88 + math88 | eligible + running + read88 + math88, data = .x),
+      conf.int = TRUE
+    ) |> filter(term == "p90")),
+    fuzzy_iv = map_dbl(iv, "estimate"),
+    iv_se = map_dbl(iv, "std.error"),
+    ci_low = map_dbl(iv, "conf.low"),
+    ci_high = map_dbl(iv, "conf.high")
+  ) |>
+  select(window, n, fs, itt, fuzzy_iv, iv_se, ci_low, ci_high) |>
+  mutate(across(where(is.numeric) & !n, ~ round(.x, 2)))
+```
+
+###
+
+Crossing below `0` raises `p90` enrollment by `0.44` in `BW <= 10` (`fuzzy_iv = 1.62 / 0.44 = 3.64` points, `95%` CI `[0.75, 6.53]`) and by `0.28` right at `0` in `BW <= 5` (`fuzzy_iv = 2.08 / 0.28 = 7.35` points, `SE = 3.38`, `95%` CI `[0.73, 13.98]`). Interpreting these `3.6` to `7.4`-point gains causally applies only to *threshold compliers* and requires the exclusion restriction that falling below the regional score cutoff did not trigger other municipal aid outside `P-900`.
+
+### Exercise 9
+
+Test why naive difference-in-differences (`read92 - read88`) fails when applied to units selected by a baseline cutoff. Replace the code in the working chunk to filter `chile` to `abs(running) <= 5` and compare `estimate`, `std.error`, `conf.low`, and `conf.high` on `eligible` across three models: `"1. Naive post-test diff"` (`read92 ~ eligible`), `"2. Difference-in-differences"` (`(read92 - read88) ~ eligible`), and `"3. Local linear RD"` (`read92 ~ eligible * running + read88 + math88`), rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: regression-discontinuity-around-policy-cutoffs-9
+#| echo: false
+learnr2::question(
+  "Test why naive difference-in-differences (read92 - read88) fails when applied to units selected by a baseline cutoff. Replace the code in the working chunk to filter chile to abs(running) <= 5 and compare estimate, std.error, conf.low, and conf.high on eligible across three models: \"1. Naive post-test diff\" (read92 ~ eligible), \"2. Difference-in-differences\" ((read92 - read88) ~ eligible), and \"3. Local linear RD\" (read92 ~ eligible * running + read88 + math88), rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: regression-discontinuity-around-policy-cutoffs-9-answer
+#| echo: true
+sub5 <- filter(chile, abs(running) <= 5) |>
+  mutate(read_gain = read92 - read88)
+
+bind_rows(
+  tidy(lm(read92 ~ eligible, data = sub5), conf.int = TRUE) |>
+    filter(term == "eligible") |>
+    mutate(design = "1. Naive post-test diff"),
+  tidy(lm(read_gain ~ eligible, data = sub5), conf.int = TRUE) |>
+    filter(term == "eligible") |>
+    mutate(design = "2. Difference-in-differences"),
+  tidy(lm(read92 ~ eligible * running + read88 + math88, data = sub5), conf.int = TRUE) |>
+    filter(term == "eligible") |>
+    mutate(design = "3. Local linear RD")
+) |>
+  select(design, estimate, std.error, conf.low, conf.high) |>
+  mutate(across(where(is.numeric), ~ round(.x, 2)))
+```
+
+###
+
+While genuine panel studies with parallel counterfactual trends (`\$20,000` vs `\$10,000` neighborhood house-price growth) or twin within-group comparisons hold time-invariant traits fixed, applying difference-in-differences to cutoff-selected schools suffers from *regression to the mean*. Schools falling below the `1988` cutoff disproportionately experienced unlucky `1988` test noise that naturally rebounds upward in `1992`, inflating unconditioned `read92 - read88` to `2.81` (`SE = 0.48`) compared with the `2.11` (`SE = 0.93`) local RD estimate that conditions directly on `running`.
+
+### Exercise 10
+
+Compute baseline-adjusted `1992` reading scores (`read92_adj`) inside `abs(running) <= 5` by subtracting `fit_rd5`'s posterior-median slopes on centered `read88` and `math88`, then summarize `1`-point bins (`bin_center = floor(running) + 0.5`) reporting `eligible`, `n_schools`, unadjusted `mean_raw`, and `mean_adj` rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: regression-discontinuity-around-policy-cutoffs-10
+#| echo: false
+learnr2::question(
+  "Compute baseline-adjusted 1992 reading scores (read92_adj) inside abs(running) <= 5 by subtracting fit_rd5's posterior-median slopes on centered read88 and math88, then summarize 1-point bins (bin_center = floor(running) + 0.5) reporting eligible, n_schools, unadjusted mean_raw, and mean_adj rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: regression-discontinuity-around-policy-cutoffs-10-answer
+#| echo: true
+b_post <- coef(fit_rd5)
+
+chile |>
+  filter(abs(running) <= 5) |>
+  mutate(
+    read92_adj = read92 -
+      b_post[["read88"]] * (read88 - mean(read88)) -
+      b_post[["math88"]] * (math88 - mean(math88)),
+    bin_center = floor(running) + 0.5
+  ) |>
+  summarize(
+    eligible = first(eligible),
+    n_schools = n(),
+    mean_raw = mean(read92),
+    mean_adj = mean(read92_adj),
+    .by = bin_center
+  ) |>
+  arrange(bin_center) |>
+  mutate(across(c(mean_raw, mean_adj), ~ round(.x, 2)))
+```
+
+###
+
+Even in unadjusted `mean_raw`, schools just below the threshold at `bin_center = -0.5` outscore schools just above at `+0.5` (`61.82` vs `60.38`, a `+1.44`-point reversal despite lower `1988` scores). Adjusting for `1988` reading and math flattens both sides around `62.60` (`-0.5`) versus `60.20` (`+0.5`), making the `+2.1`-point step drop across `0` unmistakable.
+
+### Exercise 11
+
+Make a rough two-panel scatterplot in the working chunk comparing `read92` against `running` colored by eligibility status, showing `"Global Sample (All 2,591 Schools)"` on the left and `"Local Window (|Running| <= 5, n = 883)"` on the right, with separate linear regression lines on each side of a dashed vertical line at `0` (`scales = "free_x"`). Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: regression-discontinuity-around-policy-cutoffs-11
+#| echo: false
+learnr2::question(
+  "Make a rough two-panel scatterplot in the working chunk comparing read92 against running colored by eligibility status, showing \"Global Sample (All 2,591 Schools)\" on the left and \"Local Window (|Running| <= 5, n = 883)\" on the right, with separate linear regression lines on each side of a dashed vertical line at 0 (scales = \"free_x\"). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: regression-discontinuity-around-policy-cutoffs-11-answer
+#| echo: true
+#| fig-alt: "Two-panel scatterplot of 1992 fourth-grade reading scores against centered 1988 running scores across all 2,591 Chilean schools on the left and the 883 schools within 5 points of the regional cutoff on the right, colored by P-900 eligibility with separate linear fits on each side of zero. In the global panel, curvature at high scores pulls the right-hand line up so the two lines nearly meet at zero, whereas zooming to -5 to +5 reveals a clear upward step for eligible schools below zero."
+plot_rd_df <- bind_rows(
+  chile |> mutate(panel = "Global Sample (All 2,591 Schools)"),
+  chile |> filter(abs(running) <= 5) |> mutate(panel = "Local Window (|Running| <= 5, n = 883)")
+) |>
+  mutate(
+    status = if_else(eligible == 1, "Eligible (Below Cutoff)", "Ineligible (Above Cutoff)")
+  )
+
+ggplot(plot_rd_df, aes(x = running, y = read92, color = status)) +
+  geom_point(alpha = 0.25, size = 0.9) +
+  geom_smooth(method = "lm", formula = y ~ x, se = FALSE) +
+  geom_vline(xintercept = 0, linetype = "dashed") +
+  facet_wrap(~ panel, scales = "free_x")
+```
+
+###
+
+Comparing the global cloud against the local window reveals two visual facts at once: dense school-level scatter (`sigma = 6.9`) hides `2`-point shifts until points are binned, and ineligible schools between `+15` and `+39` pull the global right-hand line upward at `0`, shrinking the apparent threshold gap from `+2.15` down to `+0.60`.
+
+### Exercise 12
+
+Polish that two-panel regression discontinuity comparison into a publication-ready graphic. Replace the noisy raw cloud with binned school means (`2`-point bins in `"Global Window (-18 to +39 Points, n = 2,591)"` and `0.5`-point bins in `"Local RD Window (-5 to +5 Points, n = 883)"`) overlaid with separate school-level linear regression fits and `95%` confidence ribbons on each side of the dashed `0` cutoff (`scales = "free"`), format x-ticks with explicit plus signs (`style_positive = "plus"`) and y-ticks with `" pts"`, place the legend at the top, apply `theme_minimal()`, and add a title, a takeaway subtitle citing the `+2.15`-point local threshold jump (`+2.11` adjusted, `95%` CI `[0.28, 3.95]`) versus `+0.60` globally, clear axis labels, and a source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: regression-discontinuity-around-policy-cutoffs-12
+#| echo: false
+learnr2::question(
+  "Polish that two-panel regression discontinuity comparison into a publication-ready graphic. Replace the noisy raw cloud with binned school means (2-point bins in \"Global Window (-18 to +39 Points, n = 2,591)\" and 0.5-point bins in \"Local RD Window (-5 to +5 Points, n = 883)\") overlaid with separate school-level linear regression fits and 95% confidence ribbons on each side of the dashed 0 cutoff (scales = \"free\"), format x-ticks with explicit plus signs (style_positive = \"plus\") and y-ticks with \" pts\", place the legend at the top, apply theme_minimal(), and add a title, a takeaway subtitle citing the +2.15-point local threshold jump (+2.11 adjusted, 95% CI [0.28, 3.95]) versus +0.60 globally, clear axis labels, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: regression-discontinuity-around-policy-cutoffs-12-answer
+#| echo: true
+#| fig-alt: "Two-panel regression discontinuity plot of Chilean 1992 fourth-grade reading scores against 1988 baseline score relative to regional cutoffs, showing binned school averages and separate linear regression lines with 95% confidence ribbons across the global -18 to +39 range on the left and the local -5 to +5 window on the right. Restricting to schools within 5 points of the dashed zero cutoff reveals a +2.15-point jump (+2.11 adjusted, 95% CI [0.28, 3.95]) for eligible schools below zero compared with +0.60 under global linear extrapolation."
+panel_levels <- c(
+  "Global Window (-18 to +39 Points, n = 2,591)",
+  "Local RD Window (-5 to +5 Points, n = 883)"
+)
+
+lines_plot <- bind_rows(
+  chile |> mutate(panel = factor(panel_levels[1], levels = panel_levels)),
+  chile |>
+    filter(abs(running) <= 5) |>
+    mutate(panel = factor(panel_levels[2], levels = panel_levels))
+) |>
+  mutate(
+    status = if_else(eligible == 1, "Eligible (Below Cutoff)", "Ineligible (Above Cutoff)")
+  )
+
+bins_plot <- bind_rows(
+  chile |>
+    mutate(
+      bin_center = floor(running / 2) * 2 + 1,
+      panel = factor(panel_levels[1], levels = panel_levels)
+    ),
+  chile |>
+    filter(abs(running) <= 5) |>
+    mutate(
+      bin_center = floor(running * 2) / 2 + 0.25,
+      panel = factor(panel_levels[2], levels = panel_levels)
+    )
+) |>
+  summarize(
+    mean_read92 = mean(read92),
+    .by = c(panel, eligible, bin_center)
+  )
+
+ggplot(lines_plot, aes(x = running, y = read92, color = status, fill = status)) +
+  geom_vline(xintercept = 0, linetype = "dashed", color = "gray35") +
+  geom_point(
+    data = bins_plot,
+    aes(x = bin_center, y = mean_read92),
+    inherit.aes = FALSE,
+    color = "gray25",
+    alpha = 0.75,
+    size = 1.8
+  ) +
+  geom_smooth(method = "lm", formula = y ~ x, alpha = 0.2, linewidth = 0.9) +
+  facet_wrap(~ panel, scales = "free") +
+  scale_x_continuous(labels = label_number(style_positive = "plus")) +
+  scale_y_continuous(labels = label_number(suffix = " pts")) +
+  theme_minimal() +
+  theme(legend.position = "top") +
+  labs(
+    title = "Chilean 1992 Fourth-Grade Reading Scores Around Regional P-900 Cutoffs",
+    subtitle = "Schools within 5 points of the cutoff show a +2.15-point eligibility jump\n(+2.11 adjusted, 95% CI [0.28, 3.95]) vs. +0.60 under global extrapolation",
+    x = "1988 Baseline Score Relative to Regional Cutoff (Points)",
+    y = "1992 Fourth-Grade Reading Score",
+    color = "P-900 Eligibility",
+    fill = "P-900 Eligibility",
+    caption = "Source: Chilean Ministry of Education SIMCE & P-900 records (Chay, McEwan & Urquiola, 2005)"
+  )
+```
+
+###
+
+Local linear regression around a well-measured pre-test threshold avoids both global functional-form extrapolation and high-degree polynomial overfitting near boundaries, delivering credible causal evidence precisely for schools hovering on the margin of program eligibility.
+
+## Summary
+
+This tutorial covered Chapter 21: Additional Topics in Causal Inference from [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/) by [Andrew Gelman](https://sites.stat.columbia.edu/gelman/), Jennifer Hill, and Aki Vehtari. You have learned how to identify local causal effects when treatment assignment is not ignorable, using randomized encouragement as an instrumental variable and administrative score cutoffs as a regression discontinuity.
+
+For further reading on local causal estimands and threshold designs, see Joshua Angrist, Guido Imbens, and Donald Rubin's [*Identification of Causal Effects Using Instrumental Variables*](https://doi.org/10.1080/01621459.1996.10476902) in the *Journal of the American Statistical Association*, Andrew Gelman and Guido Imbens's [*Why High-Order Polynomials Should Not Be Used in Regression Discontinuity Designs*](https://doi.org/10.1080/07350015.2017.1366909) in the *Journal of Business & Economic Statistics*, and Kenneth Chay, Patrick McEwan, and Miguel Urquiola's [*The Central Role of Noise in Evaluating Interventions That Use Test Scores to Rank Schools*](https://doi.org/10.1257/0002828054825529) in the *American Economic Review*.
+
+### Exercise 1
+
+Render one last time. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://github.com/your-github-username/additional-causal-topics/blob/main/analysis.qmd`.
+
+###
+
+Your finished Quarto analysis pairs covariate-adjusted two-stage least squares in the *Sesame Street* trial (`14.04` letter points among compliers versus `4.81` intent-to-treat) with local linear regression discontinuity around Chile's `P-900` school thresholds (`+2.15` unadjusted and `+2.11` baseline-adjusted reading points right at the cutoff).
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd Paste the URL of your published page.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://your-github-username.github.io/additional-causal-topics/`.
+
+###
+
+The final tutorial in this collection, "Advanced Regression and Multilevel Models," brings together varying-intercept and varying-slope hierarchical models, nonlinear golf-putting geometry, and Stan modeling beyond standard generalized linear forms.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "additional-causal-topics")
+```

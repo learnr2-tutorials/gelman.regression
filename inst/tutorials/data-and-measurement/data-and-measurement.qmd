@@ -1,0 +1,1222 @@
+---
+title: "Data and Measurement"
+subtitle: "Validity, reliability, aggregation choices, cross-national health spending, and longitudinal naming trends."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 2
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(tidyverse)
+library(babynames)
+library(rstanarm)
+library(broom.mixed)
+library(scales)
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers Chapter 2: Data and Measurement from [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/) by [Andrew Gelman](https://sites.stat.columbia.edu/gelman/), Jennifer Hill, and Aki Vehtari. You will learn how measurement validity, reliability, sample selection, scale choices, and denominator or aggregation rules shape empirical patterns in cross-national OECD health spending and longitudinal US baby-name records.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `data-and-measurement`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"Data and Measurement"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named data-and-measurement. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"Data and Measurement\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+Before fitting any regression line, inspect how published numbers were constructed. State rankings on the Human Development Index, for instance, combine longevity, schooling, and logged per-capita output, yet cross-state variation in income is so much wider than variation in longevity or enrollment that the composite score mostly tracks average income.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads **[tidyverse](https://www.tidyverse.org/)**, **[babynames](https://hadley.github.io/babynames/)**, **[rstanarm](https://mc-stan.org/rstanarm/)**, **[broom.mixed](https://bbolker.github.io/broom.mixed/)**, and **[scales](https://scales.r-lib.org/)**, with `#| message: false` so startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads tidyverse, babynames, rstanarm, broom.mixed, and scales, with #| message: false so startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(tidyverse)
+library(babynames)
+library(rstanarm)
+library(broom.mixed)
+library(scales)
+```
+
+###
+
+Attaching **tidyverse** provides **[readr](https://readr.tidyverse.org/)**, **[dplyr](https://dplyr.tidyverse.org/)**, **[tidyr](https://tidyr.tidyverse.org/)**, **[stringr](https://stringr.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)** for inspecting tabular data and building multi-panel graphics, while **rstanarm** and **broom.mixed** fit and summarize Bayesian linear regressions to compare model lines directly against raw data.
+
+### Exercise 3
+
+Create a `data` directory at the top level of the `data-and-measurement` repo.
+
+In the bash Terminal, run `ls`. CP/CR.
+
+```{r}
+#| label: introduction-3
+#| echo: false
+learnr2::question(
+  "Create a data directory at the top level of the data-and-measurement repo. In the bash Terminal, run ls. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis.html  analysis.qmd  data
+```
+
+###
+
+Evaluating any dataset requires distinguishing *validity* from *reliability*. A valid measurement captures the intended underlying construct on average (unlike equating self-reported political ideology with party identification across income brackets, or extrapolating mouse lab trials straight to human dementia), whereas a reliable measurement gives stable, low-noise readings across repeated administrations or independent raters.
+
+### Exercise 4
+
+In the R Terminal, run `?babynames`. CP/CR.
+
+```{r}
+#| label: introduction-4
+#| echo: false
+learnr2::question(
+  "In the R Terminal, run ?babynames. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+Description:
+
+     Full baby name data provided by the SSA. This includes all names
+     with at least 5 uses.
+
+Usage:
+
+     babynames
+
+Format:
+
+     A data frame with five variables: 'year', 'sex', 'name', 'n' and
+     'prop' ('n' divided by total number of applicants in that year,
+     which means proportions are of people of that sex with that name
+     born in that year).
+```
+
+###
+
+Notice two crucial measurement rules in that help page: Social Security records omit every name with fewer than `5` births in a given sex and year (a privacy truncation threshold), and `prop` divides `n` by *all* Social Security card applicants of that sex and year rather than by the sum of `n` among included rows.
+
+## Cross-national health spending, measurement scales, and the US outlier
+
+Every statistical graphic is a comparison, and exploring raw measurements before modeling reveals both broad patterns and extreme anomalies. Here we examine per-capita health expenditure and life expectancy across `30` OECD nations to see how rate definitions, scale transformations, and a single high-leverage country reshape summaries and fitted lines.
+
+### Exercise 1
+
+Download `https://github.com/learnr2-tutorials/gelman.regression/raw/refs/heads/main/inst/tutorials/data-and-measurement/data/health.csv` into `data/health.csv`.
+
+In the bash Terminal, run `ls data`. CP/CR.
+
+```{r}
+#| label: health-spending-1
+#| echo: false
+learnr2::question(
+  "Download https://github.com/learnr2-tutorials/gelman.regression/raw/refs/heads/main/inst/tutorials/data-and-measurement/data/health.csv into data/health.csv. In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+health.csv
+```
+
+###
+
+The file `health.csv` records `30` OECD member countries with two national aggregates: annual per-capita health expenditure (`spending`, in purchasing-power-parity US dollars) and life expectancy at birth (`lifespan`, in years).
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that reads `data/health.csv` without column-type messages, computes each country's spending rank (`spend_rank`, `1` for highest `spending`) and longevity rank (`life_rank`, `1` for longest `lifespan`) across all `30` countries, sorts by `spend_rank`, and prints the top `10` spenders. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: health-spending-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that reads data/health.csv without column-type messages, computes each country's spending rank (spend_rank, 1 for highest spending) and longevity rank (life_rank, 1 for longest lifespan) across all 30 countries, sorts by spend_rank, and prints the top 10 spenders. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: health-spending-2-answer
+#| echo: true
+read_csv("data/health.csv", show_col_types = FALSE) |>
+  mutate(
+    spend_rank = min_rank(desc(spending)),
+    life_rank = min_rank(desc(lifespan))
+  ) |>
+  arrange(spend_rank) |>
+  slice_head(n = 10)
+```
+
+###
+
+The United States ranks `1st` in spending at `\$7,290` per person—`53.1%` above second-place Norway (`\$4,763`) and `65.0%` above third-place Switzerland (`\$4,417`)—yet sits `24th` out of `30` in life expectancy at `78.1` years.
+
+### Exercise 3
+
+Inspect both extremes of longevity across the `30` countries. Replace the code in that chunk to compute each country's spending as a fraction of US spending (`share_of_us_spend`, rounded to `3` decimal places), sort from shortest to longest `lifespan`, and print the `5` shortest-lived and `5` longest-lived countries. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: health-spending-3
+#| echo: false
+learnr2::question(
+  "Inspect both extremes of longevity across the 30 countries. Replace the code in that chunk to compute each country's spending as a fraction of US spending (share_of_us_spend, rounded to 3 decimal places), sort from shortest to longest lifespan, and print the 5 shortest-lived and 5 longest-lived countries. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: health-spending-3-answer
+#| echo: true
+read_csv("data/health.csv", show_col_types = FALSE) |>
+  mutate(share_of_us_spend = round(spending / max(spending), 3)) |>
+  arrange(lifespan) |>
+  filter(row_number() <= 5 | row_number() > n() - 5)
+```
+
+###
+
+Japan achieves the longest lifespan in the dataset (`82.6` years) while spending `\$2,581` per person (`0.354` of US spending), and Italy (`81.4` years at `\$2,686`, `0.368`) nearly matches Switzerland (`81.9` years at `\$4,417`, `0.606`). At the lower end, the five countries below `75.5` years (Hungary, Turkey, Slovakia, Mexico, and Poland) all spend at or below `\$1,555` (`0.213` of the US level).
+
+### Exercise 4
+
+Quantify how far the United States sits from the distribution of the remaining `29` OECD countries. Replace the code in that chunk to group countries into `"Other 29 OECD"` versus `"USA"` and summarize `countries`, `mean_spend` and `sd_spend` (rounded to whole dollars), and `mean_life` (rounded to `1` decimal place) alongside `min_life` and `max_life`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: health-spending-4
+#| echo: false
+learnr2::question(
+  "Quantify how far the United States sits from the distribution of the remaining 29 OECD countries. Replace the code in that chunk to group countries into \"Other 29 OECD\" versus \"USA\" and summarize countries, mean_spend and sd_spend (rounded to whole dollars), and mean_life (rounded to 1 decimal place) alongside min_life and max_life. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: health-spending-4-answer
+#| echo: true
+read_csv("data/health.csv", show_col_types = FALSE) |>
+  mutate(group = if_else(country == "USA", "USA", "Other 29 OECD")) |>
+  summarize(
+    countries = n(),
+    mean_spend = round(mean(spending), 0),
+    sd_spend = round(sd(spending), 0),
+    mean_life = round(mean(lifespan), 1),
+    min_life = min(lifespan),
+    max_life = max(lifespan),
+    .by = group
+  )
+```
+
+###
+
+Across the other `29` OECD nations, spending averages `\$2,841` with a standard deviation of `\$1,098`, placing the US figure of `\$7,290` more than four standard deviations (`4.05` SD) above the peer mean while trailing the `79.2`-year peer average by `1.1` years.
+
+### Exercise 5
+
+Analysts sometimes combine two variables into a single "efficiency" ratio, much like a composite index, without checking how arbitrary baseline choices drive the ranking. Replace the code in that chunk to compute raw years per thousand dollars (`yrs_per_1k`, `lifespan / (spending / 1000)` rounded to `1` decimal place) and years above age `70` per thousand dollars (`over70_per_1k`, `(lifespan - 70) / (spending / 1000)` rounded to `2` decimal places), rank all `30` countries on both (`raw_rank` and `over70_rank`, `1` = highest), and display the top `4` countries on `raw_rank`, any country ranked `1st` on `over70_rank`, plus `"Japan"` and `"USA"`, keeping `country`, `lifespan`, `yrs_per_1k`, `raw_rank`, `over70_per_1k`, and `over70_rank`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: health-spending-5
+#| echo: false
+learnr2::question(
+  "Analysts sometimes combine two variables into a single \"efficiency\" ratio, much like a composite index, without checking how arbitrary baseline choices drive the ranking. Replace the code in that chunk to compute raw years per thousand dollars (yrs_per_1k, lifespan / (spending / 1000) rounded to 1 decimal place) and years above age 70 per thousand dollars (over70_per_1k, (lifespan - 70) / (spending / 1000) rounded to 2 decimal places), rank all 30 countries on both (raw_rank and over70_rank, 1 = highest), and display the top 4 countries on raw_rank, any country ranked 1st on over70_rank, plus \"Japan\" and \"USA\", keeping country, lifespan, yrs_per_1k, raw_rank, over70_per_1k, and over70_rank. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: health-spending-5-answer
+#| echo: true
+read_csv("data/health.csv", show_col_types = FALSE) |>
+  mutate(
+    yrs_per_1k = round(lifespan / (spending / 1000), 1),
+    over70_per_1k = round((lifespan - 70) / (spending / 1000), 2),
+    raw_rank = min_rank(desc(lifespan / spending)),
+    over70_rank = min_rank(desc((lifespan - 70) / spending))
+  ) |>
+  filter(raw_rank <= 4 | over70_rank == 1 | country %in% c("Japan", "USA")) |>
+  select(country, lifespan, yrs_per_1k, raw_rank, over70_per_1k, over70_rank) |>
+  arrange(raw_rank)
+```
+
+###
+
+Dividing raw `lifespan` by `spending` mechanically rewards tiny denominators even when health outcomes are poor: Hungary ranks `4th` (`52.8` years per `\$1,000`) despite having the shortest lifespan in the dataset (`73.3` years), and drops to `27th` (`2.38`) the moment the baseline shifts from `0` to `70` years, while Japan rises from `10th` to `5th`. Just as classifying adolescents who smoked `90` cigarettes as "never smokers" under an adult `100`-cigarette cutoff distorts youth health studies, unexamined ratio baselines can invert substantive conclusions.
+
+### Exercise 6
+
+Test how scale choice and outlier inclusion change correlation summaries, rounding to `3` decimal places so displayed precision reflects a `30`-country sample rather than eight noisy computer digits. Replace the code in that chunk with a two-row table comparing `"All 30 countries"` and `"Other 29 OECD"` across linear correlation (`r_linear`), base-10 log-spending correlation (`r_log_spend`), and Spearman rank correlation (`r_rank`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: health-spending-6
+#| echo: false
+learnr2::question(
+  "Test how scale choice and outlier inclusion change correlation summaries, rounding to 3 decimal places so displayed precision reflects a 30-country sample rather than eight noisy computer digits. Replace the code in that chunk with a two-row table comparing \"All 30 countries\" and \"Other 29 OECD\" across linear correlation (r_linear), base-10 log-spending correlation (r_log_spend), and Spearman rank correlation (r_rank). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: health-spending-6-answer
+#| echo: true
+read_csv("data/health.csv", show_col_types = FALSE) |>
+  reframe(
+    subset = c("All 30 countries", "Other 29 OECD"),
+    r_linear = round(c(
+      cor(spending, lifespan),
+      cor(spending[country != "USA"], lifespan[country != "USA"])
+    ), 3),
+    r_log_spend = round(c(
+      cor(log10(spending), lifespan),
+      cor(log10(spending[country != "USA"]), lifespan[country != "USA"])
+    ), 3),
+    r_rank = round(c(
+      cor(spending, lifespan, method = "spearman"),
+      cor(spending[country != "USA"], lifespan[country != "USA"], method = "spearman")
+    ), 3)
+  )
+```
+
+###
+
+Including the United States pulls linear correlation down by `0.202` (from `0.761` to `0.559`), whereas logging `spending` compresses high-end dollar gaps and lifts correlation to `0.741` across all `30` nations and `0.825` across the `29` peers. Even excluding the USA, `r_log_spend` (`0.825`) beats `r_linear` (`0.761`), signaling diminishing longevity gains at higher spending levels.
+
+### Exercise 7
+
+Check that diminishing-returns curvature directly by binning the `29` non-US peers into three spending brackets alongside the United States. Replace the code in that chunk to assign countries to `"1. Under $2,000"`, `"2. $2,000-$3,499"`, `"3. $3,500-$4,800"`, and `"4. USA ($7,290)"`, summarizing `countries`, `mean_spend` (whole dollars), `mean_life` (`1` decimal place), and `gain_vs_tier1` (`mean_life` minus the lowest tier's `mean_life`, rounded to `1` decimal place). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: health-spending-7
+#| echo: false
+learnr2::question(
+  "Check that diminishing-returns curvature directly by binning the 29 non-US peers into three spending brackets alongside the United States. Replace the code in that chunk to assign countries to \"1. Under $2,000\", \"2. $2,000-$3,499\", \"3. $3,500-$4,800\", and \"4. USA ($7,290)\", summarizing countries, mean_spend (whole dollars), mean_life (1 decimal place), and gain_vs_tier1 (mean_life minus the lowest tier's mean_life, rounded to 1 decimal place). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: health-spending-7-answer
+#| echo: true
+read_csv("data/health.csv", show_col_types = FALSE) |>
+  mutate(
+    tier = case_when(
+      country == "USA" ~ "4. USA ($7,290)",
+      spending < 2000 ~ "1. Under $2,000",
+      spending < 3500 ~ "2. $2,000-$3,499",
+      TRUE ~ "3. $3,500-$4,800"
+    )
+  ) |>
+  summarize(
+    countries = n(),
+    mean_spend = round(mean(spending), 0),
+    mean_life = round(mean(lifespan), 1),
+    .by = tier
+  ) |>
+  arrange(tier) |>
+  mutate(gain_vs_tier1 = round(mean_life - first(mean_life), 1))
+```
+
+###
+
+Moving from the `7` lowest-spending OECD nations (`\$1,248` mean, `75.4` years) to the `12` middle spenders (`\$2,877` mean, `80.5` years) adds `5.1` years of life expectancy, whereas adding another `\$1,036` per person in the `\$3,500–\$4,800` peer group (`\$3,913` mean, `80.2` years) yields no further average gain (`4.8` vs `5.1` years above tier 1).
+
+### Exercise 8
+
+Fit a Bayesian linear regression with **rstanarm** on the `29` non-US countries predicting `lifespan` from `spending_1k` (`spending / 1000`), using `2` chains, `1,000` iterations, `refresh = 0`, and `seed = 1`. Tidy the posterior estimates and `90%` uncertainty intervals with **broom.mixed**, rounding numeric columns to `2` decimal places (one finer than the slope's `0.31` standard error). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: health-spending-8
+#| echo: false
+learnr2::question(
+  "Fit a Bayesian linear regression with rstanarm on the 29 non-US countries predicting lifespan from spending_1k (spending / 1000), using 2 chains, 1,000 iterations, refresh = 0, and seed = 1. Tidy the posterior estimates and 90% uncertainty intervals with broom.mixed, rounding numeric columns to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: health-spending-8-answer
+#| echo: true
+peer_fit <- stan_glm(
+  lifespan ~ spending_1k,
+  data = read_csv("data/health.csv", show_col_types = FALSE) |>
+    filter(country != "USA") |>
+    mutate(spending_1k = spending / 1000),
+  chains = 2,
+  iter = 1000,
+  refresh = 0,
+  seed = 1
+)
+
+tidy(peer_fit, conf.int = TRUE, conf.level = 0.90) |>
+  mutate(across(where(is.numeric), ~ round(.x, 2)))
+```
+
+###
+
+Across the `29` non-US OECD countries, expected life expectancy starts at `74.2` years (`90%` interval `[72.6, 75.8]`) and climbs by `1.76` years per additional `\$1,000` of per-capita health spending (`90%` interval `[1.2, 2.3]`, `SE = 0.31`).
+
+### Exercise 9
+
+See what happens if you extrapolate that `29`-country linear fit out to the US spending level of `\$7,290` (`spending_1k = 7.29`), and compare the peer slope against a linear regression fit to all `30` countries. Replace the code in that chunk to refit `peer_fit` (`chains = 2, iter = 1000, refresh = 0, seed = 1`) and print a one-row summary with observed US lifespan (`obs_us`), posterior mean extrapolated US lifespan (`pred_us`), `90%` interval bounds (`low_90`, `high_90`), `us_gap` (`obs_us - pred_us`, all rounded to `1` decimal place), and the `30`-country linear slope `all30_slope` (`2` decimal places). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: health-spending-9
+#| echo: false
+learnr2::question(
+  "See what happens if you extrapolate that 29-country linear fit out to the US spending level of $7,290 (spending_1k = 7.29), and compare the peer slope against a linear regression fit to all 30 countries. Replace the code in that chunk to refit peer_fit (chains = 2, iter = 1000, refresh = 0, seed = 1) and print a one-row summary with observed US lifespan (obs_us), posterior mean extrapolated US lifespan (pred_us), 90% interval bounds (low_90, high_90), us_gap (obs_us - pred_us, all rounded to 1 decimal place), and the 30-country linear slope all30_slope (2 decimal places). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: health-spending-9-answer
+#| echo: true
+health_tbl <- read_csv("data/health.csv", show_col_types = FALSE) |>
+  mutate(spending_1k = spending / 1000)
+
+peer_fit <- stan_glm(
+  lifespan ~ spending_1k,
+  data = filter(health_tbl, country != "USA"),
+  chains = 2,
+  iter = 1000,
+  refresh = 0,
+  seed = 1
+)
+
+us_draws <- as.numeric(posterior_epred(peer_fit, newdata = filter(health_tbl, country == "USA")))
+
+tibble(
+  obs_us = 78.1,
+  pred_us = round(mean(us_draws), 1),
+  low_90 = round(quantile(us_draws, 0.05), 1),
+  high_90 = round(quantile(us_draws, 0.95), 1),
+  us_gap = round(78.1 - mean(us_draws), 1),
+  all30_slope = round(coef(lm(lifespan ~ spending_1k, data = health_tbl))[["spending_1k"]], 2)
+)
+```
+
+###
+
+Linear extrapolation from the `29` peers projects `87` years of US life expectancy (`90%` interval `[84.4, 89.5]`), an `8.9`-year gap relative to the observed `78.1` years, while including that single extreme point drags the estimated slope down by `41%` from `1.76` to `1.04` years per `\$1,000`.
+
+### Exercise 10
+
+Build a rough country-labeled scatterplot before polishing the section's final visual. Replace the code in that chunk to plot `lifespan` against `spending` across all `30` countries in `data/health.csv` as country text labels (avoiding overlapping text) overlaid with a straight regression line fit only to the `29` non-US countries (without an uncertainty ribbon). Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: health-spending-10
+#| echo: false
+learnr2::question(
+  "Build a rough country-labeled scatterplot before polishing the section's final visual. Replace the code in that chunk to plot lifespan against spending across all 30 countries in data/health.csv as country text labels (avoiding overlapping text) overlaid with a straight regression line fit only to the 29 non-US countries (without an uncertainty ribbon). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: health-spending-10-answer
+#| echo: true
+#| fig-alt: "Scatterplot of country text labels showing lifespan (73 to 83 years) against per-capita spending (600 to 7,300 dollars) across 30 OECD countries, overlaid with a blue linear regression line fitted to the 29 non-US nations. Most countries rise steeply from Turkey and Hungary below 1,500 dollars up to Japan and Switzerland above 81 years, while USA sits isolated far to the right at 7,290 dollars and 78.1 years."
+read_csv("data/health.csv", show_col_types = FALSE) |>
+  ggplot(aes(x = spending, y = lifespan)) +
+  geom_smooth(
+    data = ~ filter(.x, country != "USA"),
+    method = "lm",
+    formula = y ~ x,
+    se = FALSE,
+    color = "steelblue"
+  ) +
+  geom_text(aes(label = country), size = 3, check_overlap = TRUE)
+```
+
+###
+
+Displaying raw observations and a fitted reference line on the same plot exposes two facts simultaneously: the isolated horizontal position of `"USA"` at `7,290` and `78.1`, and the curvature among the remaining `29` countries where middle spenders like `"Japan"` (`2,581`, `82.6`) sit well above the straight line while `"Turkey"` and `"Hungary"` fall below it.
+
+### Exercise 11
+
+Polish that scatterplot into a publication-ready graphic. Color `"United States"` distinctly from `"Other 29 OECD Countries"`, plot points for all `30` nations with direct text labels on `"USA"`, `"Japan"`, `"Switzerland"`, `"Norway"`, `"Korea"`, `"Mexico"`, `"Turkey"`, and `"Hungary"`, add a dashed linear trend line across the `29` non-US peers, format the x-axis with dollar tick labels from `\$0` to `\$7,800`, apply `theme_minimal()` with a top legend, and add a clear title, a takeaway subtitle citing `\$7,290` and `78.1` years versus the `\$2,841` and `79.2`-year peer average, readable axis titles, and a source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: health-spending-11
+#| echo: false
+learnr2::question(
+  "Polish that scatterplot into a publication-ready graphic. Color \"United States\" distinctly from \"Other 29 OECD Countries\", plot points for all 30 nations with direct text labels on \"USA\", \"Japan\", \"Switzerland\", \"Norway\", \"Korea\", \"Mexico\", \"Turkey\", and \"Hungary\", add a dashed linear trend line across the 29 non-US peers, format the x-axis with dollar tick labels from $0 to $7,800, apply theme_minimal() with a top legend, and add a clear title, a takeaway subtitle citing $7,290 and 78.1 years versus the $2,841 and 79.2-year peer average, readable axis titles, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: health-spending-11-answer
+#| echo: true
+#| fig-alt: "Scatterplot of life expectancy at birth (73 to 83 years) against per-capita health spending ($0 to $7,800) for 30 OECD countries, coloring the Other 29 OECD Countries in blue with a dashed peer regression line and the United States in red. Labeled benchmarks highlight Turkey ($618, 73.4), Hungary ($1,388, 73.3), Mexico, Korea, Japan ($2,581, 82.6), Switzerland ($4,417, 81.9), Norway ($4,763, 80.6), and USA isolated at $7,290 and 78.1 years versus the $2,841 and 79.2-year peer mean."
+read_csv("data/health.csv", show_col_types = FALSE) |>
+  mutate(
+    group = if_else(country == "USA", "United States", "Other 29 OECD Countries"),
+    label = if_else(
+      country %in% c("USA", "Japan", "Switzerland", "Norway", "Korea", "Mexico", "Turkey", "Hungary"),
+      country,
+      NA_character_
+    )
+  ) |>
+  ggplot(aes(x = spending, y = lifespan, color = group)) +
+  geom_smooth(
+    data = ~ filter(.x, country != "USA"),
+    method = "lm",
+    formula = y ~ x,
+    se = FALSE,
+    linetype = "dashed",
+    color = "gray45",
+    linewidth = 0.8
+  ) +
+  geom_point(size = 2.6, alpha = 0.9) +
+  geom_text(
+    aes(label = label),
+    na.rm = TRUE,
+    nudge_y = 0.42,
+    size = 3.2,
+    show.legend = FALSE
+  ) +
+  scale_x_continuous(labels = label_dollar(), limits = c(0, 7800)) +
+  scale_color_manual(values = c("Other 29 OECD Countries" = "#2b6cb0", "United States" = "#c53030")) +
+  theme_minimal() +
+  theme(legend.position = "top") +
+  labs(
+    title = "Health Spending and Life Expectancy Across 30 OECD Countries",
+    subtitle = "The US spends $7,290 for a 78.1-year lifespan, vs $2,841 and 79.2 years across 29 peers",
+    x = "Per-Capita Health Spending (PPP)",
+    y = "Life Expectancy at Birth (Years)",
+    color = NULL,
+    caption = "Source: OECD Health Data via Gelman, Hill, and Vehtari (2020)"
+  )
+```
+
+###
+
+Pairing every country's point with selective benchmark labels avoids cluttered overlaps among Western European nations near `\$3,300–\$3,900` while spotlighting both Japan's `82.6`-year peak at `\$2,581` and the `\$4,449` US spending gap above the `29`-country mean.
+
+### Exercise 12
+
+Commit `analysis.qmd` with the message below, and push.
+
+```default
+Analyze cross-national health spending and lifespan
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: health-spending-12
+#| echo: false
+learnr2::question(
+  "Commit analysis.qmd with the message below, and push. Analyze cross-national health spending and lifespan In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+c41e8a2 (HEAD -> main, origin/main) Analyze cross-national health spending and lifespan
+7d03b14 Initial commit
+```
+
+###
+
+Relying on a single `30`-country correlation (`0.559`) or an unthinking efficiency ratio (`lifespan / spending`) hides the real structure of the data, whereas plotting observations alongside a peer model separates diminishing marginal returns from a single extreme country.
+
+## Denominator choices, aggregation bias, and naming trends
+
+Administrative records in **babynames** (`1,924,665` sex-year-name rows spanning `1880` to `2017`) look like complete population counts at first glance, yet privacy cutoffs, retroactive registration, and denominator or weighting choices markedly alter apparent historical trends. Here we audit those measurement mechanics first and then contrast how final-letter sounds and top-`10` name concentration evolved for girls and boys.
+
+### Exercise 1
+
+Start a new chunk in `analysis.qmd` that prints the `babynames` tibble. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: naming-trends-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk in analysis.qmd that prints the babynames tibble. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: naming-trends-1-answer
+#| echo: true
+babynames
+```
+
+###
+
+Each of the `1,924,665` rows represents one `year`-`sex`-`name` cell with at least `5` Social Security applications, beginning in `1880` with `Mary` (`7,065` female births, `prop = 0.0724`) and `Anna` (`2,604`, `prop = 0.0267`).
+
+### Exercise 2
+
+Test the `n >= 5` truncation rule from `?babynames` by checking whether `prop` sums to `1.00` within each year and sex. Replace the code in that chunk to filter `babynames` to `year` in `1900, 1930, 1950, 1970, 1990, 2010, 2017` and summarize for each `year` and `sex` the count of distinct `names`, `covered_prop` (`sum(prop)` rounded to `3` decimal places), and `omitted_prop` (`1 - sum(prop)` rounded to `3` decimal places), sorted by `year` and `sex` and printing all `14` rows. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: naming-trends-2
+#| echo: false
+learnr2::question(
+  "Test the n >= 5 truncation rule from ?babynames by checking whether prop sums to 1.00 within each year and sex. Replace the code in that chunk to filter babynames to year in 1900, 1930, 1950, 1970, 1990, 2010, 2017 and summarize for each year and sex the count of distinct names, covered_prop (sum(prop) rounded to 3 decimal places), and omitted_prop (1 - sum(prop) rounded to 3 decimal places), sorted by year and sex and printing all 14 rows. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: naming-trends-2-answer
+#| echo: true
+babynames |>
+  filter(year %in% c(1900, 1930, 1950, 1970, 1990, 2010, 2017)) |>
+  summarize(
+    names = n(),
+    covered_prop = round(sum(prop), 3),
+    omitted_prop = round(1 - sum(prop), 3),
+    .by = c(year, sex)
+  ) |>
+  arrange(year, sex) |>
+  print(n = 14)
+```
+
+###
+
+In `1950`, included rows cover `97.4%` of female (`0.974`) and `98.4%` of male (`0.984`) applicants, whereas by `2010`–`2017`—as distinct spellings roughly tripled to `18,309` female and `14,160` male names in `2017`—the omitted tail below `5` births grew more than threefold to `8.7%` of girls (`0.087`) and `6.6%` of boys (`0.066`).
+
+### Exercise 3
+
+Uncover a second sample-selection pattern hidden in early `babynames` cohorts. Replace the code in that chunk to filter `babynames` to `year` in `1890, 1900, 1910, 1920, 1940, 1960, 2000, 2017`, sum recorded births `n` by `year` and `sex`, reshape `F` and `M` into side-by-side columns, and compute `female_share` (`F / (F + M)` rounded to `3` decimal places). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: naming-trends-3
+#| echo: false
+learnr2::question(
+  "Uncover a second sample-selection pattern hidden in early babynames cohorts. Replace the code in that chunk to filter babynames to year in 1890, 1900, 1910, 1920, 1940, 1960, 2000, 2017, sum recorded births n by year and sex, reshape F and M into side-by-side columns, and compute female_share (F / (F + M) rounded to 3 decimal places). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: naming-trends-3-answer
+#| echo: true
+babynames |>
+  filter(year %in% c(1890, 1900, 1910, 1920, 1940, 1960, 2000, 2017)) |>
+  summarize(births = sum(n), .by = c(year, sex)) |>
+  pivot_wider(names_from = sex, values_from = births) |>
+  mutate(female_share = round(F / (F + M), 3)) |>
+  arrange(year)
+```
+
+###
+
+Human births are biologically about `48.8%` female—matching `1940` through `2017` (`0.480` to `0.497`)—yet `1900` and `1910` records are `66.6%` and `67.1%` female (`299,800` girls vs `150,483` boys in `1900`)! Because Social Security started in `1935`, pre-`1920` birth cohorts registered retroactively as adults, creating severe sample selection just like surveying only current transit riders when judging transit quality.
+
+### Exercise 4
+
+See how that shifting sex composition produces *aggregation bias* if you pool all babies without adjusting for sex—the exact compositional mechanism that distorted unadjusted `1999`–`2013` mortality trends among `45`-to-`54`-year-old Americans as baby boomers aged through the bracket. Replace the code in that chunk to filter `babynames` to `year` in `1890, 1900, 1910, 1920, 1940, 1980, 2017`, flag names ending in a vowel (`a, e, i, o, u`), compute each sex's vowel rate (`vowel_births / births`), and summarize `female_wt`, unadjusted `pooled_raw` (total vowel births over total births), equal-weight `sex_adjusted` (the `50/50` mean of the female and male rates), and `agg_bias` (`pooled_raw - sex_adjusted`), all rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: naming-trends-4
+#| echo: false
+learnr2::question(
+  "See how that shifting sex composition produces aggregation bias if you pool all babies without adjusting for sex. Replace the code in that chunk to filter babynames to year in 1890, 1900, 1910, 1920, 1940, 1980, 2017, flag names ending in a vowel (a, e, i, o, u), compute each sex's vowel rate (vowel_births / births), and summarize female_wt, unadjusted pooled_raw (total vowel births over total births), equal-weight sex_adjusted (the 50/50 mean of the female and male rates), and agg_bias (pooled_raw - sex_adjusted), all rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: naming-trends-4-answer
+#| echo: true
+babynames |>
+  filter(year %in% c(1890, 1900, 1910, 1920, 1940, 1980, 2017)) |>
+  mutate(ends_vowel = str_sub(name, -1) %in% c("a", "e", "i", "o", "u")) |>
+  summarize(
+    births = sum(n),
+    vowel_births = sum(n[ends_vowel]),
+    sex_rate = vowel_births / births,
+    .by = c(year, sex)
+  ) |>
+  summarize(
+    female_wt = round(births[sex == "F"] / sum(births), 3),
+    pooled_raw = round(sum(vowel_births) / sum(births), 3),
+    sex_adjusted = round(mean(sex_rate), 3),
+    agg_bias = round(sum(vowel_births) / sum(births) - mean(sex_rate), 3),
+    .by = year
+  ) |>
+  arrange(year)
+```
+
+###
+
+Unadjusted pooling (`pooled_raw`) makes vowel-ending names appear to plunge `16.4` percentage points between `1900` (`0.497`) and `1940` (`0.333`), whereas standardizing to a `50/50` sex mix (`sex_adjusted`) cuts that decline in half (`0.415` to `0.334`, `8.1` points). Half of the raw `1900`–`1940` drop (`+0.081` bias in `1900`) was simply male Social Security registration rising from `33.4%` to `50.3%` of recorded births.
+
+### Exercise 5
+
+Even within a single sex, different denominator choices alter measured rates. Replace the code in that chunk to filter `babynames` to boys (`sex == "M"`) in `1906, 1956, 2006, 2017`, flag names ending in `"n"`, and compare three shares (rounded to `3` decimal places): `applicant_share` (`sum(prop)` for `"n"` names, out of all male Social Security applicants), `recorded_share` (`sum(n)` for `"n"` names divided by `sum(n)` of included male rows), and `spelling_share` (the unweighted fraction of distinct male name rows ending in `"n"`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: naming-trends-5
+#| echo: false
+learnr2::question(
+  "Even within a single sex, different denominator choices alter measured rates. Replace the code in that chunk to filter babynames to boys (sex == \"M\") in 1906, 1956, 2006, 2017, flag names ending in \"n\", and compare three shares (rounded to 3 decimal places): applicant_share (sum(prop) for \"n\" names, out of all male Social Security applicants), recorded_share (sum(n) for \"n\" names divided by sum(n) of included male rows), and spelling_share (the unweighted fraction of distinct male name rows ending in \"n\"). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: naming-trends-5-answer
+#| echo: true
+babynames |>
+  filter(sex == "M", year %in% c(1906, 1956, 2006, 2017)) |>
+  mutate(ends_n = str_ends(name, "n")) |>
+  summarize(
+    applicant_share = round(sum(prop[ends_n]), 3),
+    recorded_share = round(sum(n[ends_n]) / sum(n), 3),
+    spelling_share = round(mean(ends_n), 3),
+    .by = year
+  )
+```
+
+###
+
+In `1906`, weighting every distinct spelling equally (`spelling_share = 0.178`) overstates the share of boys actually named with an `"n"` ending (`applicant_share = 0.131`) by `4.7` percentage points, whereas by `2006` `recorded_share` (`0.352`) exceeds `applicant_share` (`0.330`) by `2.2` points because `recorded_share` excludes the `6.3%` of boys with rare `n < 5` names from its denominator.
+
+### Exercise 6
+
+Using `applicant_share` (`sum(prop)`) so every year is anchored to total Social Security applicants of that sex, inspect the century-long turnover in boys' final letters across `1906`, `1956`, and `2006`. Replace the code in that chunk to filter to `sex == "M"` in `1906, 1956, 2006`, extract each name's `last_letter`, summarize `applicant_share` (`round(sum(prop), 3)`) and the highest-count example `top_name` per `year` and `last_letter`, and print all `12` rows for the top `4` final letters in each year. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: naming-trends-6
+#| echo: false
+learnr2::question(
+  "Using applicant_share (sum(prop)) so every year is anchored to total Social Security applicants of that sex, inspect the century-long turnover in boys' final letters across 1906, 1956, and 2006. Replace the code in that chunk to filter to sex == \"M\" in 1906, 1956, 2006, extract each name's last_letter, summarize applicant_share (round(sum(prop), 3)) and the highest-count example top_name per year and last_letter, and print all 12 rows for the top 4 final letters in each year. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: naming-trends-6-answer
+#| echo: true
+babynames |>
+  filter(sex == "M", year %in% c(1906, 1956, 2006)) |>
+  mutate(last_letter = str_sub(name, -1)) |>
+  summarize(
+    applicant_share = round(sum(prop), 3),
+    top_name = name[which.max(n)],
+    .by = c(year, last_letter)
+  ) |>
+  slice_max(applicant_share, n = 4, with_ties = FALSE, by = year) |>
+  arrange(year, desc(applicant_share)) |>
+  print(n = 12)
+```
+
+###
+
+In `1906`, boys' top four endings (`"e"` led by `George`, `"n"` by `John`, `"s"` by `James`, `"d"` by `Edward`) sat within `3.4` percentage points of each other (`0.103` to `0.137`), and in `1956` `"y"` (`Gary`, `0.155`) edged `"n"` (`John`, `0.147`) and `"d"` (`David`, `0.133`). By `2006`, `"n"` (`Ethan`, `0.330`) accounted for virtually one-third of all boys—more than four times second-place `"r"` (`Christopher`, `0.081`).
+
+### Exercise 7
+
+Run the exact same three-year comparison (`1906`, `1956`, and `2006`) for girls (`sex == "F"`) to test whether female final sounds underwent a comparable turnover or started concentrated from the outset. Replace the code in that chunk to print all `12` rows of the top `4` female final letters in `1906, 1956, 2006` with `applicant_share` and `top_name`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: naming-trends-7
+#| echo: false
+learnr2::question(
+  "Run the exact same three-year comparison (1906, 1956, and 2006) for girls (sex == \"F\") to test whether female final sounds underwent a comparable turnover or started concentrated from the outset. Replace the code in that chunk to print all 12 rows of the top 4 female final letters in 1906, 1956, 2006 with applicant_share and top_name. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: naming-trends-7-answer
+#| echo: true
+babynames |>
+  filter(sex == "F", year %in% c(1906, 1956, 2006)) |>
+  mutate(last_letter = str_sub(name, -1)) |>
+  summarize(
+    applicant_share = round(sum(prop), 3),
+    top_name = name[which.max(n)],
+    .by = c(year, last_letter)
+  ) |>
+  slice_max(applicant_share, n = 4, with_ties = FALSE, by = year) |>
+  arrange(year, desc(applicant_share)) |>
+  print(n = 12)
+```
+
+###
+
+Unlike boys, girls had a one-in-three dominant ending across the entire century: `"e"` (`Alice`, `0.323`) and `"a"` (`Anna`, `0.267`) already captured `59.0%` of girls in `1906`, and `"a"` held first place in both `1956` (`Debra`, `0.333`) and `2006` (`Emma`, `0.361`) while the exact same four letters (`a`, `e`, `n`, `y`) filled the top four slots in all three years.
+
+### Exercise 8
+
+Trace the rise and fall of the three highlighted male endings—`"n"`, `"d"`, and `"y"`—across decades. Replace the code in that chunk to filter `babynames` to `sex == "M"` in `1900, 1920, 1940, 1960, 1980, 2000, 2017`, classify each name into `"ends_n"`, `"ends_d"`, `"ends_y"`, or `"other_23"`, sum `prop` (rounded to `3` decimal places), and reshape those four categories into columns ordered `year`, `ends_n`, `ends_d`, `ends_y`, `other_23`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: naming-trends-8
+#| echo: false
+learnr2::question(
+  "Trace the rise and fall of the three highlighted male endings—\"n\", \"d\", and \"y\"—across decades. Replace the code in that chunk to filter babynames to sex == \"M\" in 1900, 1920, 1940, 1960, 1980, 2000, 2017, classify each name into \"ends_n\", \"ends_d\", \"ends_y\", or \"other_23\", sum prop (rounded to 3 decimal places), and reshape those four categories into columns ordered year, ends_n, ends_d, ends_y, other_23. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: naming-trends-8-answer
+#| echo: true
+babynames |>
+  filter(sex == "M", year %in% c(1900, 1920, 1940, 1960, 1980, 2000, 2017)) |>
+  mutate(
+    ending = case_when(
+      str_ends(name, "n") ~ "ends_n",
+      str_ends(name, "d") ~ "ends_d",
+      str_ends(name, "y") ~ "ends_y",
+      TRUE ~ "other_23"
+    )
+  ) |>
+  summarize(share = round(sum(prop), 3), .by = c(year, ending)) |>
+  pivot_wider(names_from = ending, values_from = share) |>
+  select(year, ends_n, ends_d, ends_y, other_23) |>
+  arrange(year)
+```
+
+###
+
+Notice the staggered waves: `ends_d` peaked in `1940` (`0.165`) before plunging eightfold to `0.021` by `2017`, `ends_y` doubled from `0.079` (`1900`) to `0.158` (`1960`) before retreating to `0.047`, and `ends_n` held near `0.130`–`0.150` through `1960` before surging past `0.316` in `2017` while all `23` other letters combined stayed flat around `0.55`.
+
+### Exercise 9
+
+Now switch constructs from *sound concentration* to *individual name concentration*: the share of babies given one of the `10` most popular names for their sex in a given year. Replace the code in that chunk to filter `babynames` to `1900, 1930, 1950, 1980, 2000, 2017`, select the top `10` names by `n` within each `year` and `sex` (without ties), sum `prop`, reshape `F` and `M` into columns, and compute `male_minus_female` (`M - F`), rounding all three proportions to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: naming-trends-9
+#| echo: false
+learnr2::question(
+  "Now switch constructs from sound concentration to individual name concentration: the share of babies given one of the 10 most popular names for their sex in a given year. Replace the code in that chunk to filter babynames to 1900, 1930, 1950, 1980, 2000, 2017, select the top 10 names by n within each year and sex (without ties), sum prop, reshape F and M into columns, and compute male_minus_female (M - F), rounding all three proportions to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: naming-trends-9-answer
+#| echo: true
+babynames |>
+  filter(year %in% c(1900, 1930, 1950, 1980, 2000, 2017)) |>
+  slice_max(n, n = 10, with_ties = FALSE, by = c(year, sex)) |>
+  summarize(top10_share = sum(prop), .by = c(year, sex)) |>
+  pivot_wider(names_from = sex, values_from = top10_share) |>
+  mutate(
+    male_minus_female = round(M - F, 3),
+    F = round(F, 3),
+    M = round(M, 3)
+  ) |>
+  arrange(year)
+```
+
+###
+
+Through mid-century, parents chose boys' names from a much narrower pool than girls' (`0.318` vs `0.184` in `1900`, and `0.333` vs `0.235` in `1950`), yet after `1950` top-`10` concentration collapsed in both groups until boys (`0.075`) and girls (`0.077`) reached virtual parity (`-0.002`) in `2017`.
+
+### Exercise 10
+
+Put both definitions of naming uniformity side by side at `1900`, `1950`, and `2017` to verify the paradox directly before plotting the full `118`-year series. Replace the code in that chunk to summarize for each `sex` and `year` in `1900, 1950, 2017` the top-`10` name share (`top10_names`), the single most popular final letter (`top_letter`), and that letter's applicant share (`top_letter_share`), rounded to `3` decimal places and ordered by `sex` and `year`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: naming-trends-10
+#| echo: false
+learnr2::question(
+  "Put both definitions of naming uniformity side by side at 1900, 1950, and 2017 to verify the paradox directly before plotting the full 118-year series. Replace the code in that chunk to summarize for each sex and year in 1900, 1950, 2017 the top-10 name share (top10_names), the single most popular final letter (top_letter), and that letter's applicant share (top_letter_share), rounded to 3 decimal places and ordered by sex and year. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: naming-trends-10-answer
+#| echo: true
+babynames |>
+  filter(year %in% c(1900, 1950, 2017)) |>
+  mutate(last_letter = str_sub(name, -1)) |>
+  summarize(
+    top10_names = round(sum(sort(prop, decreasing = TRUE)[1:10]), 3),
+    letter_sums = list(tapply(prop, last_letter, sum)),
+    top_letter = names(which.max(letter_sums[[1]])),
+    top_letter_share = round(max(letter_sums[[1]]), 3),
+    .by = c(sex, year)
+  ) |>
+  select(-letter_sums) |>
+  arrange(sex, year)
+```
+
+###
+
+Asking "have American baby names grown more diverse or more uniform?" has opposite answers depending on what you measure: between `1950` and `2017`, boys' `top10_names` fell by more than three-quarters (`0.333` to `0.075`) while their `top_letter_share` more than doubled from `0.145` (`"d"`) to `0.316` (`"n"`), converging onto a phonetic concentration that girls (`0.328` to `0.346` on `"a"`) already had!
+
+### Exercise 11
+
+Build a rough small-multiples time-series plot across every year from `1900` through `2017` before polishing it. Replace the code in that chunk to compute `"Top-10 Individual Names"` and `"Most Common Final Letter"` (each measured via `prop`) for every `year` (`>= 1900`) and sex (`"Female"` and `"Male"`), reshape the two measures into a long column `Measure` with value `Share`, and plot `Share` over `year` colored by `Measure` and faceted side by side by sex. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: naming-trends-11
+#| echo: false
+learnr2::question(
+  "Build a rough small-multiples time-series plot across every year from 1900 through 2017 before polishing it. Replace the code in that chunk to compute \"Top-10 Individual Names\" and \"Most Common Final Letter\" (each measured via prop) for every year (>= 1900) and sex (\"Female\" and \"Male\"), reshape the two measures into a long column Measure with value Share, and plot Share over year colored by Measure and faceted side by side by sex. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: naming-trends-11-answer
+#| echo: true
+#| fig-alt: "Two-panel faceted line chart for Female and Male from 1900 to 2017 comparing Most Common Final Letter and Top-10 Individual Names as shares between 0.07 and 0.39. In the Female panel, Most Common Final Letter stays high around 0.30 to 0.38 while Top-10 Individual Names rises to 0.24 near 1950 and drops below 0.08 by 2017. In the Male panel, the two lines form an X, crossing in 1980 near 0.23 as Top-10 Individual Names falls from above 0.33 to 0.075 and Most Common Final Letter climbs from 0.14 to above 0.31."
+babynames |>
+  filter(year >= 1900) |>
+  mutate(
+    sex_label = if_else(sex == "F", "Female", "Male"),
+    last_letter = str_sub(name, -1)
+  ) |>
+  summarize(
+    `Top-10 Individual Names` = sum(sort(prop, decreasing = TRUE)[1:10]),
+    `Most Common Final Letter` = max(tapply(prop, last_letter, sum)),
+    .by = c(year, sex_label)
+  ) |>
+  pivot_longer(
+    c(`Top-10 Individual Names`, `Most Common Final Letter`),
+    names_to = "Measure",
+    values_to = "Share"
+  ) |>
+  ggplot(aes(x = year, y = Share, color = Measure)) +
+  geom_line() +
+  facet_wrap(~ sex_label)
+```
+
+###
+
+Small multiples with aligned vertical axes make three-way comparisons (`year` by `Measure` by `sex_label`) effortless to read: the `"Male"` curves cross sharply in `1980` (`0.235` vs `0.227`), whereas `"Female"` curves stay separated across all `118` years as `"Top-10 Individual Names"` drops away beneath a steady `"Most Common Final Letter"` band.
+
+### Exercise 12
+
+Polish that two-panel comparison (`1900`–`2017`) into a finished graphic. Format the vertical axis as percentages from `0%` to `42%`, assign distinct high-contrast colors to `"Most Common Final Letter"` and `"Top-10 Individual Names"`, place the legend at the top, apply `theme_minimal()`, and add a clear title, a takeaway subtitle citing the drop to roughly `7.6%` for top-`10` names and the rise of boys' modal ending from `14.5%` (`1950`) to `31.6%` (`2017`), readable axis titles, and a source caption noting the SSA `n >= 5` threshold. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: naming-trends-12
+#| echo: false
+learnr2::question(
+  "Polish that two-panel comparison (1900-2017) into a finished graphic. Format the vertical axis as percentages from 0% to 42%, assign distinct high-contrast colors to \"Most Common Final Letter\" and \"Top-10 Individual Names\", place the legend at the top, apply theme_minimal(), and add a clear title, a takeaway subtitle citing the drop to roughly 7.6% for top-10 names and the rise of boys' modal ending from 14.5% (1950) to 31.6% (2017), readable axis titles, and a source caption noting the SSA n >= 5 threshold. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: naming-trends-12-answer
+#| echo: true
+#| fig-alt: "Two-panel faceted line chart for Female and Male birth years from 1900 to 2017 showing Share of Social Security Applicants (0% to 42%) for Most Common Final Letter in red and Top-10 Individual Names in blue. Top-10 Individual Names drops from 23.5% (Female) and 33.3% (Male) in 1950 down to roughly 7.6% in both sexes by 2017, while Most Common Final Letter holds near 33% to 38% for girls and climbs from 14.5% (1950) to a peak near 34% and 31.6% (2017) for boys, crossing in 1980."
+babynames |>
+  filter(year >= 1900) |>
+  mutate(
+    sex_label = if_else(sex == "F", "Female", "Male"),
+    last_letter = str_sub(name, -1)
+  ) |>
+  summarize(
+    `Top-10 Individual Names` = sum(sort(prop, decreasing = TRUE)[1:10]),
+    `Most Common Final Letter` = max(tapply(prop, last_letter, sum)),
+    .by = c(year, sex_label)
+  ) |>
+  pivot_longer(
+    c(`Top-10 Individual Names`, `Most Common Final Letter`),
+    names_to = "Measure",
+    values_to = "Share"
+  ) |>
+  ggplot(aes(x = year, y = Share, color = Measure)) +
+  geom_line(linewidth = 0.95) +
+  facet_wrap(~ sex_label) +
+  scale_y_continuous(labels = label_percent(), limits = c(0, 0.42)) +
+  scale_color_manual(
+    values = c(
+      "Most Common Final Letter" = "#c53030",
+      "Top-10 Individual Names" = "#2b6cb0"
+    )
+  ) +
+  theme_minimal() +
+  theme(legend.position = "top") +
+  labs(
+    title = "Sound vs Individual Name Concentration by Sex (1900-2017)",
+    subtitle = "Top-10 names fell to ~7.6% in both sexes, while boys' modal ending rose from 14.5% to 31.6%",
+    x = "Birth Year",
+    y = "Share of Social Security Applicants",
+    color = NULL,
+    caption = "Source: US Social Security Administration via babynames (names with n >= 5 per sex-year)"
+  )
+```
+
+###
+
+Parents diversified spelling and name choices fourfold (`33.3%` to `7.5%` top-`10` share for boys, `23.5%` to `7.7%` for girls since `1950`) while converging phonetically (`Ethan`, `Aiden`, `Jayden`, `Mason`, `Logan` alongside `Emma`, `Olivia`, `Ava`, `Sophia`), showing how distinct operationalizations of a broad concept reveal complementary truths.
+
+## Summary
+
+This tutorial covered Chapter 2: Data and Measurement from [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/) by Andrew Gelman, [Jennifer Hill](https://steinhardt.nyu.edu/people/jennifer-hill), and Aki Vehtari. You have learned how measurement validity, reliability, sample selection, scale choices, and denominator or aggregation rules shape empirical patterns in cross-national OECD health spending and longitudinal US baby-name records.
+
+For deeper reading on statistical graphics as model checks and on demographic aggregation bias, see Andrew Gelman and Antony Unwin's 2013 paper [*Infovis and Statistical Graphics: Different Goals, Different Looks*](https://doi.org/10.1080/10618600.2012.761137) in the *Journal of Computational and Graphical Statistics* and Andrew Gelman and Jonathan Auerbach's 2016 *PNAS* article [*Age-Aggregation Bias in Mortality Trends*](https://doi.org/10.1073/pnas.1523465113).
+
+### Exercise 1
+
+Render one last time. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://github.com/your-github-username/data-and-measurement/blob/main/analysis.qmd`.
+
+###
+
+Your completed report pairs a `30`-country OECD health spending comparison (`\$7,290` and `78.1` years in the USA vs `\$2,841` and `79.2` years across `29` peers) with a `1900`–`2017` small-multiples naming graphic.
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd Paste the URL of your published page.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://your-github-username.github.io/data-and-measurement/`.
+
+###
+
+Chapter 3 ("Some Basic Methods in Mathematics and Probability") builds on these measurement and scaling lessons with weighted averages, linear and logarithmic transformations, and probability distributions for modeling uncertainty.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "data-and-measurement")
+```

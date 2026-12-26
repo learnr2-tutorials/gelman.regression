@@ -1,0 +1,1105 @@
+---
+title: "Overview"
+subtitle: "Prediction, description, and causal inference in regression through peacekeeper elections and classroom experiments."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 1
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(tidyverse)
+library(rstanarm)
+library(broom)
+library(scales)
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers Chapter 1: Overview from [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/) by Andrew Gelman, Jennifer Hill & Aki Vehtari. You will learn how regression supports prediction, description, extrapolation, and causal inference by fitting classical and Bayesian election models and analyzing pre-treatment adjustments in a multi-grade classroom reading experiment.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `overview`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"Overview"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named overview. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"Overview\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+Applied statistics centers on three generalization leaps: projecting from an observed sample to a broader population, comparing outcomes across treatment and control conditions, and linking imperfect measurements to underlying scientific constructs. Every one of those leaps is a prediction task for unmeasured individuals, counterfactual assignments, or latent quantities.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads **[tidyverse](https://www.tidyverse.org/)**, **[rstanarm](https://mc-stan.org/rstanarm/)**, **[broom](https://broom.tidymodels.org/)**, and **[scales](https://scales.r-lib.org/)**, with `#| message: false` so startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads tidyverse, rstanarm, broom, and scales, with #| message: false so startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(tidyverse)
+library(rstanarm)
+library(broom)
+library(scales)
+```
+
+###
+
+Attaching **tidyverse** loads **[readr](https://readr.tidyverse.org/)**, **[dplyr](https://dplyr.tidyverse.org/)**, **[tidyr](https://tidyr.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)** alongside **scales** and **broom** for wrangling tables, formatting axes, and tidying classical model outputs. For Bayesian modeling, **rstanarm** compiles Stan regression models using standard R formulas, pairing naturally with **[loo](https://mc-stan.org/loo/)** for cross-validation and **[lme4](https://github.com/lme4/lme4)** for classical multilevel models.
+
+### Exercise 3
+
+Create a `data` directory at the top level of the `overview` repo.
+
+In the bash Terminal, run `ls`. CP/CR.
+
+```{r}
+#| label: introduction-3
+#| echo: false
+learnr2::question(
+  "Create a data directory at the top level of the overview repo. In the bash Terminal, run ls. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+overview $ ls
+analysis.html  analysis.qmd  data
+```
+
+###
+
+Analysts turn to regression for four distinct goals: forecasting new outcomes, summarizing associations among predictors, extrapolating from skewed samples to target populations, and estimating causal effects. For instance, multilevel regression and poststratification turned `750,148` opt-in Xbox gaming interviews from `345,858` respondents during `2012` into accurate national voter-opinion tracking despite heavy demographic skew.
+
+### Exercise 4
+
+In the R Terminal, run `?lm`. CP/CR.
+
+```{r}
+#| label: introduction-4
+#| echo: false
+learnr2::question(
+  "In the R Terminal, run ?lm. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+Description:
+
+     'lm' is used to fit linear models, including multivariate ones.
+     It can be used to carry out regression, single stratum analysis of
+     variance and analysis of covariance (although 'aov' may provide a
+     more convenient interface for these).
+
+Usage:
+
+     lm(formula, data, subset, weights, na.action,
+        method = "qr", model = TRUE, x = FALSE, y = FALSE, qr = TRUE,
+        singular.ok = TRUE, contrasts = NULL, offset, ...)
+
+Arguments:
+
+ weights: an optional vector of weights to be used in the fitting
+          process.  Should be 'NULL' or a numeric vector.  If non-NULL,
+          weighted least squares is used with weights 'weights' (that
+          is, minimizing 'sum(w*e^2)'); otherwise ordinary least
+          squares is used.
+```
+
+###
+
+Base R's **[stats](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/00Index.html)** linear model solver chooses coefficients by minimizing squared residuals (`sum(e^2)`) from the sample data alone, without incorporating prior distributions. When samples are tiny or noisy, pairing classical least squares with **rstanarm** reveals how prior knowledge stabilizes erratic intervals.
+
+## Forecasting elections from economic growth
+
+Political scientist Douglas Hibbs popularized the "bread and peace" framework connecting U.S. presidential vote shares to real personal income growth ahead of Election Day. This section fits both classical least-squares and Bayesian linear regressions to `16` postwar elections (`1952`–`2012`) to examine slope estimates, wartime outliers, and forecast uncertainty.
+
+### Exercise 1
+
+Download `hibbs.csv` from `https://github.com/learnr2-tutorials/gelman.regression/raw/refs/heads/main/inst/tutorials/overview/data/hibbs.csv` into your `data/` directory.
+
+In the bash Terminal, run `ls data`. CP/CR.
+
+```{r}
+#| label: forecasting-elections-from-economic-growth-1
+#| echo: false
+learnr2::question(
+  "Download hibbs.csv from https://github.com/learnr2-tutorials/gelman.regression/raw/refs/heads/main/inst/tutorials/overview/data/hibbs.csv into your data/ directory. In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+overview $ ls data
+hibbs.csv
+```
+
+###
+
+Each row in `hibbs.csv` represents one U.S. presidential contest between `1952` and `2012`, pairing annualized real disposable personal income growth per capita (`growth`, in percentage points) with the White House party's share of the two-party popular vote (`vote`, excluding third-party ballots).
+
+### Exercise 2
+
+Add a new chunk to `analysis.qmd` that reads `data/hibbs.csv` without printing column-type messages and displays all `16` rows. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: forecasting-elections-from-economic-growth-2
+#| echo: false
+learnr2::question(
+  "Add a new chunk to analysis.qmd that reads data/hibbs.csv without printing column-type messages and displays all 16 rows. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: forecasting-elections-from-economic-growth-2-answer
+#| echo: true
+read_csv("data/hibbs.csv", show_col_types = FALSE) |>
+  print(n = 16)
+```
+
+###
+
+Notice that `inc_party_candidate` tracks whoever ran on the *incumbent party's* ticket, whether a sitting president seeking re-election (`Reagan` at `59.2%` in `1984`, `Carter` at `44.7%` in `1980`) or a party successor (`Stevenson` in `1952`, `Gore` in `2000`, `McCain` in `2008`).
+
+### Exercise 3
+
+Replace the code in that chunk to summarize all `16` contests with `n_elections`, `min_growth`, `mean_growth`, `max_growth`, `min_vote`, `mean_vote`, and `max_vote`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: forecasting-elections-from-economic-growth-3
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk to summarize all 16 contests with n_elections, min_growth, mean_growth, max_growth, min_vote, mean_vote, and max_vote. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: forecasting-elections-from-economic-growth-3-answer
+#| echo: true
+read_csv("data/hibbs.csv", show_col_types = FALSE) |>
+  summarize(
+    n_elections = n(),
+    min_growth = min(growth),
+    mean_growth = mean(growth),
+    max_growth = max(growth),
+    min_vote = min(vote),
+    mean_vote = mean(vote),
+    max_vote = max(vote)
+  )
+```
+
+###
+
+Real income growth spanned `-0.39%` (`1980`) to `4.21%` (`1964`) around a postwar average of `1.90%`, while incumbent-party two-party vote share spanned `44.6%` (`1952`) to `61.8%` (`1972`) around a `52.1%` average.
+
+### Exercise 4
+
+Split the `16` contests into `"Strong (2%+)"` (`growth >= 2`) and `"Weak (<2%)"` economies, and summarize `elections`, `mean_growth`, `mean_vote`, and `popular_win_rate` (the proportion of contests with `vote > 50`) for each group. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: forecasting-elections-from-economic-growth-4
+#| echo: false
+learnr2::question(
+  "Split the 16 contests into \"Strong (2%+)\" (growth >= 2) and \"Weak (<2%)\" economies, and summarize elections, mean_growth, mean_vote, and popular_win_rate (the proportion of contests with vote > 50) for each group. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: forecasting-elections-from-economic-growth-4-answer
+#| echo: true
+read_csv("data/hibbs.csv", show_col_types = FALSE) |>
+  mutate(economy = if_else(growth >= 2, "Strong (2%+)", "Weak (<2%)")) |>
+  summarize(
+    elections = n(),
+    mean_growth = mean(growth),
+    mean_vote = mean(vote),
+    popular_win_rate = mean(vote > 50),
+    .by = economy
+  )
+```
+
+###
+
+Incumbent-party tickets averaged `54.8%` of the two-party vote and cleared `50%` in `6` of `8` races (`0.750`) when growth topped `2%` (`3.08%` average growth), compared with `49.3%` and `3` of `8` (`0.375`) under weaker growth (`0.716%`). Notice a measurement-to-construct subtlety in `2000`: `Gore` won `50.27%` of the two-party popular vote under `2.36%` growth yet lost the Electoral College.
+
+### Exercise 5
+
+Fit an ordinary least-squares linear regression of `vote` on `growth` using `data/hibbs.csv` and display a tidy table with `term`, `estimate`, `std.error`, `conf.low`, and `conf.high` (`95%` confidence bounds). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: forecasting-elections-from-economic-growth-5
+#| echo: false
+learnr2::question(
+  "Fit an ordinary least-squares linear regression of vote on growth using data/hibbs.csv and display a tidy table with term, estimate, std.error, conf.low, and conf.high (95% confidence bounds). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: forecasting-elections-from-economic-growth-5-answer
+#| echo: true
+read_csv("data/hibbs.csv", show_col_types = FALSE) |>
+  lm(vote ~ growth, data = _) |>
+  tidy(conf.int = TRUE) |>
+  select(term, estimate, std.error, conf.low, conf.high)
+```
+
+###
+
+The fitted line $\widehat{\text{Vote}} = 46.2 + 3.06 \cdot \text{Growth}$ projects `46.2%` (`95%` CI `[42.8%, 49.7%]`) for an incumbent party facing stagnant `0%` income growth, adding `3.06` percentage points (`SE = 0.70`, `95%` CI `[1.57, 4.55]`) per point of annual income growth.
+
+### Exercise 6
+
+Inspect which elections departed furthest from that straight-line economic benchmark. Replace the code in that chunk to attach fitted values and residuals from the least-squares `vote ~ growth` model onto `data/hibbs.csv` and print the `5` elections with the largest absolute residuals (`year`, `inc_party_candidate`, `growth`, `vote`, `.fitted`, `.resid`), ordered from largest to smallest miss. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: forecasting-elections-from-economic-growth-6
+#| echo: false
+learnr2::question(
+  "Inspect which elections departed furthest from that straight-line economic benchmark. Replace the code in that chunk to attach fitted values and residuals from the least-squares vote ~ growth model onto data/hibbs.csv and print the 5 elections with the largest absolute residuals (year, inc_party_candidate, growth, vote, .fitted, .resid), ordered from largest to smallest miss. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: forecasting-elections-from-economic-growth-6-answer
+#| echo: true
+hibbs <- read_csv("data/hibbs.csv", show_col_types = FALSE)
+lm(vote ~ growth, data = hibbs) |>
+  augment(data = hibbs) |>
+  select(year, inc_party_candidate, growth, vote, .fitted, .resid) |>
+  arrange(desc(abs(.resid))) |>
+  slice(1:5)
+```
+
+###
+
+The two steepest shortfalls occurred in `1952` (`Stevenson` at `44.6%` vs `53.6%` predicted, `-8.99` points during the Korean War) and `1968` (`Humphrey` at `49.6%` vs `55.5%` predicted, `-5.89` points during the Vietnam War), illustrating why Hibbs paired economic "bread" with wartime "peace." Conversely, `Clinton` in `1996` outperformed his `1.04%` growth forecast by `+5.31` points (`54.7%` vs `49.4%`).
+
+### Exercise 7
+
+Summarize overall fit and the growth rate needed to reach a `50%` majority. Replace the code in that chunk to produce a one-row summary of the least-squares `vote ~ growth` fit showing `r.squared`, residual standard deviation `sigma`, `nobs`, and `breakeven_growth` (the `growth` value where predicted `vote` equals `50`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: forecasting-elections-from-economic-growth-7
+#| echo: false
+learnr2::question(
+  "Summarize overall fit and the growth rate needed to reach a 50% majority. Replace the code in that chunk to produce a one-row summary of the least-squares vote ~ growth fit showing r.squared, residual standard deviation sigma, nobs, and breakeven_growth (the growth value where predicted vote equals 50). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: forecasting-elections-from-economic-growth-7-answer
+#| echo: true
+fit_ols <- lm(vote ~ growth, data = read_csv("data/hibbs.csv", show_col_types = FALSE))
+glance(fit_ols) |>
+  select(r.squared, sigma, nobs) |>
+  mutate(breakeven_growth = (50 - coef(fit_ols)[["(Intercept)"]]) / coef(fit_ols)[["growth"]])
+```
+
+###
+
+Income growth accounts for `58.0%` of variance ($R^2 = 0.580$) with residual standard deviation `sigma = 3.76` percentage points and a `50%` breakeven threshold at `1.23%` growth. Contrast that tight `3.76`-point scatter with regressing adult annual earnings on height: a positive slope of `\$1,500` per inch above `60` inches describes an association, yet `±\$22,000` residual noise renders individual income predictions useless and unrandomized height precludes causal claims.
+
+### Exercise 8
+
+Fit the Bayesian version of `vote ~ growth` on `data/hibbs.csv` with **rstanarm** using `2` chains, `1,000` iterations, `refresh = 0`, and `seed = 1`, printing the fitted model summary to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: forecasting-elections-from-economic-growth-8
+#| echo: false
+learnr2::question(
+  "Fit the Bayesian version of vote ~ growth on data/hibbs.csv with rstanarm using 2 chains, 1,000 iterations, refresh = 0, and seed = 1, printing the fitted model summary to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: forecasting-elections-from-economic-growth-8-answer
+#| echo: true
+stan_glm(
+  vote ~ growth,
+  data = read_csv("data/hibbs.csv", show_col_types = FALSE),
+  chains = 2,
+  iter = 1000,
+  refresh = 0,
+  seed = 1
+) |>
+  print(digits = 2)
+```
+
+###
+
+With weakly informative default priors, the Bayesian posterior medians (`46.20` with `MAD_SD = 1.67` for the intercept, `3.05` with `MAD_SD = 0.71` for `growth`, and `3.85` for `sigma`) virtually match ordinary least squares (`46.25`, `3.06`, and `3.76`). Priors matter far more when data are noisy, as in the `127`-child Jamaican toddler trial where a classical `+42%` earnings boost (`95%` CI `[+2%, +98%]`) shrinks under realistic `±10%` prior expectations to a `95%` posterior interval of `[-8%, +28%]`.
+
+### Exercise 9
+
+Use posterior simulation draws from that Bayesian model (`chains = 2`, `iter = 1000`, `refresh = 0`, `seed = 1`) to compare uncertainty in the *expected regression line* at `growth = 2` against forecast uncertainty for *one new election* at `growth = 2` (setting random seed `1` before drawing predictions). Print a two-row tibble (`"Line average (growth = 2%)"` and `"Single election (growth = 2%)"`) with `median`, `sd`, `q05`, `q95`, and `prob_majority` (share of draws above `50`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: forecasting-elections-from-economic-growth-9
+#| echo: false
+learnr2::question(
+  "Use posterior simulation draws from that Bayesian model (chains = 2, iter = 1000, refresh = 0, seed = 1) to compare uncertainty in the expected regression line at growth = 2 against forecast uncertainty for one new election at growth = 2 (setting random seed 1 before drawing predictions). Print a two-row tibble (\"Line average (growth = 2%)\" and \"Single election (growth = 2%)\") with median, sd, q05, q95, and prob_majority (share of draws above 50). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: forecasting-elections-from-economic-growth-9-answer
+#| echo: true
+fit_bayes <- stan_glm(
+  vote ~ growth,
+  data = read_csv("data/hibbs.csv", show_col_types = FALSE),
+  chains = 2,
+  iter = 1000,
+  refresh = 0,
+  seed = 1
+)
+set.seed(1)
+tibble(
+  prediction_type = c("Line average (growth = 2%)", "Single election (growth = 2%)"),
+  draws = list(
+    as.numeric(posterior_epred(fit_bayes, newdata = tibble(growth = 2))),
+    as.numeric(posterior_predict(fit_bayes, newdata = tibble(growth = 2)))
+  )
+) |>
+  mutate(
+    median = map_dbl(draws, median),
+    sd = map_dbl(draws, sd),
+    q05 = map_dbl(draws, ~ quantile(.x, 0.05)),
+    q95 = map_dbl(draws, ~ quantile(.x, 0.95)),
+    prob_majority = map_dbl(draws, ~ mean(.x > 50))
+  ) |>
+  select(-draws)
+```
+
+###
+
+Both distributions center at `52.3%`, yet uncertainty quadruples from `sd = 1.04` points (`90%` interval `[50.7%, 54.0%]`, `98.9%` above `50%`) for the long-run line average to `sd = 4.27` points (`[45.4%, 59.3%]`, `71.4%` majority chance) for a single election once `sigma = 3.85` points of idiosyncratic campaign and wartime shocks enter.
+
+### Exercise 10
+
+Build a rough plot of `vote` against `growth` from `data/hibbs.csv` showing a dashed horizontal reference line at `50`, a linear regression trend line with its confidence ribbon, points, and election `year` text labels above each point. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: forecasting-elections-from-economic-growth-10
+#| echo: false
+learnr2::question(
+  "Build a rough plot of vote against growth from data/hibbs.csv showing a dashed horizontal reference line at 50, a linear regression trend line with its confidence ribbon, points, and election year text labels above each point. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: forecasting-elections-from-economic-growth-10-answer
+#| echo: true
+#| fig-alt: "Scatterplot of incumbent-party vote share (44.6 to 61.8) against annual income growth (-0.39 to 4.21) across 16 U.S. presidential elections labeled by year, with a dashed horizontal line at 50 and an upward-sloping linear fit ribbon. Most elections cluster within four points of the fitted line, while 1952 (44.6) and 1968 (49.6) fall noticeably below the confidence band."
+read_csv("data/hibbs.csv", show_col_types = FALSE) |>
+  ggplot(aes(x = growth, y = vote)) +
+  geom_hline(yintercept = 50, linetype = "dashed") +
+  geom_smooth(method = "lm", formula = y ~ x) +
+  geom_point() +
+  geom_text(aes(label = year), vjust = -0.7, size = 3)
+```
+
+###
+
+Plotting data alongside the model highlights both the steep upward economic gradient and its boundaries: `1952` (`44.6%` at `2.40%` growth) and `1968` (`49.6%` at `3.02%` growth) sit well beneath the shaded ribbon, whereas `1996` (`54.7%` at `1.04%` growth) sits well above it.
+
+### Exercise 11
+
+Polish that scatterplot into a finished chart. Format both axes with percentage tick labels (`scale = 1`), keep the dashed `50%` majority line, linear regression fit with ribbon, points, and nudged `year` labels, apply `theme_minimal()`, and add a title, a takeaway subtitle citing the `+3.06`-point slope and `3.76`-point residual SD, readable axis titles, and a source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: forecasting-elections-from-economic-growth-11
+#| echo: false
+learnr2::question(
+  "Polish that scatterplot into a finished chart. Format both axes with percentage tick labels (scale = 1), keep the dashed 50% majority line, linear regression fit with ribbon, points, and nudged year labels, apply theme_minimal(), and add a title, a takeaway subtitle citing the +3.06-point slope and 3.76-point residual SD, readable axis titles, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: forecasting-elections-from-economic-growth-11-answer
+#| echo: true
+#| fig-alt: "Scatterplot of U.S. incumbent-party two-party vote share (45% to 62%) against average annual real personal income growth (-0.4% to 4.2%) from 1952 to 2012 with year labels, a dashed 50% line, and a linear regression line and 95% confidence band. Vote share rises 3.06 percentage points per 1% of income growth around a 3.76-point residual standard deviation, crossing 50% near 1.2% growth."
+read_csv("data/hibbs.csv", show_col_types = FALSE) |>
+  ggplot(aes(x = growth, y = vote)) +
+  geom_hline(yintercept = 50, linetype = "dashed", color = "gray50") +
+  geom_smooth(method = "lm", formula = y ~ x, color = "#2b6cb0", fill = "#bee3f8") +
+  geom_point(size = 2.2, color = "#1a365d") +
+  geom_text(aes(label = year), nudge_y = 0.85, size = 3, check_overlap = TRUE) +
+  scale_x_continuous(labels = label_percent(scale = 1)) +
+  scale_y_continuous(labels = label_percent(scale = 1)) +
+  theme_minimal() +
+  labs(
+    title = "U.S. Incumbent-Party Vote Share by Real Income Growth (1952-2012)",
+    subtitle = "Each 1% rise in income growth adds 3.06 points to two-party vote share (residual SD = 3.76 points)",
+    x = "Average Annual Real Personal Income Growth",
+    y = "Incumbent-Party Two-Party Vote Share",
+    caption = "Source: Douglas Hibbs Bread and Peace dataset (16 elections, 1952-2012)"
+  )
+```
+
+###
+
+Summarizing `16` elections with $\widehat{\text{Vote}} = 46.2\% + 3.06 \cdot \text{Growth}$ delivers useful conditional forecasts only under the substantive assumption that upcoming elections follow the same postwar relationship between pocketbook growth and partisan voting.
+
+### Exercise 12
+
+Commit `analysis.qmd` with the message below, and push.
+
+```default
+Model presidential vote share from economic growth
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: forecasting-elections-from-economic-growth-12
+#| echo: false
+learnr2::question(
+  "Commit analysis.qmd with the message below, and push. Model presidential vote share from economic growth In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+9c41a82 (HEAD -> main, origin/main) Model presidential vote share from economic growth
+3a19e07 Initial commit
+```
+
+###
+
+Because presidents do not randomly assign economic recessions, the Hibbs line is descriptive and predictive rather than an unconfounded experiment. Evaluating an active intervention requires comparing comparable treated and control units or adjusting for pre-treatment differences.
+
+## Classroom experiments and pre-treatment adjustment
+
+Around `1970`, education researchers evaluated the children's television series *The Electric Company* across Grades `1`–`4` in Fresno and Youngstown by selecting the two lowest-scoring reading classrooms per grade in each school and randomly assigning one classroom per pair to watch the program. This section analyzes `192` classrooms (`96` matched pairs) in `data/electric.csv` to uncover why raw post-test comparisons zig-zag across grades until we adjust for baseline pre-test scores.
+
+### Exercise 1
+
+Download `electric.csv` from `https://github.com/learnr2-tutorials/gelman.regression/raw/refs/heads/main/inst/tutorials/overview/data/electric.csv` into your `data/` directory.
+
+In the bash Terminal, run `ls data`. CP/CR.
+
+```{r}
+#| label: classroom-experiments-and-pre-treatment-adjustment-1
+#| echo: false
+learnr2::question(
+  "Download electric.csv from https://github.com/learnr2-tutorials/gelman.regression/raw/refs/heads/main/inst/tutorials/overview/data/electric.csv into your data/ directory. In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+overview $ ls data
+electric.csv  hibbs.csv
+```
+
+###
+
+Within each participating school and grade (`1` through `4`), one classroom stayed with its regular reading curriculum (`treatment = 0`) while its paired counterpart watched *The Electric Company* (`treatment = 1`), with classroom-average reading tested in autumn (`pre_test`) and spring (`post_test`).
+
+### Exercise 2
+
+Start a new chunk in `analysis.qmd` that reads `data/electric.csv` without column-type messages and prints the tibble. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: classroom-experiments-and-pre-treatment-adjustment-2
+#| echo: false
+learnr2::question(
+  "Start a new chunk in analysis.qmd that reads data/electric.csv without column-type messages and prints the tibble. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: classroom-experiments-and-pre-treatment-adjustment-2-answer
+#| echo: true
+read_csv("data/electric.csv", show_col_types = FALSE)
+```
+
+###
+
+Each of the `192` rows is one classroom: `pre_test` and `post_test` hold autumn and spring reading averages, `grade` runs `1` to `4`, `treatment` indicates viewing the TV show (`1` vs `0`), `supp` indicates supplementing (`1`) versus replacing (`0`) regular reading lessons, and `pair_id` (`1` to `96`) links each matched school pair.
+
+### Exercise 3
+
+Check the experimental balance and missing values in `supp` before modeling outcomes. Replace the code in that chunk to count classrooms across every combination of `grade`, `treatment`, and `supp`, printing all `12` rows. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: classroom-experiments-and-pre-treatment-adjustment-3
+#| echo: false
+learnr2::question(
+  "Check the experimental balance and missing values in supp before modeling outcomes. Replace the code in that chunk to count classrooms across every combination of grade, treatment, and supp, printing all 12 rows. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: classroom-experiments-and-pre-treatment-adjustment-3-answer
+#| echo: true
+read_csv("data/electric.csv", show_col_types = FALSE) |>
+  count(grade, treatment, supp) |>
+  print(n = 12)
+```
+
+###
+
+Every grade splits evenly between `treatment = 0` and `treatment = 1` (`21`, `34`, `20`, and `21` classrooms per arm in Grades `1`–`4`), and all `96` `NA` entries in `supp` belong to control classrooms that never aired the show (`61` treated classes used it as a supplement and `35` as a replacement).
+
+### Exercise 4
+
+Compute the unadjusted spring `post_test` comparison across grades first. Replace the code in that chunk to calculate mean `post_test` for `"Treated"` and `"Control"` classrooms in each `grade`, reshape so `"Treated"` and `"Control"` are separate columns, and add `raw_post_diff` (`Treated - Control`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: classroom-experiments-and-pre-treatment-adjustment-4
+#| echo: false
+learnr2::question(
+  "Compute the unadjusted spring post_test comparison across grades first. Replace the code in that chunk to calculate mean post_test for \"Treated\" and \"Control\" classrooms in each grade, reshape so \"Treated\" and \"Control\" are separate columns, and add raw_post_diff (Treated - Control). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: classroom-experiments-and-pre-treatment-adjustment-4-answer
+#| echo: true
+read_csv("data/electric.csv", show_col_types = FALSE) |>
+  mutate(arm = if_else(treatment == 1, "Treated", "Control")) |>
+  summarize(mean_post = mean(post_test), .by = c(grade, arm)) |>
+  pivot_wider(names_from = arm, values_from = mean_post) |>
+  mutate(raw_post_diff = Treated - Control) |>
+  arrange(grade)
+```
+
+###
+
+Look closely at the odd zig-zag in `raw_post_diff`: Grade `2` (`+8.36` points, `101.6` vs `93.2`) appears slightly stronger than Grade `1` (`+8.30` points, `77.1` vs `68.8`), and Grade `4` (`+3.71`, `113.8` vs `110.1`) jumps elevenfold above Grade `3` (`+0.335`, `106.5` vs `106.2`).
+
+### Exercise 5
+
+Investigate why `raw_post_diff` zig-zags by checking autumn baseline `pre_test` averages in each grade. Replace the code in that chunk to summarize `pre_control`, `pre_treated`, `pre_diff` (`pre_treated - pre_control`), and `raw_post_diff` for Grades `1` through `4`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: classroom-experiments-and-pre-treatment-adjustment-5
+#| echo: false
+learnr2::question(
+  "Investigate why raw_post_diff zig-zags by checking autumn baseline pre_test averages in each grade. Replace the code in that chunk to summarize pre_control, pre_treated, pre_diff (pre_treated - pre_control), and raw_post_diff for Grades 1 through 4. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: classroom-experiments-and-pre-treatment-adjustment-5-answer
+#| echo: true
+read_csv("data/electric.csv", show_col_types = FALSE) |>
+  summarize(
+    pre_control = mean(pre_test[treatment == 0]),
+    pre_treated = mean(pre_test[treatment == 1]),
+    pre_diff = pre_treated - pre_control,
+    raw_post_diff = mean(post_test[treatment == 1]) - mean(post_test[treatment == 0]),
+    .by = grade
+  ) |>
+  arrange(grade)
+```
+
+###
+
+Randomization guarantees balance *in expectation*, not in every finite sample of `20` to `34` pairs: by chance, Treated classrooms began `+5.19` points ahead in Grade `2` (`75.9` vs `70.7`) and `+3.06` ahead in Grade `4` (`107.1` vs `104.0`), while starting `-2.30` points *behind* in Grade `3` (`93.5` vs `95.8`). Notice also that Grade `1` `pre_test` averages near `15.5` versus `70.7`–`107.1` in Grades `2`–`4` because incoming first-graders took a shorter early-literacy baseline subset.
+
+### Exercise 6
+
+Subtract each classroom's autumn baseline by examining reading `gain` (`post_test - pre_test`) across grades. Replace the code in that chunk to compute `gain_control`, `gain_treated`, and `gain_diff` (`gain_treated - gain_control`) for Grades `1` through `4`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: classroom-experiments-and-pre-treatment-adjustment-6
+#| echo: false
+learnr2::question(
+  "Subtract each classroom's autumn baseline by examining reading gain (post_test - pre_test) across grades. Replace the code in that chunk to compute gain_control, gain_treated, and gain_diff (gain_treated - gain_control) for Grades 1 through 4. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: classroom-experiments-and-pre-treatment-adjustment-6-answer
+#| echo: true
+read_csv("data/electric.csv", show_col_types = FALSE) |>
+  mutate(gain = post_test - pre_test) |>
+  summarize(
+    gain_control = mean(gain[treatment == 0]),
+    gain_treated = mean(gain[treatment == 1]),
+    gain_diff = gain_treated - gain_control,
+    .by = grade
+  ) |>
+  arrange(grade)
+```
+
+###
+
+Accounting for starting scores erases the zig-zag completely: the treated gain advantage steps smoothly downward from `+8.40` points in Grade `1` (`61.6` vs `53.2`) to `+3.17` in Grade `2`, `+2.64` in Grade `3`, and `+0.65` in Grade `4` because most third- and fourth-graders already knew how to read.
+
+### Exercise 7
+
+Compare unadjusted regression (`post_test ~ treatment`) against pre-test-adjusted regression (`post_test ~ treatment + pre_test`) fitted separately inside each `grade`, displaying `grade`, `unadj_est`, `unadj_se`, `adj_est`, and `adj_se` for the `treatment` slope. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: classroom-experiments-and-pre-treatment-adjustment-7
+#| echo: false
+learnr2::question(
+  "Compare unadjusted regression (post_test ~ treatment) against pre-test-adjusted regression (post_test ~ treatment + pre_test) fitted separately inside each grade, displaying grade, unadj_est, unadj_se, adj_est, and adj_se for the treatment slope. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: classroom-experiments-and-pre-treatment-adjustment-7-answer
+#| echo: true
+read_csv("data/electric.csv", show_col_types = FALSE) |>
+  nest(data = -grade) |>
+  mutate(
+    unadj = map(data, ~ tidy(lm(post_test ~ treatment, data = .x)) |> filter(term == "treatment")),
+    adj = map(data, ~ tidy(lm(post_test ~ treatment + pre_test, data = .x)) |> filter(term == "treatment")),
+    unadj_est = map_dbl(unadj, "estimate"),
+    unadj_se = map_dbl(unadj, "std.error"),
+    adj_est = map_dbl(adj, "estimate"),
+    adj_se = map_dbl(adj, "std.error")
+  ) |>
+  select(grade, unadj_est, unadj_se, adj_est, adj_se) |>
+  arrange(grade)
+```
+
+###
+
+Adjusting for `pre_test` aligns the estimated treatment effect into a clean monotone decline (`+8.79`, `+4.27`, `+1.91`, and `+1.70` points) while slashing standard errors roughly in half (`4.62` to `2.61` in Grade `1`, and `2.35` to `0.78` in Grade `3`). Focused pre-treatment adjustment also anchors Page Fortna's observational UN peacekeeping analysis (`56%` vs `34%` staying at peace across `96` ceasefires, with peacekeepers sent to tougher conflicts), in sharp contrast to unfocused cross-state regressions fitting `25` gun laws across `50` states simultaneously.
+
+### Exercise 8
+
+Test directly whether the treatment effect differs across grades using an interaction model on `data/electric.csv`. Replace the code in that chunk to regress `post_test` on `treatment` interacted with categorical `grade` plus `pre_test` interacted with categorical `grade`, filtering the tidy output to rows whose `term` contains `"treatment"` (`term`, `estimate`, `std.error`, `p.value`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: classroom-experiments-and-pre-treatment-adjustment-8
+#| echo: false
+learnr2::question(
+  "Test directly whether the treatment effect differs across grades using an interaction model on data/electric.csv. Replace the code in that chunk to regress post_test on treatment interacted with categorical grade plus pre_test interacted with categorical grade, filtering the tidy output to rows whose term contains \"treatment\" (term, estimate, std.error, p.value). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: classroom-experiments-and-pre-treatment-adjustment-8-answer
+#| echo: true
+read_csv("data/electric.csv", show_col_types = FALSE) |>
+  lm(post_test ~ treatment * factor(grade) + pre_test * factor(grade), data = _) |>
+  tidy() |>
+  filter(str_detect(term, "treatment")) |>
+  select(term, estimate, std.error, p.value)
+```
+
+###
+
+Relative to Grade `1`'s `+8.79`-point baseline boost (`SE = 1.65`), the interaction terms subtract `-4.52` points in Grade `2` (`p = 0.034`), `-6.88` in Grade `3` (`p = 0.0042`), and `-7.09` in Grade `4` (`p = 0.0030`). Interactions capture real-world effect heterogeneity—just as household radon exposure elevates lung cancer risk far more steeply among smokers than among nonsmokers.
+
+### Exercise 9
+
+Use `pair_id` (`1` through `96`) to evaluate the matched-pair experimental design directly. Replace the code in that chunk to reshape `data/electric.csv` to one row per `pair_id`, compute within-pair `post_test` differences (`Treated - Control`), and summarize by `grade` the count of `pairs`, `mean_post_diff`, `paired_se` (`sd / sqrt(pairs)`), and `share_positive` (proportion of pairs where Treated outscored Control). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: classroom-experiments-and-pre-treatment-adjustment-9
+#| echo: false
+learnr2::question(
+  "Use pair_id (1 through 96) to evaluate the matched-pair experimental design directly. Replace the code in that chunk to reshape data/electric.csv to one row per pair_id, compute within-pair post_test differences (Treated - Control), and summarize by grade the count of pairs, mean_post_diff, paired_se (sd / sqrt(pairs)), and share_positive (proportion of pairs where Treated outscored Control). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: classroom-experiments-and-pre-treatment-adjustment-9-answer
+#| echo: true
+read_csv("data/electric.csv", show_col_types = FALSE) |>
+  select(pair_id, grade, treatment, pre_test, post_test) |>
+  pivot_wider(names_from = treatment, values_from = c(pre_test, post_test), names_sep = "_") |>
+  mutate(pair_post_diff = post_test_1 - post_test_0) |>
+  summarize(
+    pairs = n(),
+    mean_post_diff = mean(pair_post_diff),
+    paired_se = sd(pair_post_diff) / sqrt(n()),
+    share_positive = mean(pair_post_diff > 0),
+    .by = grade
+  ) |>
+  arrange(grade)
+```
+
+###
+
+Matching classrooms inside the same school trims the unadjusted Grade `1` standard error from `4.62` down to `2.63`, with Treated classrooms beating their paired Control classroom in `66.7%` of Grade `1` pairs and `79.4%` of Grade `2` pairs (`60.0%` and `57.1%` in Grades `3`–`4`).
+
+### Exercise 10
+
+Compare reading gains when teachers aired *The Electric Company* to `"Replace"` (`supp == 0`) versus `"Supplement"` (`supp == 1`) regular reading instruction. Replace the code in that chunk to link each `pair_id` to its treated classroom's `mode` (`"Replace"` or `"Supplement"`) and summarize `pairs` and mean `gain_diff` (`Treated - Control` on `post_test - pre_test`) by `grade` and `mode`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: classroom-experiments-and-pre-treatment-adjustment-10
+#| echo: false
+learnr2::question(
+  "Compare reading gains when teachers aired The Electric Company to \"Replace\" (supp == 0) versus \"Supplement\" (supp == 1) regular reading instruction. Replace the code in that chunk to link each pair_id to its treated classroom's mode (\"Replace\" or \"Supplement\") and summarize pairs and mean gain_diff (Treated - Control on post_test - pre_test) by grade and mode. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: classroom-experiments-and-pre-treatment-adjustment-10-answer
+#| echo: true
+electric <- read_csv("data/electric.csv", show_col_types = FALSE) |>
+  mutate(gain = post_test - pre_test)
+electric |>
+  filter(treatment == 1) |>
+  transmute(pair_id, mode = if_else(supp == 1, "Supplement", "Replace")) |>
+  inner_join(electric, by = "pair_id") |>
+  summarize(
+    pairs = n() / 2,
+    gain_diff = mean(gain[treatment == 1]) - mean(gain[treatment == 0]),
+    .by = c(grade, mode)
+  ) |>
+  arrange(grade, mode)
+```
+
+###
+
+Audit how `supp` was assigned before interpreting `+9.71` (`Replace`, `7` pairs) versus `+7.74` (`Supplement`, `14` pairs) in Grade `1` causally: researchers randomized `treatment` within each school pair, whereas teachers *chose* whether to replace or supplement lessons, making `mode` an observational subgroup comparison inside a randomized trial.
+
+### Exercise 11
+
+Make a rough four-panel plot of `post_test` against `pre_test` from `data/electric.csv`, coloring points and linear trend lines (`se = FALSE`) by `"Treated"` versus `"Control"` and faceting by `grade` with `scales = "free"`. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: classroom-experiments-and-pre-treatment-adjustment-11
+#| echo: false
+learnr2::question(
+  "Make a rough four-panel plot of post_test against pre_test from data/electric.csv, coloring points and linear trend lines (se = FALSE) by \"Treated\" versus \"Control\" and faceting by grade with scales = \"free\". Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: classroom-experiments-and-pre-treatment-adjustment-11-answer
+#| echo: true
+#| fig-alt: "Four-panel scatterplot of classroom post_test against pre_test faceted by grade (1 through 4) with free axes, colored by Control and Treated with separate linear fit lines. Treated lines sit roughly 9 points above Control in Grade 1 and 4 points above in Grade 2, while both lines nearly overlap near the top of the test scale in Grades 3 and 4."
+read_csv("data/electric.csv", show_col_types = FALSE) |>
+  mutate(arm = if_else(treatment == 1, "Treated", "Control")) |>
+  ggplot(aes(x = pre_test, y = post_test, color = arm)) +
+  geom_point(alpha = 0.7) +
+  geom_smooth(method = "lm", formula = y ~ x, se = FALSE) +
+  facet_wrap(~ grade, scales = "free")
+```
+
+###
+
+Plotting `post_test` directly against `pre_test` makes regression adjustment visual: the vertical separation between the `"Treated"` and `"Control"` lines at any fixed `pre_test` score is wide in Grade `1`, moderate in Grade `2`, and compressed under `2` points near the `110`–`120` test ceiling in Grades `3` and `4`.
+
+### Exercise 12
+
+Polish that four-panel figure into a publication-ready graphic. Label facets `"Grade 1"` through `"Grade 4"`, label legend arms `"Control (Regular Class)"` and `"Treated (Electric Company)"`, plot semi-transparent points and linear trend lines (`se = FALSE`) with `scales = "free"`, apply `theme_minimal()` with the legend on top, and add a title, a takeaway subtitle citing the pre-test-adjusted effects (`+8.79`, `+4.27`, `+1.91`, and `+1.70` points across Grades `1`–`4`), readable axis titles, and a source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: classroom-experiments-and-pre-treatment-adjustment-12
+#| echo: false
+learnr2::question(
+  "Polish that four-panel figure into a publication-ready graphic. Label facets \"Grade 1\" through \"Grade 4\", label legend arms \"Control (Regular Class)\" and \"Treated (Electric Company)\", plot semi-transparent points and linear trend lines (se = FALSE) with scales = \"free\", apply theme_minimal() with the legend on top, and add a title, a takeaway subtitle citing the pre-test-adjusted effects (+8.79, +4.27, +1.91, and +1.70 points across Grades 1-4), readable axis titles, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: classroom-experiments-and-pre-treatment-adjustment-12-answer
+#| echo: true
+#| fig-alt: "Four-panel scatterplot of end-of-year classroom post-test reading score against beginning-of-year pre-test score across Grades 1 to 4 comparing Control (Regular Class) and Treated (Electric Company) with linear trend lines. Pre-test-adjusted TV gains drop from +8.79 points in Grade 1 and +4.27 in Grade 2 to +1.91 in Grade 3 and +1.70 in Grade 4 as baseline reading scores approach the test ceiling."
+read_csv("data/electric.csv", show_col_types = FALSE) |>
+  mutate(
+    grade_label = paste("Grade", grade),
+    arm = if_else(treatment == 1, "Treated (Electric Company)", "Control (Regular Class)")
+  ) |>
+  ggplot(aes(x = pre_test, y = post_test, color = arm)) +
+  geom_point(alpha = 0.7, size = 1.8) +
+  geom_smooth(method = "lm", formula = y ~ x, se = FALSE, linewidth = 0.9) +
+  facet_wrap(~ grade_label, scales = "free") +
+  theme_minimal() +
+  theme(legend.position = "top") +
+  labs(
+    title = "Classroom Post-Test by Pre-Test Reading Score Across Grades 1-4",
+    subtitle = "Pre-test-adjusted TV gains shrink from +8.79 points in Grade 1 and +4.27 in Grade 2\nto +1.91 in Grade 3 and +1.70 in Grade 4",
+    x = "Beginning-of-Year Classroom Pre-Test Score",
+    y = "End-of-Year Classroom Post-Test Score",
+    color = NULL,
+    caption = "Source: The Electric Company randomized experiment (192 classrooms in 96 school pairs)"
+  )
+```
+
+###
+
+Applied regression cycles iteratively through building models, fitting parameters, graphing data against predictions, and criticizing how far findings generalize—recognizing here that even a clean randomized trial in Fresno and Youngstown requires careful extrapolation to project nationwide classroom gains.
+
+## Summary
+
+This tutorial covered Chapter 1: Overview from [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/) by Andrew Gelman, Jennifer Hill & Aki Vehtari. You have learned how regression supports prediction, description, extrapolation, and causal inference by fitting classical and Bayesian election models and analyzing pre-treatment adjustments in a multi-grade classroom reading experiment.
+
+For deeper background on the studies examined in this chapter, read Douglas Hibbs's [*Bread and Peace Voting in U.S. Presidential Elections*](https://doi.org/10.1023/A:1005078124552) in *Public Choice*, Page Fortna's [*Does Peacekeeping Keep Peace? International Intervention and the Duration of Peace After Civil War*](https://doi.org/10.1111/j.0020-8833.2004.00301.x) in *International Studies Quarterly*, and the [**rstanarm** continuous-outcome modeling vignette](https://mc-stan.org/rstanarm/articles/continuous.html).
+
+### Exercise 1
+
+Render one last time. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://github.com/your-github-username/overview/blob/main/analysis.qmd`.
+
+###
+
+Your finished Quarto page pairs a `16`-election economic forecast ($\widehat{\text{Vote}} = 46.2\% + 3.06 \cdot \text{Growth}$) with a `192`-classroom experimental panel showing pre-test-adjusted reading gains tapering from `+8.79` points in Grade `1` down to `+1.70` in Grade `4`.
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd Paste the URL of your published page.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://your-github-username.github.io/overview/`.
+
+###
+
+The next tutorial, "Data and Measurement," examines how measurement reliability, validity, transformations, and exploratory graphics shape what regression models can uncover.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "overview")
+```

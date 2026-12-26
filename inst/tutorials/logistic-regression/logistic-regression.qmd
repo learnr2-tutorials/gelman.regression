@@ -1,0 +1,1286 @@
+---
+title: "Logistic Regression"
+subtitle: "Logit link functions, probability slopes, posterior predictive curves, and log-score cross-validation for household well switching."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 13
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(tidyverse)
+library(rstanarm)
+library(loo)
+library(broom)
+library(broom.mixed)
+library(scales)
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers Chapter 13: Logistic Regression from [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/) by Andrew Gelman, Jennifer Hill & Aki Vehtari. You will learn how to model binary outcomes on the log-odds and probability scales, interpret nonlinear slopes with the divide-by-4 rule, display posterior predictive uncertainty, and evaluate models with leave-one-out log scores.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `logistic-regression`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"Logistic Regression"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named logistic-regression. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"Logistic Regression\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+Fitting an additive line $y = a + bx + \text{error}$ directly to binary `0`/`1` outcomes yields impossible probability forecasts below `0` or exceeding `1` while treating discrete Bernoulli trials as continuous normal noise. Logistic regression solves both problems by mapping an unbounded linear predictor $X\beta$ smoothly into $(0, 1)$ probabilities and generating `0`/`1` outcomes without a separate residual standard deviation $\sigma$.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads **[tidyverse](https://www.tidyverse.org/)**, **[rstanarm](https://mc-stan.org/rstanarm/)**, **[loo](https://mc-stan.org/loo/)**, **[broom](https://broom.tidymodels.org/)**, **[broom.mixed](https://github.com/bbolker/broom.mixed)**, and **[scales](https://scales.r-lib.org/)**, with `#| message: false` so startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads tidyverse, rstanarm, loo, broom, broom.mixed, and scales, with #| message: false so startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(tidyverse)
+library(rstanarm)
+library(loo)
+library(broom)
+library(broom.mixed)
+library(scales)
+```
+
+###
+
+Loading **tidyverse** attaches **[dplyr](https://dplyr.tidyverse.org/)**, **[tidyr](https://tidyr.tidyverse.org/)**, **[purrr](https://purrr.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)** alongside **broom**, **broom.mixed**, and **scales** for tidying classical and Bayesian model outputs and formatting probability axes. **rstanarm** supplies precompiled Bayesian generalized linear models and the `wells` household survey from Araihazar, Bangladesh, while **loo** estimates out-of-sample predictive accuracy via Pareto-smoothed importance sampling.
+
+## Modeling well switching with a single distance predictor
+
+Across rural Bangladesh, naturally occurring arsenic contaminates millions of shallow tube wells, prompting researchers in Araihazar to label wells exceeding `0.5` hundred micrograms per liter as unsafe and track which families switched to a cleaner water source. Using the `3,020`-household `wells` dataset from **rstanarm**, this section connects log-odds and probabilities, fits classical and Bayesian single-predictor logistic models on walking distance to the nearest safe well, and graphs posterior S-curve uncertainty alongside binary data.
+
+### Exercise 1
+
+Add a new chunk to `analysis.qmd` that converts `wells` from **rstanarm** into a tibble and prints its first `10` rows. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: modeling-well-switching-with-a-single-distance-predictor-1
+#| echo: false
+learnr2::question(
+  "Add a new chunk to analysis.qmd that converts wells from rstanarm into a tibble and prints its first 10 rows. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: modeling-well-switching-with-a-single-distance-predictor-1-answer
+#| echo: true
+as_tibble(wells) |>
+  print(n = 10)
+```
+
+###
+
+Each of the `3,020` rows records a household whose existing well exceeded Bangladesh's `0.5` safety threshold (in units of `100` micrograms per liter) when tested. Follow-up visits recorded whether the household switched to another well (`switch = 1`) or kept using its unsafe well (`switch = 0`), alongside baseline `arsenic`, walking distance `dist` (in meters) to the nearest clean well, community organization membership (`assoc`), and head-of-household schooling (`educ` in years).
+
+### Exercise 2
+
+Summarize `wells` in a one-row table reporting total households `n`, total switchers `switched`, overall switching proportion `prop_switch`, mean walking distance `mean_dist`, distance standard deviation `sd_dist`, and maximum distance `max_dist`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: modeling-well-switching-with-a-single-distance-predictor-2
+#| echo: false
+learnr2::question(
+  "Summarize wells in a one-row table reporting total households n, total switchers switched, overall switching proportion prop_switch, mean walking distance mean_dist, distance standard deviation sd_dist, and maximum distance max_dist. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: modeling-well-switching-with-a-single-distance-predictor-2-answer
+#| echo: true
+as_tibble(wells) |>
+  summarize(
+    n = n(),
+    switched = sum(switch),
+    prop_switch = mean(switch),
+    mean_dist = mean(dist),
+    sd_dist = sd(dist),
+    max_dist = max(dist)
+  )
+```
+
+###
+
+Overall, `1,737` of the `3,020` households (`prop_switch = 0.575`, or `57.5%`) switched to a different well. Because safe and contaminated wells sit intermingled across villages, the average household lived `48.3` meters from a safe well (`sd_dist = 38.5` meters), though isolated homes faced walks up to `340` meters.
+
+### Exercise 3
+
+Examine how the logit function $\text{logit}(p) = \log(p / (1 - p))$ and its inverse $\text{logit}^{-1}(x) = e^x / (1 + e^x)$ compress fixed linear shifts near `0` and `1`. Replace the code in that chunk to build a four-row table for baseline probabilities `prob_base = c(0.10, 0.50, 0.90, 0.98)`, computing `log_odds`, `shifted = log_odds + 0.4`, the new probability `prob_after`, and `prob_gain = prob_after - prob_base`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: modeling-well-switching-with-a-single-distance-predictor-3
+#| echo: false
+learnr2::question(
+  "Examine how the logit function logit(p) = log(p / (1 - p)) and its inverse invlogit(x) = exp(x) / (1 + exp(x)) compress fixed linear shifts near 0 and 1. Replace the code in that chunk to build a four-row table for baseline probabilities prob_base = c(0.10, 0.50, 0.90, 0.98), computing log_odds, shifted = log_odds + 0.4, the new probability prob_after, and prob_gain = prob_after - prob_base. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: modeling-well-switching-with-a-single-distance-predictor-3-answer
+#| echo: true
+tibble(prob_base = c(0.10, 0.50, 0.90, 0.98)) |>
+  mutate(
+    log_odds = qlogis(prob_base),
+    shifted = log_odds + 0.4,
+    prob_after = plogis(shifted),
+    prob_gain = prob_after - prob_base
+  )
+```
+
+###
+
+Adding `+0.4` on the log-odds scale lifts a `0.50` probability (`log_odds = 0`) to `0.599` (`prob_gain = 0.0987`), yet lifts `0.10` (`log_odds = -2.20`) by only `0.0422`, `0.90` (`log_odds = 2.20`) by `0.0307`, and `0.98` by a mere `0.00650`. That S-shaped compression guarantees predicted probabilities never cross `0` or `1`, which also means a constant slope on the logit scale never corresponds to a single constant jump on the probability scale.
+
+### Exercise 4
+
+Verify that an intercept-only logistic regression recovers the sample switching proportion. Fit a classical binomial logit model of `switch` on just an intercept (`switch ~ 1`) and display `term`, `log_odds`, `se`, and the inverse-logit transformed `prob`, `prob_low`, and `prob_high` (`95%` confidence bounds). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: modeling-well-switching-with-a-single-distance-predictor-4
+#| echo: false
+learnr2::question(
+  "Verify that an intercept-only logistic regression recovers the sample switching proportion. Fit a classical binomial logit model of switch on just an intercept (switch ~ 1) and display term, log_odds, se, and the inverse-logit transformed prob, prob_low, and prob_high (95% confidence bounds). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: modeling-well-switching-with-a-single-distance-predictor-4-answer
+#| echo: true
+glm(switch ~ 1, data = wells, family = binomial) |>
+  tidy(conf.int = TRUE) |>
+  transmute(
+    term,
+    log_odds = estimate,
+    se = std.error,
+    prob = plogis(estimate),
+    prob_low = plogis(conf.low),
+    prob_high = plogis(conf.high)
+  )
+```
+
+###
+
+Just as an intercept-only linear regression estimates a sample mean, an intercept-only logistic regression estimates a sample proportion on the logit scale: $\text{logit}^{-1}(0.303) = 0.575$ (`95%` CI `[0.557, 0.593]`) matches `1,737 / 3,020 = 0.575`. Even when a small study observes `0` events out of `50` trials where classical standard errors collapse to zero, Bayesian intercept-only logistic regression produces a well-behaved positive upper bound.
+
+### Exercise 5
+
+Compare a classical logistic regression of `switch` on raw walking distance `dist` (in meters) against one using rescaled `dist100 = dist / 100` (`100`-meter units), combining both tidy `95%` confidence tables with columns `scale` (`"Meters"` and `"100m units"`), `term`, `estimate`, `std.error`, `conf.low`, and `conf.high`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: modeling-well-switching-with-a-single-distance-predictor-5
+#| echo: false
+learnr2::question(
+  "Compare a classical logistic regression of switch on raw walking distance dist (in meters) against one using rescaled dist100 = dist / 100 (100-meter units), combining both tidy 95% confidence tables with columns scale (\"Meters\" and \"100m units\"), term, estimate, std.error, conf.low, and conf.high. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: modeling-well-switching-with-a-single-distance-predictor-5-answer
+#| echo: true
+bind_rows(
+  Meters = tidy(glm(switch ~ dist, data = wells, family = binomial), conf.int = TRUE),
+  `100m units` = tidy(
+    glm(switch ~ dist100, data = mutate(wells, dist100 = dist / 100), family = binomial),
+    conf.int = TRUE
+  ),
+  .id = "scale"
+) |>
+  select(scale, term, estimate, std.error, conf.low, conf.high)
+```
+
+###
+
+On the single-meter scale, `dist` carries a slope of `-0.00622` (`std.error = 0.000974`), which looks tiny only because `1` meter (`90` m versus `91` m) is a trivial walk difference. Dividing `dist` by `100` leaves the `0.606` intercept unchanged while scaling the slope and its bounds by `100` to `-0.622` (`95%` CI `[-0.814, -0.432]`), summarizing a substantive `100`-meter walk difference cleanly.
+
+### Exercise 6
+
+Interpret the fitted curve $\Pr(\text{Switch} = 1) = \text{logit}^{-1}(0.606 - 0.622 \cdot \text{Distance}_{100})$ across its key landmarks. From the classical `switch ~ dist100` fit, display a seven-row `summary_quantity` and `value` table (rounded to `3` decimal places) reporting predicted switching probability at `dist100 = 0`, the halfway distance where predicted probability equals `0.50` (`-b0 / b1`), sample mean `dist100`, predicted probability at mean `dist100`, exact tangent slope $b_1 p (1 - p)$ at mean `dist100`, the divide-by-4 slope $b_1 / 4$, and the `100`-meter odds ratio $e^{b_1}$. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: modeling-well-switching-with-a-single-distance-predictor-6
+#| echo: false
+learnr2::question(
+  "Interpret the fitted curve Pr(Switch = 1) = invlogit(0.606 - 0.622 * Distance_100) across its key landmarks. From the classical switch ~ dist100 fit, display a seven-row summary_quantity and value table (rounded to 3 decimal places) reporting predicted switching probability at dist100 = 0, the halfway distance where predicted probability equals 0.50 (-b0 / b1), sample mean dist100, predicted probability at mean dist100, exact tangent slope b1 * p * (1 - p) at mean dist100, the divide-by-4 slope b1 / 4, and the 100-meter odds ratio exp(b1). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: modeling-well-switching-with-a-single-distance-predictor-6-answer
+#| echo: true
+coefs_d100 <- coef(
+  glm(switch ~ dist100, data = mutate(wells, dist100 = dist / 100), family = binomial)
+)
+b0 <- coefs_d100[["(Intercept)"]]
+b1 <- coefs_d100[["dist100"]]
+d_bar <- mean(wells$dist / 100)
+p_bar <- plogis(b0 + b1 * d_bar)
+
+tibble(
+  summary_quantity = c(
+    "Pr(switch) at dist100 = 0",
+    "Halfway distance (dist100 where p = 0.50)",
+    "Mean distance (dist100)",
+    "Pr(switch) at mean distance",
+    "Exact slope at mean distance",
+    "Divide-by-4 upper-bound slope",
+    "Odds ratio per 100 meters"
+  ),
+  value = round(c(
+    plogis(b0),
+    -b0 / b1,
+    d_bar,
+    p_bar,
+    b1 * p_bar * (1 - p_bar),
+    b1 / 4,
+    exp(b1)
+  ), 3)
+)
+```
+
+###
+
+A household living right beside a safe well (`dist100 = 0`) has a `0.647` (`64.7%`) switching probability, and the curve crosses `0.50` at `dist100 = 0.974` (`97.4` meters) where its derivative hits the steepest possible value $b_1 e^0 / (1 + e^0)^2 = b_1 / 4 = -0.155$. Because the sample mean (`0.483`, where `p = 0.576`) sits close to `0.50`, dividing `-0.622` by `4` (`-0.155`) nearly equals the exact `-0.152` tangent slope (`-15.2` percentage points per `100` m, or multiplying the switching odds $p / (1 - p)$ by `0.537`).
+
+### Exercise 7
+
+Test the latent-variable formulation of logistic regression—where $y_i = 1$ whenever an unobserved continuous net utility $z_i = X_i\beta + \epsilon_i > 0$ with standard logistic noise $\epsilon_i$—and see why a separate error scale $\sigma$ cannot be identified from binary data. Set `set.seed(1)`, simulate `5,000` standard logistic errors `eps`, form unit-scale utility `z1 = 0.606 - 0.622 * 1 + eps` and `10`-fold rescaled utility `z10 = 6.06 - 6.22 * 1 + 10 * eps` at `dist100 = 1`, and summarize `sd_z1`, `sd_z10`, `prob_z1 = mean(z1 > 0)`, `prob_z10 = mean(z10 > 0)`, and `exact_prob` ($\text{logit}^{-1}(0.606 - 0.622)$). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: modeling-well-switching-with-a-single-distance-predictor-7
+#| echo: false
+learnr2::question(
+  "Test the latent-variable formulation of logistic regression—where y_i = 1 whenever an unobserved continuous net utility z_i = X_i * beta + eps_i > 0 with standard logistic noise eps_i—and see why a separate error scale sigma cannot be identified from binary data. Set set.seed(1), simulate 5,000 standard logistic errors eps, form unit-scale utility z1 = 0.606 - 0.622 * 1 + eps and 10-fold rescaled utility z10 = 6.06 - 6.22 * 1 + 10 * eps at dist100 = 1, and summarize sd_z1, sd_z10, prob_z1 = mean(z1 > 0), prob_z10 = mean(z10 > 0), and exact_prob. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: modeling-well-switching-with-a-single-distance-predictor-7-answer
+#| echo: true
+set.seed(1)
+tibble(eps = rlogis(5000)) |>
+  mutate(
+    z1 = 0.606 - 0.622 * 1 + eps,
+    z10 = 6.06 - 6.22 * 1 + 10 * eps
+  ) |>
+  summarize(
+    sd_z1 = sd(z1),
+    sd_z10 = sd(z10),
+    prob_z1 = mean(z1 > 0),
+    prob_z10 = mean(z10 > 0),
+    exact_prob = plogis(0.606 - 0.622)
+  )
+```
+
+###
+
+Multiplying every coefficient and the noise scale by `10` inflates latent spread from `sd_z1 = 1.86` to `sd_z10 = 18.6` without changing a single observation's sign, leaving `prob_z1 = 0.483` and `prob_z10 = 0.483` identical (and within Monte Carlo error of `exact_prob = 0.496`). Because binary data reveal only whether $z_i > 0$ and never its magnitude, logistic regression pins the latent error distribution to the unit logistic density (which peaks at `0.25` at zero and closely resembles a normal distribution with $\sigma \approx 1.6$).
+
+### Exercise 8
+
+Check how maximum likelihood slope estimates behave across sample sizes before introducing Bayesian regularization. Set `set.seed(1)` and fit classical binomial logistic regressions of `switch ~ dist100` on random subsamples of `25` rows, `150` rows, and all `3,020` rows of `wells`, displaying `sample_size`, `term`, `estimate`, and `std.error` for `dist100`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: modeling-well-switching-with-a-single-distance-predictor-8
+#| echo: false
+learnr2::question(
+  "Check how maximum likelihood slope estimates behave across sample sizes before introducing Bayesian regularization. Set set.seed(1) and fit classical binomial logistic regressions of switch ~ dist100 on random subsamples of 25 rows, 150 rows, and all 3,020 rows of wells, displaying sample_size, term, estimate, and std.error for dist100. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: modeling-well-switching-with-a-single-distance-predictor-8-answer
+#| echo: true
+set.seed(1)
+wells_100 <- as_tibble(wells) |> mutate(dist100 = dist / 100)
+
+bind_rows(
+  `n = 25` = tidy(glm(switch ~ dist100, data = slice_sample(wells_100, n = 25), family = binomial)),
+  `n = 150` = tidy(glm(switch ~ dist100, data = slice_sample(wells_100, n = 150), family = binomial)),
+  `n = 3,020` = tidy(glm(switch ~ dist100, data = wells_100, family = binomial)),
+  .id = "sample_size"
+) |>
+  filter(term == "dist100") |>
+  select(sample_size, term, estimate, std.error)
+```
+
+###
+
+Maximum likelihood optimizes $\prod_{i=1}^n p_i^{y_i}(1 - p_i)^{1 - y_i}$ via iteratively weighted least squares, which swings wildly in small samples (`estimate = -2.01` with `std.error = 1.14` at `n = 25`, and `0.00309` with `std.error = 0.386` at `n = 150`) before stabilizing at `-0.622` (`std.error = 0.0974`) across `3,020` households. Weakly informative priors pull extreme small-sample estimates toward plausible values when data are scarce while stepping aside once hundreds or thousands of observations accumulate.
+
+### Exercise 9
+
+Replace the code in that chunk to create `dist100 = dist / 100` on `wells`, fit a Bayesian binomial logit model predicting `switch` from `dist100` with **rstanarm** (`2` chains, `1,000` iterations, `refresh = 0`, `seed = 1`) saved as `fit_dist`, and display `term`, `estimate`, `std.error`, `conf.low`, and `conf.high` (`95%` credible bounds). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: modeling-well-switching-with-a-single-distance-predictor-9
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk to create dist100 = dist / 100 on wells, fit a Bayesian binomial logit model predicting switch from dist100 with rstanarm (2 chains, 1,000 iterations, refresh = 0, seed = 1) saved as fit_dist, and display term, estimate, std.error, conf.low, and conf.high (95% credible bounds). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: modeling-well-switching-with-a-single-distance-predictor-9-answer
+#| echo: true
+fit_dist <- as_tibble(wells) |>
+  mutate(dist100 = dist / 100) |>
+  stan_glm(
+    switch ~ dist100,
+    data = _,
+    family = binomial(link = "logit"),
+    chains = 2,
+    iter = 1000,
+    refresh = 0,
+    seed = 1
+  )
+
+tidy(fit_dist, conf.int = TRUE, conf.level = 0.95) |>
+  select(term, estimate, std.error, conf.low, conf.high)
+```
+
+###
+
+By default, **rstanarm** places a $\text{Normal}(0, 2.5)$ prior on the centered linear predictor $a + b\bar{x}$ and a $\text{Normal}(0, 2.5 / s_x)$ prior on each slope without scaling by `y`. Across `3,020` households the likelihood dominates those weak priors, so `fit_dist` recovers `0.604` (`std.error = 0.0601`, `95%` CI `[0.488, 0.723]`) and `-0.623` (`std.error = 0.106`, `95%` CI `[-0.822, -0.422]`), matching maximum likelihood (`0.606` and `-0.622`) to two decimal places while supplying `1,000` posterior draws.
+
+### Exercise 10
+
+Start a new working chunk in `analysis.qmd` below `fit_dist` so `fit_dist` stays saved for the rest of your analysis. Set `set.seed(1)` and evaluate `fit_dist` at walking distances `dist_m = c(0, 50, 100, 200, 300)` (`dist100 = dist_m / 100`), reporting `dist_m`, posterior expected probability `mean_prob`, posterior standard deviation `sd_prob`, `95%` credible bounds `low_95` and `high_95`, and the average of simulated binary `0`/`1` outcomes `sim_rate`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: modeling-well-switching-with-a-single-distance-predictor-10
+#| echo: false
+learnr2::question(
+  "Start a new working chunk in analysis.qmd below fit_dist so fit_dist stays saved for the rest of your analysis. Set set.seed(1) and evaluate fit_dist at walking distances dist_m = c(0, 50, 100, 200, 300) (dist100 = dist_m / 100), reporting dist_m, posterior expected probability mean_prob, posterior standard deviation sd_prob, 95% credible bounds low_95 and high_95, and the average of simulated binary 0/1 outcomes sim_rate. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: modeling-well-switching-with-a-single-distance-predictor-10-answer
+#| echo: true
+set.seed(1)
+dist_grid <- tibble(dist_m = c(0, 50, 100, 200, 300), dist100 = dist_m / 100)
+ep_d <- posterior_epred(fit_dist, newdata = dist_grid)
+pp_d <- posterior_predict(fit_dist, newdata = dist_grid)
+
+dist_grid |>
+  transmute(
+    dist_m,
+    mean_prob = colMeans(ep_d),
+    sd_prob = apply(ep_d, 2, sd),
+    low_95 = apply(ep_d, 2, quantile, 0.025),
+    high_95 = apply(ep_d, 2, quantile, 0.975),
+    sim_rate = colMeans(pp_d)
+  )
+```
+
+###
+
+Expected switching probability `mean_prob` drops from `0.647` (`95%` CI `[0.620, 0.673]`) at `0` meters to `0.573` near the data center (`50` m, tightest `sd_prob = 0.00878`) and `0.225` (`95%` CI `[0.145, 0.323]`, `sd_prob = 0.0449`) out at `300` meters where few households reside. Individual household draws in `pp_d` are discrete `0`s and `1`s rather than smooth probabilities, yet averaging `1,000` simulated households (`sim_rate`) reproduces `mean_prob` up to Bernoulli simulation noise (`0.667` vs `0.647` at `0` m).
+
+### Exercise 11
+
+Replace the code in that working chunk (`set.seed(1)`) to make an exploratory plot putting the `3,020` binary `switch` outcomes and `fit_dist` on a shared `0`–`1` vertical scale: jitter `switch == 0` uniformly within `[0, 0.04]` and `switch == 1` within `[0.96, 1]` so points stay inside `[0, 1]`, and overlay `20` random posterior logistic curve draws alongside the posterior mean curve across `0` to `340` meters. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: modeling-well-switching-with-a-single-distance-predictor-11
+#| echo: false
+learnr2::question(
+  "Replace the code in that working chunk (set.seed(1)) to make an exploratory plot putting the 3,020 binary switch outcomes and fit_dist on a shared 0-1 vertical scale: jitter switch == 0 uniformly within [0, 0.04] and switch == 1 within [0.96, 1] so points stay inside [0, 1], and overlay 20 random posterior logistic curve draws alongside the posterior mean curve across 0 to 340 meters. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: modeling-well-switching-with-a-single-distance-predictor-11-answer
+#| echo: true
+#| fig-alt: "Scatterplot of 3,020 inward-jittered binary well-switching outcomes against distance in meters to the nearest safe well, overlaid with 20 light blue posterior logistic curves and a dark solid mean curve sloping downward from 0.65 at 0 meters to 0.20 near 340 meters."
+set.seed(1)
+curve_grid_1 <- tibble(dist = seq(0, 340, length.out = 100), dist100 = dist / 100)
+ep_curve_1 <- posterior_epred(fit_dist, newdata = curve_grid_1)
+draw_idx <- sample(nrow(ep_curve_1), 20)
+
+draws_df_1 <- expand_grid(draw = seq_along(draw_idx), pt = seq_len(nrow(curve_grid_1))) |>
+  mutate(
+    dist = curve_grid_1$dist[pt],
+    prob = as.vector(t(ep_curve_1[draw_idx, ]))
+  )
+
+mean_df_1 <- curve_grid_1 |>
+  mutate(prob = colMeans(ep_curve_1))
+
+as_tibble(wells) |>
+  mutate(switch_jit = if_else(switch == 0L, runif(n(), 0, 0.04), runif(n(), 0.96, 1))) |>
+  ggplot(aes(x = dist, y = switch_jit)) +
+  geom_point(alpha = 0.2, size = 0.8) +
+  geom_line(data = draws_df_1, aes(y = prob, group = draw), alpha = 0.3, color = "steelblue") +
+  geom_line(data = mean_df_1, aes(y = prob), linewidth = 1)
+```
+
+###
+
+Jittering `0`s upward into `[0, 0.04]` and `1`s downward into `[0.96, 1]` prevents `3,020` overlapping dots from smearing outside the `[0, 1]` probability bounds while revealing the dense cluster of households within `100` meters. Plotting `20` random posterior curves instead of all `1,000` keeps individual trajectories legible and shows the bundle fanning out past `200` meters where observations thin out.
+
+### Exercise 12
+
+Polish that single-predictor well-switching plot into a publication-ready graphic (`set.seed(1)`): display the inward-jittered household points, a shaded `95%` credible ribbon alongside `20` light posterior curve draws and the bold posterior mean curve, and a dashed vertical reference line at the `50%` switching distance (`97.0` m), with meter labels on the x-axis, percentage labels on the y-axis, a minimal theme, a declarative title, a takeaway subtitle, and a source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: modeling-well-switching-with-a-single-distance-predictor-12
+#| echo: false
+learnr2::question(
+  "Polish that single-predictor well-switching plot into a publication-ready graphic (set.seed(1)): display the inward-jittered household points, a shaded 95% credible ribbon alongside 20 light posterior curve draws and the bold posterior mean curve, and a dashed vertical reference line at the 50% switching distance (97.0 m), with meter labels on the x-axis, percentage labels on the y-axis, a minimal theme, a declarative title, a takeaway subtitle, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: modeling-well-switching-with-a-single-distance-predictor-12-answer
+#| echo: true
+#| fig-alt: "Scatterplot and Bayesian logistic regression curve of well switching across 3,020 Bangladesh households by distance to the nearest safe well (0 to 340 meters). Predicted switching drops from 64.7% at 0 meters through a dashed 50% vertical line at 97.0 meters down to 22.5% at 300 meters, with the 95% credible band and 20 posterior curve draws widening at long distances."
+set.seed(1)
+curve_grid_1 <- tibble(dist = seq(0, 340, length.out = 100), dist100 = dist / 100)
+ep_curve_1 <- posterior_epred(fit_dist, newdata = curve_grid_1)
+draw_idx <- sample(nrow(ep_curve_1), 20)
+
+draws_df_1 <- expand_grid(draw = seq_along(draw_idx), pt = seq_len(nrow(curve_grid_1))) |>
+  mutate(
+    dist = curve_grid_1$dist[pt],
+    prob = as.vector(t(ep_curve_1[draw_idx, ]))
+  )
+
+mean_df_1 <- curve_grid_1 |>
+  mutate(
+    prob = colMeans(ep_curve_1),
+    low_95 = apply(ep_curve_1, 2, quantile, 0.025),
+    high_95 = apply(ep_curve_1, 2, quantile, 0.975)
+  )
+
+halfway_m <- -coef(fit_dist)[["(Intercept)"]] / coef(fit_dist)[["dist100"]] * 100
+
+as_tibble(wells) |>
+  mutate(switch_jit = if_else(switch == 0L, runif(n(), 0, 0.04), runif(n(), 0.96, 1))) |>
+  ggplot(aes(x = dist, y = switch_jit)) +
+  geom_point(alpha = 0.15, size = 0.8, color = "#4a5568") +
+  geom_ribbon(
+    data = mean_df_1,
+    aes(x = dist, y = prob, ymin = low_95, ymax = high_95),
+    fill = "#bee3f8",
+    alpha = 0.6,
+    inherit.aes = FALSE
+  ) +
+  geom_line(
+    data = draws_df_1,
+    aes(x = dist, y = prob, group = draw),
+    color = "#63b3ed",
+    alpha = 0.35,
+    linewidth = 0.35,
+    inherit.aes = FALSE
+  ) +
+  geom_line(
+    data = mean_df_1,
+    aes(x = dist, y = prob),
+    color = "#2b6cb0",
+    linewidth = 1.1,
+    inherit.aes = FALSE
+  ) +
+  geom_vline(xintercept = halfway_m, linetype = "dashed", color = "#c53030", linewidth = 0.6) +
+  scale_x_continuous(labels = label_number(suffix = " m")) +
+  scale_y_continuous(labels = label_percent()) +
+  theme_minimal() +
+  labs(
+    title = "Household Well Switching by Distance to Nearest Safe Well",
+    subtitle = "Predicted switching drops from 64.7% next door to 22.5% at 300 m,\ncrossing 50% at 97.0 m",
+    x = "Distance to Nearest Safe Well",
+    y = "Probability of Switching Wells",
+    caption = "Source: Araihazar, Bangladesh unsafe-well household study (van Geen et al., 2003; n = 3,020)"
+  )
+```
+
+###
+
+Marking the `97.0`-meter halfway threshold anchors the curve's steepest `-15.6` percentage-point per `100`-meter region visually while showing that a majority of families living within a one-minute walk (`< 97` m) switched water sources. Beyond `200` meters, the widening blue ribbon reflects genuine parameter uncertainty rather than binary outcome scatter.
+
+### Exercise 13
+
+Commit `analysis.qmd` with the message below, and push.
+
+```default
+Model well switching by distance with Bayesian logistic regression
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: modeling-well-switching-with-a-single-distance-predictor-13
+#| echo: false
+learnr2::question(
+  "Commit analysis.qmd with the message below, and push. Model well switching by distance with Bayesian logistic regression In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+logistic-regression $ git log --oneline -3
+9c41b7e (HEAD -> main, origin/main) Model well switching by distance with Bayesian logistic regression
+3a18d04 Initial commit
+```
+
+###
+
+Walking effort is only one side of a household's water decision. Families whose current well exceeds the `0.5` arsenic threshold by fivefold or tenfold face far steeper cumulative cancer and disease risks, giving them stronger reason to walk past nearby contaminated wells.
+
+## Adding arsenic concentration and evaluating log-score predictions
+
+Health risks from arsenic in Bangladesh drinking water rise roughly in proportion to concentration, so households told their well has `3.0` or `5.0` hundred micrograms per liter should switch far more readily than households barely above the `0.5` cutoff. This section adds `arsenic` to the `wells` logistic regression, explains why `dist100`'s slope strengthens when holding `arsenic` constant, compares predictor importance per standard deviation, and scores out-of-sample probability forecasts with **loo**.
+
+### Exercise 1
+
+Start a new chunk in `analysis.qmd` that groups `wells` into four `arsenic_tier` bins (`"1. 0.51 to 0.99"`, `"2. 1.00 to 1.99"`, `"3. 2.00 to 2.99"`, and `"4. 3.00 or higher"`), ordered from lowest to highest, and summarizes `n`, `mean_arsenic`, `mean_dist`, and `prop_switch` in each tier. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: adding-arsenic-concentration-and-evaluating-log-score-predictions-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk in analysis.qmd that groups wells into four arsenic_tier bins (\"1. 0.51 to 0.99\", \"2. 1.00 to 1.99\", \"3. 2.00 to 2.99\", and \"4. 3.00 or higher\"), ordered from lowest to highest, and summarizes n, mean_arsenic, mean_dist, and prop_switch in each tier. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: adding-arsenic-concentration-and-evaluating-log-score-predictions-1-answer
+#| echo: true
+as_tibble(wells) |>
+  mutate(
+    arsenic_tier = case_when(
+      arsenic < 1.0 ~ "1. 0.51 to 0.99",
+      arsenic < 2.0 ~ "2. 1.00 to 1.99",
+      arsenic < 3.0 ~ "3. 2.00 to 2.99",
+      .default = "4. 3.00 or higher"
+    )
+  ) |>
+  summarize(
+    n = n(),
+    mean_arsenic = mean(arsenic),
+    mean_dist = mean(dist),
+    prop_switch = mean(switch),
+    .by = arsenic_tier
+  ) |>
+  arrange(arsenic_tier)
+```
+
+###
+
+Switching climbs sharply from `0.468` (`46.8%` among `1,045` households just above the threshold) to `0.737` (`73.7%` among `372` households at `3.00` or higher). Notice simultaneously that `mean_dist` rises from `37.5` meters in the lowest arsenic tier to `58.8` meters in the highest tier ($r = 0.178$), because severely contaminated aquifers cluster geographically farther from clean wells.
+
+### Exercise 2
+
+Replace the code in that chunk to create `dist100 = dist / 100`, fit a classical two-predictor binomial logistic regression predicting `switch` from `dist100 + arsenic`, and display `term`, `estimate`, `std.error`, `conf.low`, and `conf.high` (`95%` confidence bounds). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: adding-arsenic-concentration-and-evaluating-log-score-predictions-2
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk to create dist100 = dist / 100, fit a classical two-predictor binomial logistic regression predicting switch from dist100 + arsenic, and display term, estimate, std.error, conf.low, and conf.high (95% confidence bounds). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: adding-arsenic-concentration-and-evaluating-log-score-predictions-2-answer
+#| echo: true
+as_tibble(wells) |>
+  mutate(dist100 = dist / 100) |>
+  glm(switch ~ dist100 + arsenic, data = _, family = binomial) |>
+  tidy(conf.int = TRUE) |>
+  select(term, estimate, std.error, conf.low, conf.high)
+```
+
+###
+
+Comparing two households with identical well arsenic, each extra `100` meters of distance lowers log-odds of switching by `-0.897` (`95%` CI `[-1.10, -0.694]`, up to `-22.4` percentage points via divide-by-4), while each `1`-unit (`100` microgram/L) arsenic increase raises log-odds by `0.461` (`95%` CI `[0.381, 0.543]`, up to `+11.5` percentage points). Adjusting for `arsenic` steepens `dist100` from `-0.622` to `-0.897` because distant wells also carried higher arsenic, which partially offset distance's deterrent effect in the single-predictor fit.
+
+### Exercise 3
+
+Check whether raw coefficient magnitudes (`|-0.897|` vs `0.461`) fairly rank the importance of walking distance versus arsenic concentration across `wells`. Replace the code in that chunk to compute each predictor's sample standard deviation `sd_x`, raw coefficient `beta` from `switch ~ dist100 + arsenic`, `1`-SD log-odds change `logit_per_sd = beta * sd_x`, and divide-by-4 probability shift `prob_per_sd = logit_per_sd / 4`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: adding-arsenic-concentration-and-evaluating-log-score-predictions-3
+#| echo: false
+learnr2::question(
+  "Check whether raw coefficient magnitudes (|-0.897| vs 0.461) fairly rank the importance of walking distance versus arsenic concentration across wells. Replace the code in that chunk to compute each predictor's sample standard deviation sd_x, raw coefficient beta from switch ~ dist100 + arsenic, 1-SD log-odds change logit_per_sd = beta * sd_x, and divide-by-4 probability shift prob_per_sd = logit_per_sd / 4. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: adding-arsenic-concentration-and-evaluating-log-score-predictions-3-answer
+#| echo: true
+wells_2 <- as_tibble(wells) |> mutate(dist100 = dist / 100)
+coefs_2 <- coef(glm(switch ~ dist100 + arsenic, data = wells_2, family = binomial))
+
+tibble(
+  term = c("dist100", "arsenic"),
+  sd_x = c(sd(wells_2$dist100), sd(wells_2$arsenic)),
+  beta = unname(coefs_2[c("dist100", "arsenic")])
+) |>
+  mutate(
+    logit_per_sd = beta * sd_x,
+    prob_per_sd = logit_per_sd / 4
+  )
+```
+
+###
+
+Comparing raw slopes (`-0.897` vs `0.461`) misleads because `dist100` varies far less across households (`sd_x = 0.385`) than `arsenic` (`sd_x = 1.11`). Per `1`-standard-deviation difference in the dataset, `arsenic` shifts log-odds by `+0.510` (`prob_per_sd = +0.128`, or `+12.8` percentage points near the midpoint) compared with `-0.345` (`-0.0863`, or `-8.6` percentage points) for distance.
+
+### Exercise 4
+
+Calibrate your intuition for the logarithmic predictive score $\sum_{i=1}^n [y_i \log p_i + (1 - y_i)\log(1 - p_i)]$ across three theoretical probability forecast rules on `3,020` binary observations: a coin-flip forecast (`p = 0.50` always), a calibrated base-rate forecast (`p = 0.575`, matching `mean(wells$switch)`), and a calibrated two-group forecast assigning `p = 0.80` to half of cases and `p = 0.60` to the other half. Display `forecast_rule`, expected per-observation log score `per_obs`, and expected `3,020`-case total `total_3020`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: adding-arsenic-concentration-and-evaluating-log-score-predictions-4
+#| echo: false
+learnr2::question(
+  "Calibrate your intuition for the logarithmic predictive score sum(y_i * log(p_i) + (1 - y_i) * log(1 - p_i)) across three theoretical probability forecast rules on 3,020 binary observations: a coin-flip forecast (p = 0.50 always), a calibrated base-rate forecast (p = 0.575, matching mean(wells$switch)), and a calibrated two-group forecast assigning p = 0.80 to half of cases and p = 0.60 to the other half. Display forecast_rule, expected per-observation log score per_obs, and expected 3,020-case total total_3020. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: adding-arsenic-concentration-and-evaluating-log-score-predictions-4-answer
+#| echo: true
+p0 <- mean(wells$switch)
+
+tibble(
+  forecast_rule = c(
+    "Coin flip (0.50)",
+    "Base rate (0.575)",
+    "Calibrated 0.80 / 0.60"
+  ),
+  per_obs = c(
+    log(0.5),
+    p0 * log(p0) + (1 - p0) * log(1 - p0),
+    0.5 * (0.8 * log(0.8) + 0.2 * log(0.2)) + 0.5 * (0.6 * log(0.6) + 0.4 * log(0.4))
+  ),
+  total_3020 = per_obs * nrow(wells)
+)
+```
+
+###
+
+Because logarithms of numbers in $(0, 1)$ are negative, log scores sit below zero and less negative numbers signal sharper probability forecasts: guessing `0.50` always scores $\log(0.5) = -0.693$ per case (`-2093` across `3,020` cases). Knowing the `0.575` base rate lifts the score to `-0.682` (`-2059`), while a model that genuinely separates `0.80` and `0.60` subgroups reaches `-0.587` per case (`+0.106` per observation, or roughly `+1` log-score point every `10` observations).
+
+### Exercise 5
+
+Evaluate within-sample `log_score`, per-household `per_obs`, mean squared probability error `brier` ($\frac{1}{n}\sum (y_i - \hat{p}_i)^2$), and binary classification `accuracy` (`mean((p >= 0.5) == (switch == 1))`) on `wells` across four nested specifications: `"Coin flip (0.50)"`, `"Base rate (~ 1)"`, `"Distance only"`, and `"Distance + arsenic"`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: adding-arsenic-concentration-and-evaluating-log-score-predictions-5
+#| echo: false
+learnr2::question(
+  "Evaluate within-sample log_score, per-household per_obs, mean squared probability error brier (mean((y - p)^2)), and binary classification accuracy (mean((p >= 0.5) == (switch == 1))) on wells across four nested specifications: \"Coin flip (0.50)\", \"Base rate (~ 1)\", \"Distance only\", and \"Distance + arsenic\". Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: adding-arsenic-concentration-and-evaluating-log-score-predictions-5-answer
+#| echo: true
+wells_m <- as_tibble(wells) |> mutate(dist100 = dist / 100)
+
+list(
+  `Coin flip (0.50)` = rep(0.5, nrow(wells_m)),
+  `Base rate (~ 1)` = fitted(glm(switch ~ 1, data = wells_m, family = binomial)),
+  `Distance only` = fitted(glm(switch ~ dist100, data = wells_m, family = binomial)),
+  `Distance + arsenic` = fitted(glm(switch ~ dist100 + arsenic, data = wells_m, family = binomial))
+) |>
+  imap_dfr(\(p, nm) {
+    y <- wells_m$switch
+    tibble(
+      model = nm,
+      log_score = sum(y * log(p) + (1 - y) * log(1 - p)),
+      per_obs = mean(y * log(p) + (1 - y) * log(1 - p)),
+      brier = mean((y - p)^2),
+      accuracy = mean((p >= 0.5) == (y == 1))
+    )
+  })
+```
+
+###
+
+Thresholding predictions at `0.5` discards probabilistic information, moving `accuracy` by just `4.3` percentage points from `"Base rate (~ 1)"` (`0.575`) to `"Distance + arsenic"` (`0.618`). By contrast, `log_score` rises by `+21` when adding `dist100` (`-2059` to `-2038`) and leaps by another `+73` when adding `arsenic` (`-2038` to `-1965`, cutting Brier error from `0.244` to `0.229`), though within-sample scores slightly overstate out-of-sample fit.
+
+### Exercise 6
+
+Replace the code in that chunk to create `dist100 = dist / 100` on `wells`, fit a Bayesian two-predictor logistic regression predicting `switch` from `dist100 + arsenic` with **rstanarm** (`2` chains, `1,000` iterations, `refresh = 0`, `seed = 1`) saved as `fit_both`, and print `term`, `estimate`, `std.error`, `conf.low`, and `conf.high` (`95%` credible bounds). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: adding-arsenic-concentration-and-evaluating-log-score-predictions-6
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk to create dist100 = dist / 100 on wells, fit a Bayesian two-predictor logistic regression predicting switch from dist100 + arsenic with rstanarm (2 chains, 1,000 iterations, refresh = 0, seed = 1) saved as fit_both, and print term, estimate, std.error, conf.low, and conf.high (95% credible bounds). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: adding-arsenic-concentration-and-evaluating-log-score-predictions-6-answer
+#| echo: true
+fit_both <- as_tibble(wells) |>
+  mutate(dist100 = dist / 100) |>
+  stan_glm(
+    switch ~ dist100 + arsenic,
+    data = _,
+    family = binomial(link = "logit"),
+    chains = 2,
+    iter = 1000,
+    refresh = 0,
+    seed = 1
+  )
+
+tidy(fit_both, conf.int = TRUE, conf.level = 0.95) |>
+  select(term, estimate, std.error, conf.low, conf.high)
+```
+
+###
+
+Posterior medians yield $\Pr(\text{Switch} = 1) = \text{logit}^{-1}(0.00160 - 0.900 \cdot \text{Distance}_{100} + 0.461 \cdot \text{Arsenic})$, with narrow uncertainty on both `dist100` (`std.error = 0.0997`) and `arsenic` (`std.error = 0.0390`). Because every unsafe well in `wells` has `arsenic >= 0.51`, the `0.00160` intercept extrapolates to `arsenic = 0`, whereas evaluating at the `0.50` safety boundary and `0` meters predicts $\text{logit}^{-1}(0.00160 + 0.461 \times 0.50) = 0.558$.
+
+### Exercise 7
+
+Start a new working chunk in `analysis.qmd` below `fit_both` so both `fit_dist` and `fit_both` remain available. Compute leave-one-out cross-validation with **loo** on `fit_dist` and `fit_both` (passing a named list `list(fit_dist = ..., fit_both = ...)` to **loo**'s model comparison) and display `model`, `elpd_loo`, `se_elpd_loo`, `p_loo`, `elpd_diff`, and `se_diff`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: adding-arsenic-concentration-and-evaluating-log-score-predictions-7
+#| echo: false
+learnr2::question(
+  "Start a new working chunk in analysis.qmd below fit_both so both fit_dist and fit_both remain available. Compute leave-one-out cross-validation with loo on fit_dist and fit_both (passing a named list list(fit_dist = ..., fit_both = ...) to loo's model comparison) and display model, elpd_loo, se_elpd_loo, p_loo, elpd_diff, and se_diff. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: adding-arsenic-concentration-and-evaluating-log-score-predictions-7-answer
+#| echo: true
+loo_compare(
+  list(
+    fit_dist = loo(fit_dist),
+    fit_both = loo(fit_both)
+  )
+) |>
+  as_tibble() |>
+  select(model, elpd_loo, se_elpd_loo, p_loo, elpd_diff, se_diff)
+```
+
+###
+
+Leave-one-out log score (`elpd_loo`) subtracts an overfitting penalty equal to the effective parameter count `p_loo`, shifting `fit_dist` from `-2038` within-sample to `-2040` (`p_loo = 2.02`) and `fit_both` from `-1965` to `-1969` (`p_loo = 3.27`). Including `arsenic` improves out-of-sample expected log predictive density over `fit_dist` by `71.6` points (`elpd_diff = -71.6`, `se_diff = 12.2`), nearly six standard errors of clear predictive gain.
+
+### Exercise 8
+
+Compare the divide-by-4 shortcut against exact posterior predictive simulation for two households living `50` meters from a safe well (`dist100 = 0.5`) whose existing wells have `arsenic = 0.5` versus `arsenic = 1.0`. Using posterior draws from `fit_both` in that working chunk, display a two-row table (`"Divide-by-4 rule"` using `(0.5 * b_arsenic) / 4` vs `"Posterior epred (50 m)"`) with `method`, `est_diff`, `se_diff`, `low_95`, and `high_95`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: adding-arsenic-concentration-and-evaluating-log-score-predictions-8
+#| echo: false
+learnr2::question(
+  "Compare the divide-by-4 shortcut against exact posterior predictive simulation for two households living 50 meters from a safe well (dist100 = 0.5) whose existing wells have arsenic = 0.5 versus arsenic = 1.0. Using posterior draws from fit_both in that working chunk, display a two-row table (\"Divide-by-4 rule\" using (0.5 * b_arsenic) / 4 vs \"Posterior epred (50 m)\") with method, est_diff, se_diff, low_95, and high_95. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: adding-arsenic-concentration-and-evaluating-log-score-predictions-8-answer
+#| echo: true
+b_as_draws <- as.matrix(fit_both)[, "arsenic"]
+div4_draws <- (0.5 * b_as_draws) / 4
+ep_50 <- posterior_epred(fit_both, newdata = tibble(dist100 = c(0.5, 0.5), arsenic = c(0.5, 1.0)))
+ep_diff_draws <- ep_50[, 2] - ep_50[, 1]
+
+tibble(
+  method = c("Divide-by-4 rule", "Posterior epred (50 m)"),
+  est_diff = c(mean(div4_draws), mean(ep_diff_draws)),
+  se_diff = c(sd(div4_draws), sd(ep_diff_draws)),
+  low_95 = c(quantile(div4_draws, 0.025), quantile(ep_diff_draws, 0.025)),
+  high_95 = c(quantile(div4_draws, 0.975), quantile(ep_diff_draws, 0.975))
+)
+```
+
+###
+
+For a `+0.5` arsenic difference at `50` meters, the divide-by-4 rule estimates `+0.0579` (`se_diff = 0.00519`, `95%` CI `[0.0485, 0.0682]`), virtually indistinguishable from the exact posterior probability difference `+0.0577` (`se_diff = 0.00506`, `95%` CI `[0.0484, 0.0677]`). Both methods agree to four decimal places here because `50`-meter households at `arsenic = 0.5` (`p = 0.446`) and `1.0` (`p = 0.504`) straddle the `0.50` midpoint where the logistic curve attains its `1/4` maximum slope.
+
+### Exercise 9
+
+Test where that divide-by-4 approximation stops holding by evaluating the exact same `+0.5` arsenic increase across four baseline scenarios in `fit_both`: `arsenic` moving from `0.5` to `1.0` versus `4.0` to `4.5`, at `0` meters (`dist100 = 0`) and `200` meters (`dist100 = 2`). Display `scenario`, `p_low`, `p_high`, `diff`, `low_95`, and `high_95`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: adding-arsenic-concentration-and-evaluating-log-score-predictions-9
+#| echo: false
+learnr2::question(
+  "Test where that divide-by-4 approximation stops holding by evaluating the exact same +0.5 arsenic increase across four baseline scenarios in fit_both: arsenic moving from 0.5 to 1.0 versus 4.0 to 4.5, at 0 meters (dist100 = 0) and 200 meters (dist100 = 2). Display scenario, p_low, p_high, diff, low_95, and high_95. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: adding-arsenic-concentration-and-evaluating-log-score-predictions-9-answer
+#| echo: true
+scen_low <- tibble(
+  scenario = c(
+    "As 0.5->1.0 at 0 m",
+    "As 4.0->4.5 at 0 m",
+    "As 0.5->1.0 at 200 m",
+    "As 4.0->4.5 at 200 m"
+  ),
+  dist100 = c(0, 0, 2, 2),
+  arsenic_low = c(0.5, 4.0, 0.5, 4.0),
+  arsenic_high = c(1.0, 4.5, 1.0, 4.5)
+)
+ep_low <- posterior_epred(fit_both, newdata = transmute(scen_low, dist100, arsenic = arsenic_low))
+ep_high <- posterior_epred(fit_both, newdata = transmute(scen_low, dist100, arsenic = arsenic_high))
+ep_delta <- ep_high - ep_low
+
+scen_low |>
+  transmute(
+    scenario,
+    p_low = colMeans(ep_low),
+    p_high = colMeans(ep_high),
+    diff = colMeans(ep_delta),
+    low_95 = apply(ep_delta, 2, quantile, 0.025),
+    high_95 = apply(ep_delta, 2, quantile, 0.975)
+  )
+```
+
+###
+
+Even without an interaction term in the linear predictor, probabilities interact nonlinearly across the tails: at `0` meters, adding `+0.5` arsenic lifts switching by `+0.0561` near the center (`0.558` to `0.614`) but only `+0.0248` near the top (`0.864` to `0.889`). At `200` meters the pattern flips, adding `+0.0357` in the lower tail (`0.175` to `0.211`) and `+0.0570` once high arsenic pushes `200`-meter households back to the `0.50` center (`0.515` to `0.572`).
+
+### Exercise 10
+
+Evaluate a `3 x 3` grid of household profiles from `fit_both` crossing walking distances `"0 m (Next door)"` (`dist100 = 0`), `"50 m (Typical)"` (`dist100 = 0.5`), and `"150 m (Far)"` (`dist100 = 1.5`) with `arsenic = c(0.5, 2.0, 5.0)`, displaying `walk_profile`, `arsenic`, `mean_prob`, `low_95`, and `high_95`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: adding-arsenic-concentration-and-evaluating-log-score-predictions-10
+#| echo: false
+learnr2::question(
+  "Evaluate a 3 x 3 grid of household profiles from fit_both crossing walking distances \"0 m (Next door)\" (dist100 = 0), \"50 m (Typical)\" (dist100 = 0.5), and \"150 m (Far)\" (dist100 = 1.5) with arsenic = c(0.5, 2.0, 5.0), displaying walk_profile, arsenic, mean_prob, low_95, and high_95. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: adding-arsenic-concentration-and-evaluating-log-score-predictions-10-answer
+#| echo: true
+grid_3x3 <- expand_grid(
+  walk_profile = c("0 m (Next door)", "50 m (Typical)", "150 m (Far)"),
+  arsenic = c(0.5, 2.0, 5.0)
+) |>
+  mutate(
+    dist100 = case_when(
+      str_starts(walk_profile, "0 ") ~ 0,
+      str_starts(walk_profile, "50 ") ~ 0.5,
+      .default = 1.5
+    )
+  )
+ep_3x3 <- posterior_epred(fit_both, newdata = grid_3x3)
+
+grid_3x3 |>
+  transmute(
+    walk_profile,
+    arsenic,
+    mean_prob = colMeans(ep_3x3),
+    low_95 = apply(ep_3x3, 2, quantile, 0.025),
+    high_95 = apply(ep_3x3, 2, quantile, 0.975)
+  )
+```
+
+###
+
+At borderline contamination (`arsenic = 0.5`), a `150`-meter walk cuts switching probability more than in half relative to living next door (`0.248` vs `0.558`). When contamination reaches ten times the national limit (`arsenic = 5.0`), even `"150 m (Far)"` households switch at `0.725` (`95%` CI `[0.660, 0.787]`), surpassing next-door households at `arsenic = 2.0` (`0.716`).
+
+### Exercise 11
+
+Replace the code in that working chunk (`set.seed(1)`) to plot inward-jittered `switch` outcomes (`[0, 0.04]` and `[0.96, 1]`) against `arsenic` across all `3,020` households, overlaid with three posterior mean probability curves from `fit_both` evaluated at `"0 m (Next door)"`, `"50 m (Typical walk)"`, and `"150 m (Long walk)"` across `arsenic` from `0.51` to `9.65`. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: adding-arsenic-concentration-and-evaluating-log-score-predictions-11
+#| echo: false
+learnr2::question(
+  "Replace the code in that working chunk (set.seed(1)) to plot inward-jittered switch outcomes ([0, 0.04] and [0.96, 1]) against arsenic across all 3,020 households, overlaid with three posterior mean probability curves from fit_both evaluated at \"0 m (Next door)\", \"50 m (Typical walk)\", and \"150 m (Long walk)\" across arsenic from 0.51 to 9.65. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: adding-arsenic-concentration-and-evaluating-log-score-predictions-11-answer
+#| echo: true
+#| fig-alt: "Scatterplot of 3,020 inward-jittered binary well-switching outcomes against arsenic concentration from 0.51 to 9.65, overlaid with three upward-curving logistic probability lines for walking distances of 0 meters, 50 meters, and 150 meters."
+set.seed(1)
+curve_grid_2 <- expand_grid(
+  tibble(
+    walk_profile = fct_inorder(c("0 m (Next door)", "50 m (Typical walk)", "150 m (Long walk)")),
+    dist100 = c(0, 0.5, 1.5)
+  ),
+  arsenic = seq(0.51, max(wells$arsenic), length.out = 100)
+)
+ep_curve_2 <- posterior_epred(fit_both, newdata = curve_grid_2)
+curve_df_2 <- curve_grid_2 |>
+  mutate(prob = colMeans(ep_curve_2))
+
+as_tibble(wells) |>
+  mutate(switch_jit = if_else(switch == 0L, runif(n(), 0, 0.04), runif(n(), 0.96, 1))) |>
+  ggplot(aes(x = arsenic, y = switch_jit)) +
+  geom_point(alpha = 0.2, size = 0.8) +
+  geom_line(data = curve_df_2, aes(y = prob, color = walk_profile), linewidth = 1)
+```
+
+###
+
+Plotting `switch` against `arsenic` while holding walking distance at three benchmark slices (`0`, `50`, and `150` meters) communicates a two-predictor probability surface far more clearly than a three-dimensional mesh. All three curves rise steadily with `arsenic` and pinch closer together above `arsenic = 6` as switching probabilities approach `100%`.
+
+### Exercise 12
+
+Polish that two-predictor well-switching graphic into a publication-ready plot (`set.seed(1)`): display the inward-jittered household observations, shaded `95%` posterior credible ribbons and distinct linetypes/colors for `"0 m (Next door)"`, `"50 m (Typical walk)"`, and `"150 m (Long walk)"`, percentage labels on the y-axis, a minimal theme with the legend on top, a declarative title, a takeaway subtitle citing the `+71.6` LOO log-score gain (`SE = 12.2`), human-readable axis labels with units, and a source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: adding-arsenic-concentration-and-evaluating-log-score-predictions-12
+#| echo: false
+learnr2::question(
+  "Polish that two-predictor well-switching graphic into a publication-ready plot (set.seed(1)): display the inward-jittered household observations, shaded 95% posterior credible ribbons and distinct linetypes/colors for \"0 m (Next door)\", \"50 m (Typical walk)\", and \"150 m (Long walk)\", percentage labels on the y-axis, a minimal theme with the legend on top, a declarative title, a takeaway subtitle citing the +71.6 LOO log-score gain (SE = 12.2), human-readable axis labels with units, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: adding-arsenic-concentration-and-evaluating-log-score-predictions-12-answer
+#| echo: true
+#| fig-alt: "Scatterplot and multivariable Bayesian logistic regression curves of well switching across 3,020 Bangladesh households by arsenic concentration (0.51 to 9.65 hundred micrograms per liter) for 0 m, 50 m, and 150 m walking distances with 95% credible ribbons. Switching rises from 24.8%–55.8% at 0.5 arsenic to above 90% at extreme arsenic levels, lifting LOO log score by 71.6 (SE = 12.2)."
+set.seed(1)
+curve_grid_2 <- expand_grid(
+  tibble(
+    walk_profile = fct_inorder(c("0 m (Next door)", "50 m (Typical walk)", "150 m (Long walk)")),
+    dist100 = c(0, 0.5, 1.5)
+  ),
+  arsenic = seq(0.51, max(wells$arsenic), length.out = 100)
+)
+ep_curve_2 <- posterior_epred(fit_both, newdata = curve_grid_2)
+curve_df_2 <- curve_grid_2 |>
+  mutate(
+    prob = colMeans(ep_curve_2),
+    low_95 = apply(ep_curve_2, 2, quantile, 0.025),
+    high_95 = apply(ep_curve_2, 2, quantile, 0.975)
+  )
+
+as_tibble(wells) |>
+  mutate(switch_jit = if_else(switch == 0L, runif(n(), 0, 0.04), runif(n(), 0.96, 1))) |>
+  ggplot(aes(x = arsenic, y = switch_jit)) +
+  geom_point(alpha = 0.15, size = 0.8, color = "#4a5568") +
+  geom_ribbon(
+    data = curve_df_2,
+    aes(x = arsenic, y = prob, ymin = low_95, ymax = high_95, fill = walk_profile),
+    alpha = 0.2,
+    inherit.aes = FALSE
+  ) +
+  geom_line(
+    data = curve_df_2,
+    aes(x = arsenic, y = prob, color = walk_profile, linetype = walk_profile),
+    linewidth = 1,
+    inherit.aes = FALSE
+  ) +
+  scale_x_continuous(labels = label_number()) +
+  scale_y_continuous(labels = label_percent()) +
+  theme_minimal() +
+  theme(legend.position = "top") +
+  labs(
+    title = "Well-Switching Probability by Arsenic Level and Walking Distance",
+    subtitle = "Adding arsenic lifts LOO log score by 71.6 (SE = 12.2)\nas severe contamination offsets long walks",
+    x = "Well Arsenic Concentration (100 micrograms/L)",
+    y = "Probability of Switching Wells",
+    color = NULL,
+    fill = NULL,
+    linetype = NULL,
+    caption = "Source: Araihazar, Bangladesh unsafe-well household study (van Geen et al., 2003; n = 3,020)"
+  )
+```
+
+###
+
+Jointly modeling walking distance (`-0.900` per `100` m) and baseline arsenic (`+0.461` per `100` micrograms/L) uncovers the sharpest behavioral trade-off in the Araihazar field study: distance strongly deters switching near the `0.5` arsenic safety cutoff, whereas severe arsenic contamination drives families to walk `150` meters or more for safe drinking water.
+
+## Summary
+
+This tutorial covered Chapter 13: Logistic Regression from [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/) by Andrew Gelman, Jennifer Hill & Aki Vehtari. You have learned how to model binary outcomes on the log-odds and probability scales, interpret nonlinear slopes with the divide-by-4 rule, display posterior predictive uncertainty, and evaluate models with leave-one-out log scores.
+
+For deeper background on the Bangladesh drinking-water study and Bayesian model evaluation, see Alexander van Geen et al.'s `2003` *Bulletin of the World Health Organization* article [*Community Wells to Mitigate the Arsenic Crisis in Bangladesh*](https://pubmed.ncbi.nlm.nih.gov/14576914/), Aki Vehtari, Andrew Gelman, and Jonah Gabry's `2017` *Statistics and Computing* paper [*Practical Bayesian Model Evaluation Using Leave-One-Out Cross-Validation and WAIC*](https://doi.org/10.1007/s11222-016-9696-4), and the [**rstanarm** binomial generalized linear models vignette](https://mc-stan.org/rstanarm/articles/binomial.html).
+
+### Exercise 1
+
+Render one last time. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://github.com/your-github-username/logistic-regression/blob/main/analysis.qmd`.
+
+###
+
+Your finished report links single-predictor distance modeling ($\Pr(\text{Switch} = 1) = \text{logit}^{-1}(0.604 - 0.623 \cdot \text{Distance}_{100})$, crossing `50%` at `97.0` meters) with multivariable arsenic-and-distance curves that lift cross-validated log predictive score from `-2040` to `-1969` (`+71.6`, `SE = 12.2`).
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd Paste the URL of your published page.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://your-github-username.github.io/logistic-regression/`.
+
+###
+
+The next tutorial, "Working with Logistic Regression," extends the Bangladesh well-switching model with centered predictors, distance-by-arsenic interactions, average predictive comparisons, binned residual plots, and separation diagnostics.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "logistic-regression")
+```

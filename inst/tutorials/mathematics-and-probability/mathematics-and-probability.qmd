@@ -1,0 +1,1273 @@
+---
+title: "Some Basic Methods in Mathematics and Probability"
+subtitle: "Weighted averages, linear and logarithmic scaling, and probability distributions for regression."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 3
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(tidyverse)
+library(broom)
+library(scales)
+library(patchwork)
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers "Chapter 3: Some Basic Methods in Mathematics and Probability" from [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/) by [Andrew Gelman](https://sites.stat.columbia.edu/gelman/), Jennifer Hill, and Aki Vehtari. You will learn how to compute matrix predictions and logarithmic scalings on world-record mile runs, reweight survey strata to target populations, and evaluate normal, lognormal, correlated, and forecast probability models on adult height, weight, and earnings data.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `mathematics-and-probability`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"Some Basic Methods in Mathematics and Probability"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named mathematics-and-probability. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"Some Basic Methods in Mathematics and Probability\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+Linear equations, weighted sums, and probability distributions supply both the algebraic core of elaborate regression models and quick back-of-the-envelope checks on model output. Mastering these building blocks separately from estimation algorithms makes every fitted slope and residual distribution straightforward to audit.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads **[tidyverse](https://www.tidyverse.org/)**, **[broom](https://broom.tidymodels.org/)**, **[scales](https://scales.r-lib.org/)**, and **[patchwork](https://patchwork.data-imaginist.com/)**, with `#| message: false` so startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads tidyverse, broom, scales, and patchwork, with #| message: false so startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(tidyverse)
+library(broom)
+library(scales)
+library(patchwork)
+```
+
+###
+
+Attaching **tidyverse** loads **[readr](https://readr.tidyverse.org/)**, **[dplyr](https://dplyr.tidyverse.org/)**, **[tidyr](https://tidyr.tidyverse.org/)**, **[purrr](https://purrr.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)** for tabular calculations and plotting. Alongside them, **broom** extracts tidy coefficient tables, **scales** formats human-readable axis units, and **patchwork** combines side-by-side panels.
+
+### Exercise 3
+
+Create a `data` directory at the top level of the `mathematics-and-probability` repo.
+
+In the bash Terminal, run `ls`. CP/CR.
+
+```{r}
+#| label: introduction-3
+#| echo: false
+learnr2::question(
+  "Create a data directory at the top level of the mathematics-and-probability repo. In the bash Terminal, run ls. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+mathematics-and-probability $ ls
+analysis.html  analysis.qmd  data
+```
+
+###
+
+Every regression splits outcomes into a deterministic prediction rule—such as $\hat{y} = X\hat{\beta}$ on linear or logarithmic scales—and a stochastic variation model describing how individual observations scatter around that line.
+
+## Linear functions and logarithmic scaling
+
+A straight line $\hat{y} = a + bx$ summarizes additive change over a domain where data exist, while logarithmic transformations turn straight lines into multiplicative exponential trends ($\log y = a + bx$) or power-law curves ($\log y = a + b\log x$). This section uses `32` men's mile world records (`1913`–`1999`) to study predictor centering, matrix multiplication, historical sub-trends, logarithmic scaling, and the breakdown of linear extrapolation outside observed ranges.
+
+### Exercise 1
+
+Download `mile.csv` from `https://github.com/learnr2-tutorials/gelman.regression/raw/refs/heads/main/inst/tutorials/mathematics-and-probability/data/mile.csv` into your `data/` directory.
+
+In the bash Terminal, run `ls data`. CP/CR.
+
+```{r}
+#| label: linear-functions-and-logarithmic-scaling-1
+#| echo: false
+learnr2::question(
+  "Download mile.csv from https://github.com/learnr2-tutorials/gelman.regression/raw/refs/heads/main/inst/tutorials/mathematics-and-probability/data/mile.csv into your data/ directory. In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+mathematics-and-probability $ ls data
+mile.csv
+```
+
+###
+
+Exported from the companion archive for *Regression and Other Stories*, `mile.csv` records `32` official men's outdoor mile world records ratified between May `1913` and July `1999`, storing integer year (`yr`), month (`month`), split minutes and seconds (`min`, `sec`), decimal calendar date (`year`), and total elapsed time (`seconds`).
+
+### Exercise 2
+
+Add a new chunk to `analysis.qmd` that reads `data/mile.csv` quietly without column-type messages and prints the earliest `5` and latest `5` world records. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: linear-functions-and-logarithmic-scaling-2
+#| echo: false
+learnr2::question(
+  "Add a new chunk to analysis.qmd that reads data/mile.csv quietly without column-type messages and prints the earliest 5 and latest 5 world records. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: linear-functions-and-logarithmic-scaling-2-answer
+#| echo: true
+read_csv("data/mile.csv", show_col_types = FALSE) |>
+  filter(row_number() <= 5 | row_number() > n() - 5) |>
+  print(n = 10)
+```
+
+###
+
+Across `86` years, the men's mile record dropped by `31.27` seconds, from `4:14.4` (`254.4` seconds) in May `1913` down to `3:43.13` (`223.13` seconds) in July `1999`. Three records set within days of one another in August `1981` (`228.53`, `228.40`, and `227.33` seconds) appear with fractional `month` values (`8.0`, `8.2`, `8.3`) to preserve chronological ordering in `year`.
+
+### Exercise 3
+
+Compare how centering the predictor changes the intercept while preserving the slope. Replace the code in that chunk so it reads `data/mile.csv` into `mile`, fits ordinary least-squares regressions of `seconds` on uncentered `year` and on centered `year - 1950`, and prints a combined four-row table (`model`, `term`, `estimate`, `std.error`, `conf.low`, `conf.high`) rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: linear-functions-and-logarithmic-scaling-3
+#| echo: false
+learnr2::question(
+  "Compare how centering the predictor changes the intercept while preserving the slope. Replace the code in that chunk so it reads data/mile.csv into mile, fits ordinary least-squares regressions of seconds on uncentered year and on centered year - 1950, and prints a combined four-row table (model, term, estimate, std.error, conf.low, conf.high) rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: linear-functions-and-logarithmic-scaling-3-answer
+#| echo: true
+mile <- read_csv("data/mile.csv", show_col_types = FALSE)
+
+bind_rows(
+  lm(seconds ~ year, data = mile) |>
+    tidy(conf.int = TRUE) |>
+    mutate(model = "Uncentered (year)", .before = 1),
+  lm(seconds ~ I(year - 1950), data = mile) |>
+    tidy(conf.int = TRUE) |>
+    mutate(model = "Centered (year - 1950)", .before = 1)
+) |>
+  select(model, term, estimate, std.error, conf.low, conf.high) |>
+  mutate(across(where(is.numeric), ~ round(.x, 3)))
+```
+
+###
+
+Both specifications estimate the exact same descriptive slope of `-0.393` seconds per year (`SE = 0.011`, `95%` CI `[-0.416, -0.371]`), meaning records separated by one year average `0.393` seconds faster in the later year. Shifting the origin from Year `0` to `1950` replaces an uninterpretable `1,006.9`-second (`16.8`-minute) Year-`0` intercept (`SE = 21.5`) with a sharp `240.4`-second (`4:00.4`, `SE = 0.258`) benchmark right at mid-century.
+
+### Exercise 4
+
+Keep a silent chunk that stores `mile`, `fit_mile` (`seconds ~ year`), and `fit_log_mile` (regressing natural-logged `seconds` on centered `year - 1950`), then add a new working chunk below it to compute predictions via matrix multiplication $\hat{y} = X\hat{\beta}$. Evaluate `years_grid = c(0, 1900, 1950, 2000, 2050, 2600)` by multiplying a two-column design matrix (`1` and `years_grid`) against the coefficient vector of `fit_mile`, printing `year`, `matrix_sec`, `predict_sec` (from R's built-in model prediction), and `pred_minutes` rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: linear-functions-and-logarithmic-scaling-4
+#| echo: false
+learnr2::question(
+  "Keep a silent chunk that stores mile, fit_mile (seconds ~ year), and fit_log_mile (regressing natural-logged seconds on centered year - 1950), then add a new working chunk below it to compute predictions via matrix multiplication y_hat = X * beta_hat. Evaluate years_grid = c(0, 1900, 1950, 2000, 2050, 2600) by multiplying a two-column design matrix (1 and years_grid) against the coefficient vector of fit_mile, printing year, matrix_sec, predict_sec (from R's built-in model prediction), and pred_minutes rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: linear-functions-and-logarithmic-scaling-4-answer
+#| echo: true
+mile <- read_csv("data/mile.csv", show_col_types = FALSE)
+fit_mile <- lm(seconds ~ year, data = mile)
+fit_log_mile <- lm(log(seconds) ~ I(year - 1950), data = mile)
+
+years_grid <- c(0, 1900, 1950, 2000, 2050, 2600)
+X_mat <- cbind(1, years_grid)
+
+tibble(
+  year = years_grid,
+  matrix_sec = as.numeric(X_mat %*% coef(fit_mile)),
+  predict_sec = as.numeric(predict(fit_mile, newdata = tibble(year = years_grid))),
+  pred_minutes = matrix_sec / 60
+) |>
+  mutate(across(c(matrix_sec, predict_sec, pred_minutes), ~ round(.x, 2)))
+```
+
+###
+
+Multiplying the $6 \times 2$ design matrix $X$ by $\hat{\beta}$ reproduces `predict_sec` identically across every row, dropping smoothly from `260.08` seconds (`4.33` minutes) in `1900` to `220.78` seconds (`3.68` minutes) in `2000`. Pushing that straight line far outside `[1913, 1999]` yields `1,006.9` seconds (`16.78` minutes) in Year `0`, `201.13` seconds (`3.35` minutes) in `2050`, and a physically impossible `-15.05` seconds after crossing zero in Year `2561.7`.
+
+### Exercise 5
+
+Check whether the annual rate of record improvement stayed constant across twentieth-century eras. Replace the code in the working chunk to partition `mile` into `"1. Early (1913-1945)"`, `"2. Mid-century (1954-1967)"`, and `"3. Modern (1975-1999)"` alongside `"4. Full century (1913-1999)"`, printing `era`, `n_records`, `first_sec`, `last_sec`, `slope_sec_yr`, and `slope_se` rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: linear-functions-and-logarithmic-scaling-5
+#| echo: false
+learnr2::question(
+  "Check whether the annual rate of record improvement stayed constant across twentieth-century eras. Replace the code in the working chunk to partition mile into \"1. Early (1913-1945)\", \"2. Mid-century (1954-1967)\", and \"3. Modern (1975-1999)\" alongside \"4. Full century (1913-1999)\", printing era, n_records, first_sec, last_sec, slope_sec_yr, and slope_se rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: linear-functions-and-logarithmic-scaling-5-answer
+#| echo: true
+mile |>
+  mutate(
+    era = case_when(
+      yr <= 1945 ~ "1. Early (1913-1945)",
+      yr <= 1967 ~ "2. Mid-century (1954-1967)",
+      TRUE ~ "3. Modern (1975-1999)"
+    )
+  ) |>
+  summarize(
+    n_records = n(),
+    first_sec = first(seconds),
+    last_sec = last(seconds),
+    slope_sec_yr = coef(lm(seconds ~ year))[2],
+    slope_se = summary(lm(seconds ~ year))$coefficients[2, 2],
+    .by = era
+  ) |>
+  bind_rows(
+    mile |>
+      summarize(
+        era = "4. Full century (1913-1999)",
+        n_records = n(),
+        first_sec = first(seconds),
+        last_sec = last(seconds),
+        slope_sec_yr = coef(lm(seconds ~ year))[2],
+        slope_se = summary(lm(seconds ~ year))$coefficients[2, 2]
+      )
+  ) |>
+  mutate(across(c(first_sec, last_sec, slope_sec_yr, slope_se), ~ round(.x, 3)))
+```
+
+###
+
+Record progression accelerated to `-0.523` seconds per year (`SE = 0.070`) during the `1954`–`1967` postwar training boom once Roger Bannister broke `4:00` (`239.4` seconds), then slowed to `-0.304` seconds per year (`SE = 0.026`) across `1975`–`1999`. Describing `-0.393` seconds per year as an average historical contrast across `1913`–`1999` avoids pretending that the calendar itself causes physiological gains.
+
+### Exercise 6
+
+Modeling natural-logged `seconds` as a linear function of `year - 1950` replaces constant additive drops with constant proportional decline $y = A e^{b(x - 1950)}$. Replace the code in the working chunk to evaluate `fit_mile` (`linear_sec`) and exponentiated `fit_log_mile` (`exp_sec`) at `year = c(0, 1900, 1950, 2000, 2100, 2600)`, printing `year`, `linear_sec`, `exp_sec`, and `gap_exp_minus_lin` rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: linear-functions-and-logarithmic-scaling-6
+#| echo: false
+learnr2::question(
+  "Modeling natural-logged seconds as a linear function of year - 1950 replaces constant additive drops with constant proportional decline. Replace the code in the working chunk to evaluate fit_mile (linear_sec) and exponentiated fit_log_mile (exp_sec) at year = c(0, 1900, 1950, 2000, 2100, 2600), printing year, linear_sec, exp_sec, and gap_exp_minus_lin rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: linear-functions-and-logarithmic-scaling-6-answer
+#| echo: true
+tibble(year = c(0, 1900, 1950, 2000, 2100, 2600)) |>
+  mutate(
+    linear_sec = as.numeric(predict(fit_mile, newdata = pick(year))),
+    exp_sec = as.numeric(exp(predict(fit_log_mile, newdata = pick(year)))),
+    gap_exp_minus_lin = exp_sec - linear_sec,
+    across(c(linear_sec, exp_sec, gap_exp_minus_lin), ~ round(.x, 2))
+  )
+```
+
+###
+
+Between `1900` and `2000`, the log-linear slope `-0.00165` (`e^{-0.00165} = 0.99835`, or `-0.165%` per year) stays within `0.87` seconds of the straight line (`260.95` vs `260.08` in `1900`, and `221.24` vs `220.78` in `2000`). At Year `2600`, exponential decay avoids negative times (`82.2` vs `-15.05` seconds) yet still extrapolates an impossible `1:22` human mile because neither model incorporates a physiological floor.
+
+### Exercise 7
+
+Verify how natural-logarithm slopes $b$ translate into multiplicative factors $e^b$ across exponential growth and exponential decline. Replace the code in the working chunk to compare two benchmark trajectories—`"Doubling every 50 yrs (billions)"` starting at `a = 1.5` with continuous rate $b = (\ln 2) / 50$ evaluated at `horizon = 50` years, and `"Asset losing 20% per yr (USD)"` starting at `a = 1000` with continuous rate $b = \ln 0.8$ evaluated at `horizon = 10` years—printing `scenario`, `a`, `log_a`, `b`, `mult_1yr`, `mult_10yr`, and `end_val` rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: linear-functions-and-logarithmic-scaling-7
+#| echo: false
+learnr2::question(
+  "Verify how natural-logarithm slopes b translate into multiplicative factors e^b across exponential growth and exponential decline. Replace the code in the working chunk to compare two benchmark trajectories---\"Doubling every 50 yrs (billions)\" starting at a = 1.5 with continuous rate b = ln 2 / 50 evaluated at horizon = 50 years, and \"Asset losing 20% per yr (USD)\" starting at a = 1000 with continuous rate b = ln 0.8 evaluated at horizon = 10 years---printing scenario, a, log_a, b, mult_1yr, mult_10yr, and end_val rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: linear-functions-and-logarithmic-scaling-7-answer
+#| echo: true
+tibble(
+  scenario = c(
+    "Doubling every 50 yrs (billions)",
+    "Asset losing 20% per yr (USD)"
+  ),
+  a = c(1.5, 1000),
+  b = c(log(2) / 50, log(0.8)),
+  horizon = c(50, 10)
+) |>
+  transmute(
+    scenario,
+    a,
+    log_a = log(a),
+    b,
+    mult_1yr = exp(b),
+    mult_10yr = exp(10 * b),
+    end_val = a * exp(b * horizon)
+  ) |>
+  mutate(across(where(is.numeric), ~ round(.x, 3)))
+```
+
+###
+
+Doubling every `50` years corresponds to a continuous log slope of `b = 0.014`, multiplying population by `1.014` each year, `1.149` per decade, and `2.000` (`1.5` to `3.0` billion) over `50` years. Conversely, losing `20%` annually (`mult_1yr = 0.800`) requires `b = -0.223` rather than `-0.200` on the natural-log scale and shrinks `\$1,000` to `\$107.374` (`mult_10yr = 0.107`) after `10` years.
+
+### Exercise 8
+
+When both outcome and predictor are logged, $\ln y = a + b\ln x$ defines a power law $y = e^a x^b$ in which multiplying $x$ by $c$ multiplies $y$ by $c^b$. Replace the code in the working chunk to evaluate mammalian basal metabolic heat $\ln(\text{Watts}) = 1.2 + 0.74\ln(\text{Mass})$ for `"Mouse"` (`0.022` kg), `"Rat"` (`0.41` kg), `"Human"` (`70` kg), `"Steer"` (`500` kg), and `"Elephant"` (`3700` kg), printing `species`, `mass_kg`, `log_mass`, `watts`, `n_in_3700kg` (`3700 / mass_kg`), and `watts_3700kg` (`n_in_3700kg * watts`) rounded to `1` decimal place (except `mass_kg` and `log_mass` to `2` places). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: linear-functions-and-logarithmic-scaling-8
+#| echo: false
+learnr2::question(
+  "When both outcome and predictor are logged, ln y = a + b * ln x defines a power law y = e^a * x^b in which multiplying x by c multiplies y by c^b. Replace the code in the working chunk to evaluate mammalian basal metabolic heat ln(Watts) = 1.2 + 0.74 * ln(Mass) for \"Mouse\" (0.022 kg), \"Rat\" (0.41 kg), \"Human\" (70 kg), \"Steer\" (500 kg), and \"Elephant\" (3700 kg), printing species, mass_kg, log_mass, watts, n_in_3700kg (3700 / mass_kg), and watts_3700kg (n_in_3700kg * watts) rounded to 1 decimal place (except mass_kg and log_mass to 2 places). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: linear-functions-and-logarithmic-scaling-8-answer
+#| echo: true
+tibble(
+  species = c("Mouse", "Rat", "Human", "Steer", "Elephant"),
+  mass_kg = c(0.022, 0.41, 70, 500, 3700)
+) |>
+  mutate(
+    log_mass = round(log(mass_kg), 2),
+    watts = exp(1.2 + 0.74 * log(mass_kg)),
+    n_in_3700kg = 3700 / mass_kg,
+    watts_3700kg = n_in_3700kg * watts,
+    across(c(watts, n_in_3700kg, watts_3700kg), ~ round(.x, 1))
+  )
+```
+
+###
+
+Because the allometric exponent `0.74` is below `1.0`, heat production grows sublinearly with body mass: doubling mass multiplies wattage by $2^{0.74} = 1.67$ rather than `2.0`. Matching a single `3,700`-kilogram elephant (`1,451.1` watts) in total mass takes `52.9` humans radiating `4,070.0` watts or `9,024.4` rats radiating `15,489.0` watts—over ten times the elephant's heat output.
+
+### Exercise 9
+
+Return to `mile` and compare in-sample residual accuracy alongside late-century and mid-twenty-first-century forecasts across `fit_mile` and `fit_log_mile`. Replace the code in the working chunk to print `model`, root-mean-square error `rmse_sec`, maximum absolute error `max_abs_err`, predicted July `1999` time `pred_1999` (`year = 1999.583`), and predicted `2050` time `pred_2050` rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: linear-functions-and-logarithmic-scaling-9
+#| echo: false
+learnr2::question(
+  "Return to mile and compare in-sample residual accuracy alongside late-century and mid-twenty-first-century forecasts across fit_mile and fit_log_mile. Replace the code in the working chunk to print model, root-mean-square error rmse_sec, maximum absolute error max_abs_err, predicted July 1999 time pred_1999 (year = 1999.583), and predicted 2050 time pred_2050 rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: linear-functions-and-logarithmic-scaling-9-answer
+#| echo: true
+tibble(
+  model = c("Linear (seconds ~ year)", "Exponential (log(seconds) ~ year)"),
+  fitted_list = list(fitted(fit_mile), exp(fitted(fit_log_mile))),
+  pred_1999 = c(
+    predict(fit_mile, newdata = tibble(year = 1999.583)),
+    exp(predict(fit_log_mile, newdata = tibble(year = 1999.583)))
+  ),
+  pred_2050 = c(
+    predict(fit_mile, newdata = tibble(year = 2050)),
+    exp(predict(fit_log_mile, newdata = tibble(year = 2050)))
+  )
+) |>
+  mutate(
+    rmse_sec = map_dbl(fitted_list, ~ sqrt(mean((mile$seconds - .x)^2))),
+    max_abs_err = map_dbl(fitted_list, ~ max(abs(mile$seconds - .x)))
+  ) |>
+  select(model, rmse_sec, max_abs_err, pred_1999, pred_2050) |>
+  mutate(across(where(is.numeric), ~ round(.x, 2)))
+```
+
+###
+
+Over the `86`-year observed span, linear and exponential fits achieve nearly identical `1.34`-second and `1.32`-second root-mean-square errors, and both underpredict Hicham El Guerrouj's `223.13`-second `1999` mark by roughly `2` seconds (`220.94` and `221.39` seconds). Real-world validation confirms that slowdown: El Guerrouj's `1999` world record still stood a quarter-century later, whereas both curves projected sub-`3:25` (`201`–`204` second) times by `2050`.
+
+### Exercise 10
+
+Make a rough two-panel plot illustrating how axis range and scale govern line interpretation: plot `fit_mile` over `"Historical Range (1900-2000)"` (with the `32` observed records overlaid) in one panel and over `"Wide Extrapolation (0-2600)"` (with a dashed horizontal reference line at `0` seconds) in the second panel, letting panel axes scale freely. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: linear-functions-and-logarithmic-scaling-10
+#| echo: false
+learnr2::question(
+  "Make a rough two-panel plot illustrating how axis range and scale govern line interpretation: plot fit_mile over \"Historical Range (1900-2000)\" (with the 32 observed records overlaid) in one panel and over \"Wide Extrapolation (0-2600)\" (with a dashed horizontal reference line at 0 seconds) in the second panel, letting panel axes scale freely. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: linear-functions-and-logarithmic-scaling-10-answer
+#| echo: true
+#| fig-alt: "Two-panel line and scatter plot of the fitted linear world-record mile trend across 1900 to 2000 on the left and 0 to 2600 on the right. On the historical domain the 32 observed records hug the downward line from 254 to 223 seconds, whereas on the 2,600-year domain those 32 points compress into a tiny cluster while the line drops from 1,007 seconds at Year 0 below zero seconds near Year 2562."
+extrap_grid <- bind_rows(
+  tibble(panel = "Historical Range (1900-2000)", year = seq(1900, 2000, by = 5)),
+  tibble(panel = "Wide Extrapolation (0-2600)", year = seq(0, 2600, by = 25))
+) |>
+  mutate(pred_sec = predict(fit_mile, newdata = pick(year)))
+
+ggplot(extrap_grid, aes(x = year, y = pred_sec)) +
+  geom_hline(yintercept = 0, linetype = "dashed") +
+  geom_line() +
+  geom_point(
+    data = mile |> mutate(panel = "Historical Range (1900-2000)"),
+    aes(x = year, y = seconds)
+  ) +
+  facet_wrap(~ panel, scales = "free")
+```
+
+###
+
+Both panels plot the exact same algebraic formula $\hat{y} = 1006.9 - 0.393x$, yet plotting from `x = 0` crams a century of track history into less than `4%` of the horizontal axis while highlighting nonsensical Year-`0` and Year-`2600` endpoints.
+
+### Exercise 11
+
+Polish that mile progression and extrapolation comparison into a publication-ready side-by-side figure with **patchwork**. Show `"Observed Progression (1913-1999)"` on the left (`1910`–`2005`, with the `32` world records, the OLS line, and a dotted `240`-second `4`-minute barrier) and `"Long-Range Extrapolation (Years 0-2600)"` on the right (contrasting the `"Linear"` and `"Exponential (Log-Linear)"` trajectories alongside the `32` observed records and a dashed `0`-second line), format y-axes with `" s"` unit labels, apply a clean minimal theme, and include a declarative title, takeaway subtitle citing the `-0.393` s/yr slope and Year-`0` / Year-`2562` breakdown, readable axis labels, and a source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: linear-functions-and-logarithmic-scaling-11
+#| echo: false
+learnr2::question(
+  "Polish that mile progression and extrapolation comparison into a publication-ready side-by-side figure with patchwork. Show \"Observed Progression (1913-1999)\" on the left (1910-2005, with the 32 world records, the OLS line, and a dotted 240-second 4-minute barrier) and \"Long-Range Extrapolation (Years 0-2600)\" on the right (contrasting the \"Linear\" and \"Exponential (Log-Linear)\" trajectories alongside the 32 observed records and a dashed 0-second line), format y-axes with \" s\" unit labels, apply a clean minimal theme, and include a declarative title, takeaway subtitle citing the -0.393 s/yr slope and Year-0 / Year-2562 breakdown, readable axis labels, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: linear-functions-and-logarithmic-scaling-11-answer
+#| echo: true
+#| fig-alt: "Two-panel chart pairing a zoomed 1910-2005 scatter and linear trend of 32 men's mile world records crossing the dotted 240-second barrier on the left with a 0-2600 extrapolation comparison of linear and exponential curves on the right. Both curves overlap tightly across the twentieth-century data cluster, but outside that window the linear trend predicts 1,007 seconds in Year 0 and negative times after Year 2562 while the exponential curve explodes past 6,000 seconds in Year 0."
+grid_hist <- tibble(year = seq(1910, 2005, by = 1)) |>
+  mutate(pred_sec = predict(fit_mile, newdata = pick(year)))
+
+grid_wide <- tibble(year = seq(0, 2600, by = 10)) |>
+  mutate(
+    Linear = predict(fit_mile, newdata = pick(year)),
+    `Exponential (Log-Linear)` = exp(predict(fit_log_mile, newdata = pick(year)))
+  ) |>
+  pivot_longer(
+    c(Linear, `Exponential (Log-Linear)`),
+    names_to = "functional_form",
+    values_to = "pred_sec"
+  )
+
+p_left <- ggplot(mile, aes(x = year, y = seconds)) +
+  geom_hline(yintercept = 240, linetype = "dotted", color = "gray40") +
+  geom_line(data = grid_hist, aes(y = pred_sec), color = "#1a365d", linewidth = 0.9) +
+  geom_point(color = "#2b6cb0", size = 1.9, alpha = 0.85) +
+  scale_y_continuous(labels = label_number(suffix = " s")) +
+  theme_minimal() +
+  labs(
+    subtitle = "Observed Progression (1913-1999)",
+    x = "Year",
+    y = "World-Record Mile Time"
+  )
+
+p_right <- ggplot(
+  grid_wide,
+  aes(x = year, y = pred_sec, color = functional_form, linetype = functional_form)
+) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "gray45") +
+  geom_line(linewidth = 0.9) +
+  geom_point(
+    data = mile,
+    aes(x = year, y = seconds),
+    inherit.aes = FALSE,
+    color = "gray20",
+    size = 1.1,
+    alpha = 0.65
+  ) +
+  scale_color_manual(
+    values = c("Linear" = "#c53030", "Exponential (Log-Linear)" = "#2b6cb0")
+  ) +
+  scale_y_continuous(labels = label_number(suffix = " s")) +
+  theme_minimal() +
+  theme(legend.position = "top") +
+  labs(
+    subtitle = "Long-Range Extrapolation (Years 0-2600)",
+    x = "Year",
+    y = NULL,
+    color = NULL,
+    linetype = NULL
+  )
+
+(p_left + p_right) +
+  plot_annotation(
+    title = "Men's Mile World-Record Trend and Extrapolation Limits",
+    subtitle = "The -0.393 s/yr linear fit tracks 1913-1999 records closely\nbut implies 1,007 s in Year 0 and negative times after Year 2562",
+    caption = "Source: World-record progression for the men's mile run, 1913-1999 (n = 32)",
+    theme = theme_minimal()
+  )
+```
+
+###
+
+Local linearity works remarkably well across an `86`-year athletic window (`RMSE = 1.34` seconds), yet neither additive nor log-linear trends remain trustworthy centuries away from observed data.
+
+### Exercise 12
+
+Commit `analysis.qmd` with the message below, and push.
+
+```default
+Model linear trends and extrapolation limits on mile records
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: linear-functions-and-logarithmic-scaling-12
+#| echo: false
+learnr2::question(
+  "Commit analysis.qmd with the message below, and push. Model linear trends and extrapolation limits on mile records In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+mathematics-and-probability $ git log --oneline -3
+9d4b2c1 (HEAD -> main, origin/main) Model linear trends and extrapolation limits on mile records
+4e20b11 Initial commit
+```
+
+###
+
+Deterministic curves capture average trajectories, while probability distributions quantify how individual people, survey samples, and uncertain election outcomes vary around expected values.
+
+## Weighted averages and probability distributions
+
+Reweighting subgroup means adapts survey data to any target population ($\sum N_j \bar{y}_j / \sum N_j$), while probability models summarize individual variation, linear combinations, multiplicative skew, and forecast uncertainty. This section analyzes `1,816` U.S. adults from the `1990` Work, Family, and Well-Being Survey (`earnings.csv`) alongside clinical and election probability models.
+
+### Exercise 1
+
+Download `earnings.csv` from `https://github.com/learnr2-tutorials/gelman.regression/raw/refs/heads/main/inst/tutorials/mathematics-and-probability/data/earnings.csv` into your `data/` directory.
+
+In the bash Terminal, run `ls data`. CP/CR.
+
+```{r}
+#| label: weighted-averages-and-probability-distributions-1
+#| echo: false
+learnr2::question(
+  "Download earnings.csv from https://github.com/learnr2-tutorials/gelman.regression/raw/refs/heads/main/inst/tutorials/mathematics-and-probability/data/earnings.csv into your data/ directory. In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+mathematics-and-probability $ ls data
+earnings.csv  mile.csv
+```
+
+###
+
+Collected in the `1990` Work, Family, and Well-Being Survey (`1,816` U.S. adults), `earnings.csv` pairs self-reported `height` (inches), `weight` (pounds, `27` missing values), sex indicator `male` (`1` = male, `0` = female), annual earnings in dollars (`earn`) and thousands of dollars (`earnk`), `education`, and `age`.
+
+### Exercise 2
+
+Add a new chunk to `analysis.qmd` that reads `data/earnings.csv` quietly and summarizes `n`, sample `share` (to `3` decimal places), `mean_height`, `sd_height`, `mean_weight` (ignoring missing values), `mean_earn`, and `median_earn` (each to `1` decimal place) grouped by `sex` (`"Male"` vs `"Female"`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: weighted-averages-and-probability-distributions-2
+#| echo: false
+learnr2::question(
+  "Add a new chunk to analysis.qmd that reads data/earnings.csv quietly and summarizes n, sample share (to 3 decimal places), mean_height, sd_height, mean_weight (ignoring missing values), mean_earn, and median_earn (each to 1 decimal place) grouped by sex (\"Male\" vs \"Female\"). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: weighted-averages-and-probability-distributions-2-answer
+#| echo: true
+read_csv("data/earnings.csv", show_col_types = FALSE) |>
+  mutate(sex = if_else(male == 1, "Male", "Female")) |>
+  summarize(
+    n = n(),
+    share = round(n() / 1816, 3),
+    mean_height = mean(height),
+    sd_height = sd(height),
+    mean_weight = mean(weight, na.rm = TRUE),
+    mean_earn = mean(earn),
+    median_earn = median(earn),
+    .by = sex
+  ) |>
+  mutate(
+    across(c(mean_height, sd_height, mean_weight, mean_earn, median_earn), ~ round(.x, 1))
+  )
+```
+
+###
+
+Women make up `62.8%` (`1,141` of `1,816`) of this telephone survey and average `64.5` inches tall (`SD = 2.6`) and `\$15,848` in annual earnings, whereas the `675` men (`37.2%`) average `70.1` inches (`SD = 2.9`) and `\$30,105`. Because women were oversampled relative to the U.S. adult population, raw pooled averages pull both height and earnings toward female subgroup levels.
+
+### Exercise 3
+
+Keep a silent chunk that reads `data/earnings.csv` into `earnings` quietly, then add a working chunk below it that reweights the female and male subgroup means of `height` and `earn` across three target weightings: `"Survey sample (62.8% F / 37.2% M)"`, `"U.S. adults (51.0% F / 49.0% M)"`, and `"U.S. teachers (79.0% F / 21.0% M)"`, printing `target_population`, `w_female`, `w_male` (to `3` places), `weighted_height_in` (to `2` places), and `weighted_earn_usd` (to `0` places). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: weighted-averages-and-probability-distributions-3
+#| echo: false
+learnr2::question(
+  "Keep a silent chunk that reads data/earnings.csv into earnings quietly, then add a working chunk below it that reweights the female and male subgroup means of height and earn across three target weightings: \"Survey sample (62.8% F / 37.2% M)\", \"U.S. adults (51.0% F / 49.0% M)\", and \"U.S. teachers (79.0% F / 21.0% M)\", printing target_population, w_female, w_male (to 3 places), weighted_height_in (to 2 places), and weighted_earn_usd (to 0 places). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: weighted-averages-and-probability-distributions-3-answer
+#| echo: true
+earnings <- read_csv("data/earnings.csv", show_col_types = FALSE)
+
+sex_strata <- earnings |>
+  summarize(
+    n_survey = n(),
+    mean_height = mean(height),
+    mean_earn = mean(earn),
+    .by = male
+  ) |>
+  arrange(male)
+
+tibble(
+  target_population = c(
+    "Survey sample (62.8% F / 37.2% M)",
+    "U.S. adults (51.0% F / 49.0% M)",
+    "U.S. teachers (79.0% F / 21.0% M)"
+  ),
+  w_female = c(sex_strata$n_survey[1] / sum(sex_strata$n_survey), 0.51, 0.79),
+  w_male = 1 - w_female
+) |>
+  mutate(
+    weighted_height_in = round(
+      w_female * sex_strata$mean_height[1] + w_male * sex_strata$mean_height[2], 2
+    ),
+    weighted_earn_usd = round(
+      w_female * sex_strata$mean_earn[1] + w_male * sex_strata$mean_earn[2], 0
+    ),
+    across(c(w_female, w_male), ~ round(.x, 3))
+  )
+```
+
+###
+
+Poststratifying from the `62.8%`-female survey (`66.57` inches and `\$21,147`) to Census adult sex shares (`51.0%` female, `49.0%` male) raises estimated adult height to `67.23` inches and average earnings by `\$1,687` to `\$22,834`. Conversely, weighting by an occupation that is `79.0%` female shifts the combined average to `65.67` inches and `\$18,842`, demonstrating that proper weights always depend on the target population.
+
+### Exercise 4
+
+Test the Central Limit Theorem and normal probability bands ($\mu \pm 0.67\sigma$, $\mu \pm 1\sigma$, $\mu \pm 2\sigma$) on `"Women"`, `"Men"`, and `"All adults (pooled)"` heights in `earnings` alongside `"Theoretical Normal"` coverage benchmarks. Replace the code in the working chunk to print `group`, `n`, `mean_in`, `sd_in` (to `2` places), and percentage coverage `within_067_sd`, `within_1_sd`, and `within_2_sd` (to `1` place). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: weighted-averages-and-probability-distributions-4
+#| echo: false
+learnr2::question(
+  "Test the Central Limit Theorem and normal probability bands (mean +/- 0.67 SD, +/- 1 SD, +/- 2 SD) on \"Women\", \"Men\", and \"All adults (pooled)\" heights in earnings alongside \"Theoretical Normal\" coverage benchmarks. Replace the code in the working chunk to print group, n, mean_in, sd_in (to 2 places), and percentage coverage within_067_sd, within_1_sd, and within_2_sd (to 1 place). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: weighted-averages-and-probability-distributions-4-answer
+#| echo: true
+bind_rows(
+  earnings |> filter(male == 0) |> mutate(group = "Women"),
+  earnings |> filter(male == 1) |> mutate(group = "Men"),
+  earnings |> mutate(group = "All adults (pooled)")
+) |>
+  summarize(
+    n = n(),
+    mean_in = mean(height),
+    sd_in = sd(height),
+    within_067_sd = 100 * mean(abs(height - mean_in) <= 0.67 * sd_in),
+    within_1_sd = 100 * mean(abs(height - mean_in) <= 1.0 * sd_in),
+    within_2_sd = 100 * mean(abs(height - mean_in) <= 2.0 * sd_in),
+    .by = group
+  ) |>
+  bind_rows(
+    tibble(
+      group = "Theoretical Normal",
+      n = NA_integer_,
+      mean_in = NA_real_,
+      sd_in = NA_real_,
+      within_067_sd = 100 * (pnorm(0.67) - pnorm(-0.67)),
+      within_1_sd = 100 * (pnorm(1) - pnorm(-1)),
+      within_2_sd = 100 * (pnorm(2) - pnorm(-2))
+    )
+  ) |>
+  mutate(
+    across(c(mean_in, sd_in), ~ round(.x, 2)),
+    across(c(within_067_sd, within_1_sd, within_2_sd), ~ round(.x, 1))
+  )
+```
+
+###
+
+Within each sex, height reflects many small genetic and nutritional influences, matching normal `2`-SD coverage closely (`95.1%` for women and `94.4%` for men vs `95.4%` theoretical, with integer-inch rounding nudging `0.67`-SD and `1`-SD counts slightly higher). Pooling both sexes inflates `sd_in` to `3.83` inches and drops central `0.67`-SD coverage to `39.8%` (`49.7%` theoretical) because one large binary factor—sex, with a `5.60`-inch gap—violates the Central Limit Theorem's small-summands condition.
+
+### Exercise 5
+
+Verify linear transformation rules on `height` ($y_{\text{cm}} = 2.54 y_{\text{in}}$) and compare the analytical standard error $\sqrt{s_M^2 / 100 + s_W^2 / 100}$ of the difference in sample means (`100` men minus `100` women) against `10,000` bootstrap draws (`set.seed(1)`). Replace the code in the working chunk to print `analytic_mean`, `sim_mean`, `analytic_se`, `sim_sd` (in inches) alongside `cm_mean_gap` and `cm_analytic_se` (in centimeters), all rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: weighted-averages-and-probability-distributions-5
+#| echo: false
+learnr2::question(
+  "Verify linear transformation rules on height (y_cm = 2.54 * y_in) and compare the analytical standard error (square root of s_M^2 / 100 + s_W^2 / 100) of the difference in sample means (100 men minus 100 women) against 10,000 bootstrap draws (set.seed(1)). Replace the code in the working chunk to print analytic_mean, sim_mean, analytic_se, sim_sd (in inches) alongside cm_mean_gap and cm_analytic_se (in centimeters), all rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: weighted-averages-and-probability-distributions-5-answer
+#| echo: true
+set.seed(1)
+men_h <- earnings |> filter(male == 1) |> pull(height)
+women_h <- earnings |> filter(male == 0) |> pull(height)
+
+sim_diffs <- replicate(
+  10000,
+  mean(sample(men_h, 100, replace = TRUE)) - mean(sample(women_h, 100, replace = TRUE))
+)
+
+tibble(
+  analytic_mean = mean(men_h) - mean(women_h),
+  sim_mean = mean(sim_diffs),
+  analytic_se = sqrt(var(men_h) / 100 + var(women_h) / 100),
+  sim_sd = sd(sim_diffs),
+  cm_mean_gap = 2.54 * analytic_mean,
+  cm_analytic_se = 2.54 * analytic_se
+) |>
+  mutate(across(everything(), ~ round(.x, 3)))
+```
+
+###
+
+Across `10,000` independent `100`-person draws, the empirical mean difference (`5.598` inches) and standard deviation (`0.391` inches) match the analytical `5.600` inches and $\sqrt{2.93^2 / 100 + 2.58^2 / 100} = 0.390$ inches to three decimal places. Rescaling inches by `2.54` scales both the expected male-female height gap (`14.224` cm, from `178.0` vs `163.8` cm) and its standard error (`0.991` cm) by `2.54`.
+
+### Exercise 6
+
+Evaluate how correlation $\rho$ between spouses' heights affects a married couple's combined height $u + v$, average height $(u + v)/2$, and within-couple height difference $u - v$. Replace the code in the working chunk to plug the male and female height means and SDs from `earnings` into $\text{SD}(au + bv) = \sqrt{a^2\sigma_u^2 + b^2\sigma_v^2 + 2ab\rho\sigma_u\sigma_v}$ across `rho = c(0.0, 0.3, 0.7)`, printing `rho`, `sum_mean`, `sum_sd`, `avg_mean`, `avg_sd`, `diff_mean`, and `diff_sd` rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: weighted-averages-and-probability-distributions-6
+#| echo: false
+learnr2::question(
+  "Evaluate how correlation rho between spouses' heights affects a married couple's combined height u + v, average height (u + v) / 2, and within-couple height difference u - v. Replace the code in the working chunk to plug the male and female height means and SDs from earnings into the correlated linear-combination variance formula across rho = c(0.0, 0.3, 0.7), printing rho, sum_mean, sum_sd, avg_mean, avg_sd, diff_mean, and diff_sd rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: weighted-averages-and-probability-distributions-6-answer
+#| echo: true
+mu_m <- mean(earnings$height[earnings$male == 1])
+sd_m <- sd(earnings$height[earnings$male == 1])
+mu_w <- mean(earnings$height[earnings$male == 0])
+sd_w <- sd(earnings$height[earnings$male == 0])
+
+tibble(rho = c(0.0, 0.3, 0.7)) |>
+  mutate(
+    sum_mean = mu_m + mu_w,
+    sum_sd = sqrt(sd_m^2 + sd_w^2 + 2 * rho * sd_m * sd_w),
+    avg_mean = 0.5 * (mu_m + mu_w),
+    avg_sd = 0.5 * sum_sd,
+    diff_mean = mu_m - mu_w,
+    diff_sd = sqrt(sd_m^2 + sd_w^2 - 2 * rho * sd_m * sd_w),
+    across(where(is.numeric), ~ round(.x, 2))
+  )
+```
+
+###
+
+Expected couple average height (`67.29` inches) and expected husband-wife difference (`5.60` inches) never change with $\rho$, whereas variability moves in opposite directions for sums and differences. At a realistic spousal correlation of $\rho = 0.30$, assortative mating widens the SD of couple average height from `1.95` to `2.22` inches while narrowing the SD of within-couple height differences from `3.90` down to `3.27` inches.
+
+### Exercise 7
+
+Examine strictly positive, right-skewed variables via the lognormal distribution, where geometric mean $e^{\mu_{\log}}$ and geometric SD $e^{\sigma_{\log}}$ summarize multiplicative variation. Replace the code in the working chunk to compare `"Male weight (lb)"` (men with non-missing `weight`) and `"Positive earnings (USD 1,000s)"` (`earn > 0`, using `earnk`), printing `variable`, `n`, `arith_mean`, `arith_sd`, `median_val`, `geom_mean`, and `geom_sd` rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: weighted-averages-and-probability-distributions-7
+#| echo: false
+learnr2::question(
+  "Examine strictly positive, right-skewed variables via the lognormal distribution, where geometric mean e^(mean_log) and geometric SD e^(sd_log) summarize multiplicative variation. Replace the code in the working chunk to compare \"Male weight (lb)\" (men with non-missing weight) and \"Positive earnings (USD 1,000s)\" (earn > 0, using earnk), printing variable, n, arith_mean, arith_sd, median_val, geom_mean, and geom_sd rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: weighted-averages-and-probability-distributions-7-answer
+#| echo: true
+tibble(
+  variable = c("Male weight (lb)", "Positive earnings (USD 1,000s)"),
+  vals = list(
+    earnings |> filter(male == 1, !is.na(weight)) |> pull(weight),
+    earnings |> filter(earn > 0) |> pull(earnk)
+  )
+) |>
+  mutate(
+    n = map_int(vals, length),
+    arith_mean = map_dbl(vals, mean),
+    arith_sd = map_dbl(vals, sd),
+    median_val = map_dbl(vals, median),
+    geom_mean = map_dbl(vals, ~ exp(mean(log(.x)))),
+    geom_sd = map_dbl(vals, ~ exp(sd(log(.x))))
+  ) |>
+  select(-vals) |>
+  mutate(across(where(is.numeric) & !n, ~ round(.x, 2)))
+```
+
+###
+
+Among all `675` men, log weight has mean `5.16` and SD `0.17`, giving a geometric mean of `174.59` pounds (matching the `175.00`-pound median) and a multiplicative `geom_sd` factor of `1.19` (`174.59 / 1.19 = 147` lb to `174.59 * 1.19 = 208` lb). Across `1,629` positive earners (`187` zero-earners excluded, since natural-logged zero is undefined and requires two-part modeling), raw `\$23.58k` +/- `2 * \$22.55k` dips below zero whereas `geom_mean = \$16.59k` and `geom_sd = 2.46` stay strictly positive (`\$6.7k` to `\$40.8k` within one multiplicative SD).
+
+### Exercise 8
+
+Contextualize additive shifts across normal distributions by converting raw changes into percentile gains from the `50th` percentile (`50` to $100 \cdot \Phi(\Delta / \sigma)$). Replace the code in the working chunk to evaluate four shifts—`"+20 s treadmill (mean 510, SD 190)"`, `"+1.0 in women's height"`, `"+2.5 in women's height"`, and `"+10% raise on log earnings"` (adding natural-logged `1.10` to natural-logged `earnk` for `earn > 0`)—printing `scenario`, `mean`, `sd`, `shift`, `z_shift`, `new_pctile`, and `pctile_gain` rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: weighted-averages-and-probability-distributions-8
+#| echo: false
+learnr2::question(
+  "Contextualize additive shifts across normal distributions by converting raw changes into percentile gains from the 50th percentile. Replace the code in the working chunk to evaluate four shifts---\"+20 s treadmill (mean 510, SD 190)\", \"+1.0 in women's height\", \"+2.5 in women's height\", and \"+10% raise on log earnings\" (adding ln 1.10 to ln earnk for earn > 0)---printing scenario, mean, sd, shift, z_shift, new_pctile, and pctile_gain rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: weighted-averages-and-probability-distributions-8-answer
+#| echo: true
+pos_log_earn <- earnings |> filter(earn > 0) |> pull(earnk) |> log()
+women_h <- earnings |> filter(male == 0) |> pull(height)
+
+tibble(
+  scenario = c(
+    "+20 s treadmill (mean 510, SD 190)",
+    "+1.0 in women's height",
+    "+2.5 in women's height",
+    "+10% raise on log earnings"
+  ),
+  mean = c(510, mean(women_h), mean(women_h), mean(pos_log_earn)),
+  sd = c(190, sd(women_h), sd(women_h), sd(pos_log_earn)),
+  shift = c(20, 1.0, 2.5, log(1.10))
+) |>
+  mutate(
+    z_shift = shift / sd,
+    new_pctile = 100 * pnorm(mean + shift, mean = mean, sd = sd),
+    pctile_gain = new_pctile - 50,
+    across(where(is.numeric), ~ round(.x, 2))
+  )
+```
+
+###
+
+A `+20`-second coronary-stent treadmill gain (`0.11` SDs on baseline mean `510`, SD `190`) and a `+10%` pay raise (`+0.10` log units = `0.11` SDs on log-earnings mean `2.81`, SD `0.90`) both nudge a median person modestly from the `50.0th` to the `54.2nd` percentile (`+4.2` points). By contrast, `+1.0` and `+2.5` inches of female height equal `0.39` and `0.97` SDs, lifting a median woman to the `65.1st` and `83.4th` percentiles.
+
+### Exercise 9
+
+Contrast realistic empirical forecast uncertainty against a flawed independent-coin binomial model when estimating the probability of an exact tie in a `200,000`-voter election. Replace the code in the working chunk to evaluate four models—`"Empirical forecast (mean 0.49, SD 0.04)"` and `"Historical prior (mean 0.50, SD 0.20)"` (approximating tie probability as the normal forecast density at `0.50` divided by `200,000`) alongside `"Binomial coin-flip: p = 0.50 fixed"` and `"Binomial coin-flip: p = 0.49 fixed"` (exact `100,000`-of-`200,000` binomial probability)—printing `model`, `tie_prob`, and `swing_1000_prob` (`1000 * tie_prob` capped at `1.0`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: weighted-averages-and-probability-distributions-9
+#| echo: false
+learnr2::question(
+  "Contrast realistic empirical forecast uncertainty against a flawed independent-coin binomial model when estimating the probability of an exact tie in a 200,000-voter election. Replace the code in the working chunk to evaluate four models---\"Empirical forecast (mean 0.49, SD 0.04)\" and \"Historical prior (mean 0.50, SD 0.20)\" (approximating tie probability as the normal forecast density at 0.50 divided by 200,000) alongside \"Binomial coin-flip: p = 0.50 fixed\" and \"Binomial coin-flip: p = 0.49 fixed\" (exact 100,000-of-200,000 binomial probability)---printing model, tie_prob, and swing_1000_prob (1000 * tie_prob capped at 1.0). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: weighted-averages-and-probability-distributions-9-answer
+#| echo: true
+n_voters <- 200000
+
+tibble(
+  model = c(
+    "Empirical forecast (mean 0.49, SD 0.04)",
+    "Historical prior (mean 0.50, SD 0.20)",
+    "Binomial coin-flip: p = 0.50 fixed",
+    "Binomial coin-flip: p = 0.49 fixed"
+  ),
+  tie_prob = c(
+    dnorm(0.50, mean = 0.49, sd = 0.04) / n_voters,
+    dnorm(0.50, mean = 0.50, sd = 0.20) / n_voters,
+    dbinom(100000, size = n_voters, prob = 0.50),
+    dbinom(100000, size = n_voters, prob = 0.49)
+  ),
+  swing_1000_prob = pmin(1, 1000 * tie_prob)
+)
+```
+
+###
+
+Under `Normal(0.49, 0.04)`, one vote is decisive with probability `4.83e-5` (roughly `1` in `20,700`, matching twentieth-century U.S. House recount rates) and a `1,000`-vote mobilization swings the race with probability `0.0483` (`1` in `21`). Treating `200,000` voters as independent coins with known `p` collapses `tie_prob` by `17` orders of magnitude from `1.78e-3` (`p = 0.50`) down to `7.52e-21` (`p = 0.49`) because it pretends aggregate election-day support is known with `0.001` standard error before ballots are cast.
+
+### Exercise 10
+
+Make a rough four-panel density plot on `earnings` comparing empirical kernel densities (solid lines) against fitted `Normal(mean, SD)` curves (dashed lines) across `"Women's Height (in)"`, `"Men's Height (in)"`, `"Men's Weight (lb)"`, and `"Men's Log Weight (log lb)"`, letting panel axes vary freely. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: weighted-averages-and-probability-distributions-10
+#| echo: false
+learnr2::question(
+  "Make a rough four-panel density plot on earnings comparing empirical kernel densities (solid lines) against fitted Normal(mean, SD) curves (dashed lines) across \"Women's Height (in)\", \"Men's Height (in)\", \"Men's Weight (lb)\", and \"Men's Log Weight (log lb)\", letting panel axes vary freely. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: weighted-averages-and-probability-distributions-10-answer
+#| echo: true
+#| fig-alt: "Four-panel density plot comparing empirical curves (solid) against fitted normal bell curves (dashed) for women's height, men's height, men's weight in pounds, and men's log weight. Both sex-specific height panels follow symmetric normal curves, raw men's weight skews rightward toward 300 pounds, and log-transformed men's weight realigns closely with its dashed normal curve."
+panel_order <- c(
+  "Women's Height (in)",
+  "Men's Height (in)",
+  "Men's Weight (lb)",
+  "Men's Log Weight (log lb)"
+)
+
+dist_df <- bind_rows(
+  earnings |> filter(male == 0) |> transmute(panel = panel_order[1], val = height),
+  earnings |> filter(male == 1) |> transmute(panel = panel_order[2], val = height),
+  earnings |> filter(male == 1, !is.na(weight)) |> transmute(panel = panel_order[3], val = weight),
+  earnings |> filter(male == 1, !is.na(weight)) |> transmute(panel = panel_order[4], val = log(weight))
+) |>
+  mutate(panel = factor(panel, levels = panel_order))
+
+norm_curves <- dist_df |>
+  summarize(mu = mean(val), sigma = sd(val), lo = min(val), hi = max(val), .by = panel) |>
+  reframe(x = seq(lo, hi, length.out = 200), dens = dnorm(x, mean = mu, sd = sigma), .by = panel)
+
+ggplot(dist_df, aes(x = val)) +
+  geom_density() +
+  geom_line(data = norm_curves, aes(x = x, y = dens), linetype = "dashed") +
+  facet_wrap(~ panel, scales = "free")
+```
+
+###
+
+Conditioning on sex yields symmetric bell curves for height, whereas raw male body weight exhibits a long upper tail past `250` pounds that pulls into symmetry once multiplicative factors become additive on the natural-log scale.
+
+### Exercise 11
+
+Polish that four-panel normality comparison into a finished graphic. Overlay density-scaled `22`-bin histograms (`"Observed Survey Distribution"`) with smooth `"Fitted Normal(mean, SD) Curve"` lines across the four ordered panels, drop the uninterpretable density y-axis completely (removing y-axis label, text, ticks, and horizontal gridlines), apply a clean minimal theme with a top legend, and add a declarative title, takeaway subtitle, readable x-axis label, and source caption stating exact sample sizes (`1,141` women and `675` men). Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: weighted-averages-and-probability-distributions-11
+#| echo: false
+learnr2::question(
+  "Polish that four-panel normality comparison into a finished graphic. Overlay density-scaled 22-bin histograms (\"Observed Survey Distribution\") with smooth \"Fitted Normal(mean, SD) Curve\" lines across the four ordered panels, drop the uninterpretable density y-axis completely (removing y-axis label, text, ticks, and horizontal gridlines), apply a clean minimal theme with a top legend, and add a declarative title, takeaway subtitle, readable x-axis label, and source caption stating exact sample sizes (1,141 women and 675 men). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: weighted-averages-and-probability-distributions-11-answer
+#| echo: true
+#| fig-alt: "Four-panel density-scaled histogram and normal-curve overlay for women's height (n = 1,141), men's height (n = 675), men's weight in pounds (n = 675), and men's natural-log weight (n = 675), with density y-axis ticks hidden. Sex-specific heights and log-transformed male weights closely match their fitted bell curves, while untransformed male weights skew noticeably toward heavier upper-tail values."
+panel_order <- c(
+  "Women's Height (in)",
+  "Men's Height (in)",
+  "Men's Weight (lb)",
+  "Men's Log Weight (log lb)"
+)
+
+dist_df <- bind_rows(
+  earnings |> filter(male == 0) |> transmute(panel = panel_order[1], val = height),
+  earnings |> filter(male == 1) |> transmute(panel = panel_order[2], val = height),
+  earnings |> filter(male == 1, !is.na(weight)) |> transmute(panel = panel_order[3], val = weight),
+  earnings |> filter(male == 1, !is.na(weight)) |> transmute(panel = panel_order[4], val = log(weight))
+) |>
+  mutate(panel = factor(panel, levels = panel_order))
+
+norm_curves <- dist_df |>
+  summarize(mu = mean(val), sigma = sd(val), lo = min(val), hi = max(val), .by = panel) |>
+  reframe(x = seq(lo, hi, length.out = 200), dens = dnorm(x, mean = mu, sd = sigma), .by = panel)
+
+ggplot(dist_df, aes(x = val)) +
+  geom_histogram(
+    aes(y = after_stat(density), fill = "Observed Survey Distribution"),
+    bins = 22,
+    color = "white",
+    alpha = 0.78
+  ) +
+  geom_line(
+    data = norm_curves,
+    aes(x = x, y = dens, color = "Fitted Normal(mean, SD) Curve"),
+    linewidth = 0.9
+  ) +
+  facet_wrap(~ panel, scales = "free") +
+  scale_fill_manual(values = c("Observed Survey Distribution" = "#90cdf4")) +
+  scale_color_manual(values = c("Fitted Normal(mean, SD) Curve" = "#1a365d")) +
+  theme_minimal() +
+  theme(
+    legend.position = "top",
+    axis.text.y = element_blank(),
+    axis.ticks.y = element_blank(),
+    panel.grid.major.y = element_blank(),
+    panel.grid.minor.y = element_blank()
+  ) +
+  labs(
+    title = "Additive vs. Multiplicative Normality in Adult Heights and Male Body Weights",
+    subtitle = "Sex-specific heights follow bell curves directly, while right-skewed male weights\nalign with a normal curve after a natural-log transformation",
+    x = "Measured Value (Inches, Pounds, or Natural-Log Pounds)",
+    y = NULL,
+    fill = NULL,
+    color = NULL,
+    caption = "Source: Work, Family, and Well-Being Survey, 1990 (n = 1,141 women and n = 675 men)"
+  )
+```
+
+###
+
+Named probability distributions are diagnostic starting points rather than rigid laws: checking empirical shapes reveals immediately when subgroup conditioning (`male`) or logarithmic transformation turns skewed or multimodal raw data into clean additive components.
+
+## Summary
+
+This tutorial covered "Chapter 3: Some Basic Methods in Mathematics and Probability" from [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/) by [Andrew Gelman](https://sites.stat.columbia.edu/gelman/), Jennifer Hill, and Aki Vehtari. You have learned how to compute matrix predictions and logarithmic scalings on world-record mile runs, reweight survey strata to target populations, and evaluate normal, lognormal, correlated, and forecast probability models on adult height, weight, and earnings data.
+
+For further reading on probability models and empirical forecasting, see Andrew Gelman, Nate Silver, and Aaron Edlin's [*What Is the Probability Your Vote Will Make a Difference?*](https://doi.org/10.1111/j.1465-7295.2010.00272.x) in *Economic Inquiry* and Appendix A of Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin's [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/).
+
+### Exercise 1
+
+Render one last time. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://github.com/your-github-username/mathematics-and-probability/blob/main/analysis.qmd`.
+
+###
+
+Your finished Quarto report pairs twentieth-century mile-record trend and extrapolation diagnostics (`-0.393` seconds per year from `1913` to `1999`, breaking down at Year `0` and Year `2562`) with poststratified survey averages (`\$22,834` under U.S. adult sex weights vs `\$21,147` unweighted) and normal versus lognormal distribution checks.
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd Paste the URL of your published page.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://your-github-username.github.io/mathematics-and-probability/`.
+
+###
+
+The next tutorial, "Statistical Inference," builds on probability distributions and weighted sums to quantify standard errors, confidence intervals, bias, and hypothesis tests from finite samples.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "mathematics-and-probability")
+```

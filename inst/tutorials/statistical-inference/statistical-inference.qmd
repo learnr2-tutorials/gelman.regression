@@ -1,0 +1,1337 @@
+---
+title: "Statistical Inference"
+subtitle: "Sampling distributions, standard errors, polling bias, and hypothesis testing as model checking."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 4
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(tidyverse)
+library(broom)
+library(scales)
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers Chapter 4: Statistical Inference from [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/) by [Andrew Gelman](https://sites.stat.columbia.edu/gelman/), Jennifer Hill, and Aki Vehtari. You will learn how to quantify uncertainty with standard errors and confidence intervals, separate sampling variability from nonresponse bias and significance-filter distortion through simulation, and evaluate election-fraud claims by checking stage-by-stage vote counts against null probability models.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `statistical-inference`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"Statistical Inference"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named statistical-inference. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"Statistical Inference\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+Applied inference confronts three distinct sources of imperfection: random sampling from a broader population, noisy measurements of underlying traits, and model approximations to complex real-world relationships. A generative probability model treats observed datasets as draws from a hypothetical superpopulation so we can quantify how far sample summaries stray from target parameters.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads **[tidyverse](https://www.tidyverse.org/)**, **[broom](https://broom.tidymodels.org/)**, and **[scales](https://scales.r-lib.org/)**, with `#| message: false` so startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads tidyverse, broom, and scales, with #| message: false so startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(tidyverse)
+library(broom)
+library(scales)
+```
+
+###
+
+Loading **tidyverse** attaches **[readr](https://readr.tidyverse.org/)**, **[dplyr](https://dplyr.tidyverse.org/)**, **[tidyr](https://tidyr.tidyverse.org/)**, **[purrr](https://purrr.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)** for reshaping ballot tables, iterating Monte Carlo draws, and plotting uncertainty intervals. Base R's **[stats](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/00Index.html)** package supplies normal, $t$, binomial, Poisson, and $\chi^2$ probability distributions while **broom** and **scales** tidy classical tests and format percentage axes.
+
+### Exercise 3
+
+Create a `data` directory at the top level of the `statistical-inference` repo.
+
+In the bash Terminal, run `ls`. CP/CR.
+
+```{r}
+#| label: introduction-3
+#| echo: false
+learnr2::question(
+  "Create a data directory at the top level of the statistical-inference repo. In the bash Terminal, run ls. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+statistical-inference $ ls
+analysis.html  analysis.qmd  data
+```
+
+###
+
+Every inferential workflow separates unknown model *parameters* (such as a population mean $\mu$ and standard deviation $\sigma$), the substantive *estimand* of interest, and the *estimate* computed from finite data. Even when observations such as postwar national elections were never drawn by lottery, specifying an explicit probability model lets us evaluate how much estimates could fluctuate across hypothetical replications.
+
+## Sampling distributions, standard errors, and bias
+
+A standard error measures how much an estimate bounces across repeated draws under an assumed data-generating model, but real surveys also face small-sample boundary trouble, nonresponse bias, and publication filters. This section uses reproducible simulations (`set.seed(1)`) alongside analytical formulas to check confidence-interval coverage, compare subgroup proportions, and show why larger samples shrink sampling noise without curing systematic bias.
+
+### Exercise 1
+
+Add a new chunk to `analysis.qmd` that sets random seed `1`, simulates `100` independent random samples of size `60` from a normal distribution with mean `50` and standard deviation `15`, and prints the first `10` simulated studies with `sim_id`, sample mean `y_bar`, sample standard deviation `sd_y`, and estimated standard error `se` (`sd_y / sqrt(60)`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: sampling-distributions-standard-errors-and-bias-1
+#| echo: false
+learnr2::question(
+  "Add a new chunk to analysis.qmd that sets random seed 1, simulates 100 independent random samples of size 60 from a normal distribution with mean 50 and standard deviation 15, and prints the first 10 simulated studies with sim_id, sample mean y_bar, sample standard deviation sd_y, and estimated standard error se (sd_y / sqrt(60)). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: sampling-distributions-standard-errors-and-bias-1-answer
+#| echo: true
+set.seed(1)
+tibble(sim_id = 1:100) |>
+  mutate(
+    draws = map(sim_id, ~ rnorm(60, mean = 50, sd = 15)),
+    y_bar = map_dbl(draws, mean),
+    sd_y = map_dbl(draws, sd),
+    se = sd_y / sqrt(60)
+  ) |>
+  select(-draws) |>
+  slice(1:10)
+```
+
+###
+
+While the true sampling standard deviation of $\bar{y}$ equals $\sigma / \sqrt{n} = 15 / \sqrt{60} = 1.94$, each individual `60`-observation study estimates both its center (`47.9` to `51.7` in the first `10` runs) and its own standard error (`1.66` to `2.23`). Under normal sampling, $(n - 1) s_y^2 / \sigma^2$ follows a $\chi^2$ distribution on `59` degrees of freedom because estimating the sample mean consumes `1` of the `60` data points.
+
+### Exercise 2
+
+Replace the code in that chunk (using random seed `1` across `100` samples of `n = 60` from a normal population with mean `50` and SD `15`) to attach `50%` and `95%` $t$-distribution confidence intervals (`df = 59`) to each study and summarize `mean_est`, `mean_se`, `width_50`, `width_95`, `cover_50`, and `cover_95` (the proportions of intervals containing `50`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: sampling-distributions-standard-errors-and-bias-2
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk (using random seed 1 across 100 samples of n = 60 from a normal population with mean 50 and SD 15) to attach 50% and 95% t-distribution confidence intervals (df = 59) to each study and summarize mean_est, mean_se, width_50, width_95, cover_50, and cover_95 (the proportions of intervals containing 50). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: sampling-distributions-standard-errors-and-bias-2-answer
+#| echo: true
+set.seed(1)
+tibble(sim_id = 1:100) |>
+  mutate(
+    draws = map(sim_id, ~ rnorm(60, mean = 50, sd = 15)),
+    y_bar = map_dbl(draws, mean),
+    sd_y = map_dbl(draws, sd),
+    se = sd_y / sqrt(60),
+    lo_50 = y_bar + qt(0.25, df = 59) * se,
+    hi_50 = y_bar + qt(0.75, df = 59) * se,
+    lo_95 = y_bar + qt(0.025, df = 59) * se,
+    hi_95 = y_bar + qt(0.975, df = 59) * se
+  ) |>
+  summarize(
+    mean_est = mean(y_bar),
+    mean_se = mean(se),
+    width_50 = mean(hi_50 - lo_50),
+    width_95 = mean(hi_95 - lo_95),
+    cover_50 = mean(lo_50 <= 50 & 50 <= hi_50),
+    cover_95 = mean(lo_95 <= 50 & 50 <= hi_95)
+  )
+```
+
+###
+
+Across `100` simulated studies, `47%` of `50%` intervals (`width_50 = 2.67`, roughly $\pm \frac{2}{3}\text{SE}$) and `95%` of `95%` intervals (`width_95 = 7.88`, roughly three times as wide at $\pm 2\text{SE}$) enclose the true mean of `50`. Using $t$ quantiles on `n - 1` degrees of freedom widens intervals markedly when `n` is tiny (such as `5` repeated scale weighings with `df = 4`) and converges to normal quantiles as `n` grows.
+
+### Exercise 3
+
+Proportions treat binary `0`/`1` responses as a sample mean $\hat{p} = y / n$ with $\text{SE} = \sqrt{\hat{p}(1 - \hat{p}) / n}$, which collapses to zero when $y = 0$ or $y = n$. Replace the code in that chunk to build a three-row comparison table (`"National poll (700/1000)"`, `"Zero events (0/75)"`, and `"Unanimous (25/25)"`) showing unadjusted `p_raw`, `se_raw`, `lo_raw`, and `hi_raw` alongside the small-sample adjustment `p_adj = (y + 2) / (n + 4)`, `se_adj = sqrt(p_adj * (1 - p_adj) / (n + 4))`, `lo_adj`, and `hi_adj` (`95%` normal bounds truncated to `[0, 1]`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: sampling-distributions-standard-errors-and-bias-3
+#| echo: false
+learnr2::question(
+  "Proportions treat binary 0/1 responses as a sample mean p_hat = y / n with SE = sqrt(p_hat * (1 - p_hat) / n), which collapses to zero when y = 0 or y = n. Replace the code in that chunk to build a three-row comparison table (\"National poll (700/1000)\", \"Zero events (0/75)\", and \"Unanimous (25/25)\") showing unadjusted p_raw, se_raw, lo_raw, and hi_raw alongside the small-sample adjustment p_adj = (y + 2) / (n + 4), se_adj = sqrt(p_adj * (1 - p_adj) / (n + 4)), lo_adj, and hi_adj (95% normal bounds truncated to [0, 1]). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: sampling-distributions-standard-errors-and-bias-3-answer
+#| echo: true
+tibble(
+  scenario = c("National poll (700/1000)", "Zero events (0/75)", "Unanimous (25/25)"),
+  y = c(700, 0, 25),
+  n = c(1000, 75, 25)
+) |>
+  mutate(
+    p_raw = y / n,
+    se_raw = sqrt(p_raw * (1 - p_raw) / n),
+    lo_raw = pmax(0, p_raw + qnorm(0.025) * se_raw),
+    hi_raw = pmin(1, p_raw + qnorm(0.975) * se_raw),
+    p_adj = (y + 2) / (n + 4),
+    se_adj = sqrt(p_adj * (1 - p_adj) / (n + 4)),
+    lo_adj = pmax(0, p_adj + qnorm(0.025) * se_adj),
+    hi_adj = pmin(1, p_adj + qnorm(0.975) * se_adj)
+  ) |>
+  select(scenario, p_raw, lo_raw, hi_raw, p_adj, lo_adj, hi_adj)
+```
+
+###
+
+Adding two pseudo-successes and two pseudo-failures barely nudges the `1,000`-person poll (`[0.672, 0.728]` raw versus `[0.671, 0.728]` adjusted), yet rescues both boundary cases where `se_raw = 0` produces absurd zero-width `[0, 0]` and `[1, 1]` intervals. For `0` events in `75` trials, `(y + 2) / (n + 4)` yields `p_adj = 0.0253` (`se_adj = 0.0177`) and a realistic truncated `95%` range of `[0.000, 0.060]`.
+
+### Exercise 4
+
+Verify how often the unadjusted formula fails on rare events in repeated sampling. Replace the code in that chunk to set random seed `1`, simulate `1,000` binomial surveys of size `n = 75` with true probability `0.03`, and summarize `zero_share` (fraction of samples with `y == 0`), `width_raw`, `cover_raw`, `width_adj`, and `cover_adj` for `95%` intervals around `0.03`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: sampling-distributions-standard-errors-and-bias-4
+#| echo: false
+learnr2::question(
+  "Verify how often the unadjusted formula fails on rare events in repeated sampling. Replace the code in that chunk to set random seed 1, simulate 1,000 binomial surveys of size n = 75 with true probability 0.03, and summarize zero_share (fraction of samples with y == 0), width_raw, cover_raw, width_adj, and cover_adj for 95% intervals around 0.03. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: sampling-distributions-standard-errors-and-bias-4-answer
+#| echo: true
+set.seed(1)
+tibble(y = rbinom(1000, size = 75, prob = 0.03), n = 75) |>
+  mutate(
+    p_raw = y / n,
+    se_raw = sqrt(p_raw * (1 - p_raw) / n),
+    lo_raw = pmax(0, p_raw + qnorm(0.025) * se_raw),
+    hi_raw = pmin(1, p_raw + qnorm(0.975) * se_raw),
+    p_adj = (y + 2) / (n + 4),
+    se_adj = sqrt(p_adj * (1 - p_adj) / (n + 4)),
+    lo_adj = pmax(0, p_adj + qnorm(0.025) * se_adj),
+    hi_adj = pmin(1, p_adj + qnorm(0.975) * se_adj)
+  ) |>
+  summarize(
+    zero_share = mean(y == 0),
+    width_raw = mean(hi_raw - lo_raw),
+    cover_raw = mean(lo_raw <= 0.03 & 0.03 <= hi_raw),
+    width_adj = mean(hi_adj - lo_adj),
+    cover_adj = mean(lo_adj <= 0.03 & 0.03 <= hi_adj)
+  )
+```
+
+###
+
+Even when the true population rate is `3%`, `9.8%` of `75`-person samples observe `y = 0` and miss `0.03` automatically under `[0, 0]`, dragging raw `95%` coverage down to `90.0%`. Applying `(y + 2) / (n + 4)` widens average interval width modestly from `6.44` to `9.63` percentage points while lifting actual coverage to `97.3%`.
+
+### Exercise 5
+
+Independent subgroup estimates combine via variance addition, $\text{SE}_{\text{diff}} = \sqrt{\text{SE}_1^2 + \text{SE}_2^2}$. Replace the code in that chunk to summarize a `1,000`-voter poll in which `228` of `400` men (`57%`) and `270` of `600` women (`45%`) back a candidate, displaying a three-row table (`"Men (n = 400)"`, `"Women (n = 600)"`, and `"Difference (Men - Women)"`) with `estimate`, `se`, `conf_low`, and `conf_high`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: sampling-distributions-standard-errors-and-bias-5
+#| echo: false
+learnr2::question(
+  "Independent subgroup estimates combine via variance addition, SE_diff = sqrt(SE_1^2 + SE_2^2). Replace the code in that chunk to summarize a 1,000-voter poll in which 228 of 400 men (57%) and 270 of 600 women (45%) back a candidate, displaying a three-row table (\"Men (n = 400)\", \"Women (n = 600)\", and \"Difference (Men - Women)\") with estimate, se, conf_low, and conf_high. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: sampling-distributions-standard-errors-and-bias-5-answer
+#| echo: true
+p_men <- 228 / 400
+se_men <- sqrt(p_men * (1 - p_men) / 400)
+p_women <- 270 / 600
+se_women <- sqrt(p_women * (1 - p_women) / 600)
+
+tibble(
+  group = c("Men (n = 400)", "Women (n = 600)", "Difference (Men - Women)"),
+  estimate = c(p_men, p_women, p_men - p_women),
+  se = c(se_men, se_women, sqrt(se_men^2 + se_women^2))
+) |>
+  mutate(
+    conf_low = estimate + qnorm(0.025) * se,
+    conf_high = estimate + qnorm(0.975) * se
+  )
+```
+
+###
+
+The estimated `12.0`-point gender gap carries `se = 0.0320` (`3.20` points, `95%` CI `[0.057, 0.183]`), larger than either subgroup's own standard error (`2.48` and `2.03` points) because both samples contribute independent noise. The same formula explains why comparing a "significant" `25 ± 10` study against a "non-significant" `10 ± 10` study yields a non-significant difference of `15` with $\text{SE} = \sqrt{10^2 + 10^2} = 14.1$.
+
+### Exercise 6
+
+Weighted averages combine stratum estimates $\hat{p}_j$ using population shares $W_j = N_j / \sum N_k$ and standard error $\sqrt{\sum (W_j \, \text{SE}_j)^2}$. Replace the code in that chunk to aggregate three independent regional polls (`pop_millions = c(50, 70, 45)`, `est = c(0.55, 0.61, 0.38)`, `se = c(0.02, 0.03, 0.03)`) into a one-row summary with `total_pop_millions`, `weighted_est`, `weighted_se`, `conf_low`, and `conf_high`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: sampling-distributions-standard-errors-and-bias-6
+#| echo: false
+learnr2::question(
+  "Weighted averages combine stratum estimates p_j using population shares W_j = N_j / sum(N_k) and standard error sqrt(sum((W_j * SE_j)^2)). Replace the code in that chunk to aggregate three independent regional polls (pop_millions = c(50, 70, 45), est = c(0.55, 0.61, 0.38), se = c(0.02, 0.03, 0.03)) into a one-row summary with total_pop_millions, weighted_est, weighted_se, conf_low, and conf_high. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: sampling-distributions-standard-errors-and-bias-6-answer
+#| echo: true
+tibble(
+  stratum = c("Region A", "Region B", "Region C"),
+  pop_millions = c(50, 70, 45),
+  est = c(0.55, 0.61, 0.38),
+  se = c(0.02, 0.03, 0.03)
+) |>
+  mutate(weight = pop_millions / sum(pop_millions)) |>
+  summarize(
+    total_pop_millions = sum(pop_millions),
+    weighted_est = sum(weight * est),
+    weighted_se = sqrt(sum((weight * se)^2)),
+    conf_low = weighted_est + qnorm(0.025) * weighted_se,
+    conf_high = weighted_est + qnorm(0.975) * weighted_se
+  )
+```
+
+###
+
+Across all `165` million adults, population-weighted support equals `52.9%` with `weighted_se = 0.0163` (`95%` CI `[49.7%, 56.1%]`), tighter than any single region's `2`–`3` point error because independent regional fluctuations partially cancel. Linearly scaling that proportion to total supporters simply multiplies the estimate and interval bounds by `165` million (`87.3` million, `95%` CI `[82.0, 92.6]` million).
+
+### Exercise 7
+
+Real election polls carry roughly `2.5` percentage points (`0.025`) of independent nonsampling error from nonresponse, frame mismatch, and shifting campaign sentiment. Replace the code in that chunk to compare pure sampling SE (`sqrt(0.5 * 0.5 / n)`), combined total SE (`sqrt(se_sampling^2 + 0.025^2)`), and their `95%` half-widths (`1.96 * se`) across sample sizes `150`, `600`, `2,400`, `10,000`, and `60,000`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: sampling-distributions-standard-errors-and-bias-7
+#| echo: false
+learnr2::question(
+  "Real election polls carry roughly 2.5 percentage points (0.025) of independent nonsampling error from nonresponse, frame mismatch, and shifting campaign sentiment. Replace the code in that chunk to compare pure sampling SE (sqrt(0.5 * 0.5 / n)), combined total SE (sqrt(se_sampling^2 + 0.025^2)), and their 95% half-widths (1.96 * se) across sample sizes 150, 600, 2,400, 10,000, and 60,000. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: sampling-distributions-standard-errors-and-bias-7-answer
+#| echo: true
+tibble(n = c(150, 600, 2400, 10000, 60000)) |>
+  mutate(
+    se_sampling = sqrt(0.5 * 0.5 / n),
+    se_total = sqrt(se_sampling^2 + 0.025^2),
+    margin_sampling = 1.96 * se_sampling,
+    margin_total = 1.96 * se_total
+  )
+```
+
+###
+
+Expanding one poll a hundredfold from `n = 600` to `n = 60,000` slashes nominal sampling margin tenfold from `±4.00` to `±0.40` percentage points, yet realistic total uncertainty barely budges from `±6.33` to `±4.92` points (`se_total` from `3.23%` to `2.51%`). Because $\sqrt{S_1^2 + S_2^2}$ is dominated by the larger variance component, fielding repeated `600`-person polls across diverse dates and frames beats pouring `60,000` interviews into one biased snapshot.
+
+### Exercise 8
+
+Simulate directly how sample size interacts with nonresponse bias when true candidate support equals `52%` (`0.52`). Replace the code in that chunk to set random seed `1`, simulate `500` binomial polls at each sample size `100`, `400`, `1,600`, and `6,400` under both `"Unbiased Sample (p = 52%)"` (`prob = 0.52`) and `"Biased Frame (+3 pts)"` (`prob = 0.55`), and summarize `mean_est`, `sd_est`, root mean squared error `rmse` relative to `0.52`, and nominal `95%` CI coverage `cover_95` of `0.52` by `design` and `n`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: sampling-distributions-standard-errors-and-bias-8
+#| echo: false
+learnr2::question(
+  "Simulate directly how sample size interacts with nonresponse bias when true candidate support equals 52% (0.52). Replace the code in that chunk to set random seed 1, simulate 500 binomial polls at each sample size 100, 400, 1,600, and 6,400 under both \"Unbiased Sample (p = 52%)\" (prob = 0.52) and \"Biased Frame (+3 pts)\" (prob = 0.55), and summarize mean_est, sd_est, root mean squared error rmse relative to 0.52, and nominal 95% CI coverage cover_95 of 0.52 by design and n. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: sampling-distributions-standard-errors-and-bias-8-answer
+#| echo: true
+set.seed(1)
+expand_grid(
+  design = c("Unbiased Sample (p = 52%)", "Biased Frame (+3 pts)"),
+  n = c(100, 400, 1600, 6400),
+  rep_id = 1:500
+) |>
+  mutate(
+    p_draw = if_else(str_starts(design, "Unbiased"), 0.52, 0.55),
+    y = rbinom(n(), size = n, prob = p_draw),
+    p_hat = y / n,
+    se = sqrt(p_hat * (1 - p_hat) / n),
+    lo_95 = p_hat + qnorm(0.025) * se,
+    hi_95 = p_hat + qnorm(0.975) * se
+  ) |>
+  summarize(
+    mean_est = mean(p_hat),
+    sd_est = sd(p_hat),
+    rmse = sqrt(mean((p_hat - 0.52)^2)),
+    cover_95 = mean(lo_95 <= 0.52 & 0.52 <= hi_95),
+    .by = c(design, n)
+  )
+```
+
+###
+
+Unbiased polls maintain `92.8%` to `96.2%` coverage as `rmse` drops from `5.06` to `0.63` percentage points. Under a `+3`-point nonresponse bias, `rmse` stalls at its `3.08`-point bias floor while nominal `95%` intervals tighten around `55.0%`, collapsing true-value coverage from `87.2%` at `n = 100` to `0.0%` (`0` of `500` polls) at `n = 6,400`.
+
+### Exercise 9
+
+Filtering noisy studies by "statistical significance" ($p < 0.05$, or $|\hat{\theta}| > 1.96\,\text{SE}$) induces Type M (magnitude exaggeration) and Type S (wrong-sign) errors. Replace the code in that chunk to set random seed `1`, simulate `5,000` studies of a true effect of `2.0` at each noise level `se = c(1, 4, 10)`, and summarize `power`, `mean_sig_abs` (average $|\hat{\theta}|$ among significant studies), `type_m_exaggeration` (`mean_sig_abs / 2.0`), and `type_s_rate` (fraction of significant estimates below `0`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: sampling-distributions-standard-errors-and-bias-9
+#| echo: false
+learnr2::question(
+  "Filtering noisy studies by \"statistical significance\" (p < 0.05, or |theta_hat| > 1.96 * SE) induces Type M (magnitude exaggeration) and Type S (wrong-sign) errors. Replace the code in that chunk to set random seed 1, simulate 5,000 studies of a true effect of 2.0 at each noise level se = c(1, 4, 10), and summarize power, mean_sig_abs (average |theta_hat| among significant studies), type_m_exaggeration (mean_sig_abs / 2.0), and type_s_rate (fraction of significant estimates below 0). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: sampling-distributions-standard-errors-and-bias-9-answer
+#| echo: true
+set.seed(1)
+expand_grid(se = c(1, 4, 10), rep_id = 1:5000) |>
+  mutate(
+    est = rnorm(n(), mean = 2.0, sd = se),
+    sig = abs(est) > 1.96 * se
+  ) |>
+  summarize(
+    power = mean(sig),
+    mean_sig_abs = mean(abs(est[sig])),
+    type_m_exaggeration = mean(abs(est[sig])) / 2.0,
+    type_s_rate = mean(est[sig] < 0),
+    .by = se
+  )
+```
+
+###
+
+When `se = 10` around a true effect of `2.0`, only `4.78%` of studies clear `|est| > 19.6`, and those "statistically significant" winners exaggerate the true effect by `11.7` times on average (`mean_sig_abs = 23.4`) while pointing in the wrong negative direction `25.9%` of the time. Flexible data exclusions and subgroup choices ("forking paths") multiply these false discoveries in small, noisy studies—just as a tiny earnings bump of `\$10 ± \$2` per year is statistically significant yet practically trivial, whereas `\$10,000 ± \$10,000` is non-significant yet potentially consequential.
+
+### Exercise 10
+
+Build a rough four-panel histogram (`bins = 30`, overlapping bars with transparency) of `500` simulated poll proportions (`set.seed(1)`) faceted by sample size (`100`, `400`, `1,600`, and `6,400`), comparing `"Unbiased Sample (p = 52%)"` against `"Biased Frame (+3 pts)"` (`prob = 0.55`) alongside a dashed vertical reference line at `0.52`. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: sampling-distributions-standard-errors-and-bias-10
+#| echo: false
+learnr2::question(
+  "Build a rough four-panel histogram (bins = 30, overlapping bars with transparency) of 500 simulated poll proportions (set.seed(1)) faceted by sample size (100, 400, 1,600, and 6,400), comparing \"Unbiased Sample (p = 52%)\" against \"Biased Frame (+3 pts)\" (prob = 0.55) alongside a dashed vertical reference line at 0.52. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: sampling-distributions-standard-errors-and-bias-10-answer
+#| echo: true
+#| fig-alt: "Four-panel histogram of 500 simulated poll proportions at sample sizes 100, 400, 1600, and 6400 comparing an unbiased 52% design and a biased 55% frame with a dashed vertical line at 0.52. Both distributions overlap broadly at n = 100 but narrow sharply by n = 6400, leaving the biased distribution completely to the right of the 0.52 truth line."
+set.seed(1)
+expand_grid(
+  design = c("Unbiased Sample (p = 52%)", "Biased Frame (+3 pts)"),
+  n = c(100, 400, 1600, 6400),
+  rep_id = 1:500
+) |>
+  mutate(
+    p_draw = if_else(str_starts(design, "Unbiased"), 0.52, 0.55),
+    p_hat = rbinom(n(), size = n, prob = p_draw) / n
+  ) |>
+  ggplot(aes(x = p_hat, fill = design)) +
+  geom_histogram(bins = 30, alpha = 0.55, position = "identity") +
+  geom_vline(xintercept = 0.52, linetype = "dashed") +
+  facet_wrap(~ n)
+```
+
+###
+
+At `n = 100`, sampling noise (`sd = 0.051`) swamps the `+3`-point frame bias so the two histograms overlap across `[0.40, 0.68]`. Quadrupling `n` repeatedly halves each histogram's spread until `n = 6,400` separates the biased polls cleanly to the right of the `0.52` dashed benchmark.
+
+### Exercise 11
+
+Polish that four-panel histogram into a publication-ready graphic. Order facet labels `"n = 100"`, `"n = 400"`, `"n = 1,600"`, and `"n = 6,400"`, label legend fills `"Unbiased Random Sample (52%)"` and `"Biased Nonresponse Frame (55%)"`, format the x-axis with percentage labels, keep the dashed `52%` truth line, apply `theme_minimal()` with the legend on top, and add a title, a takeaway subtitle citing `94.2%` versus `0.0%` `95%` CI coverage at `n = 6,400`, readable axis titles, and a source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: sampling-distributions-standard-errors-and-bias-11
+#| echo: false
+learnr2::question(
+  "Polish that four-panel histogram into a publication-ready graphic. Order facet labels \"n = 100\", \"n = 400\", \"n = 1,600\", and \"n = 6,400\", label legend fills \"Unbiased Random Sample (52%)\" and \"Biased Nonresponse Frame (55%)\", format the x-axis with percentage labels, keep the dashed 52% truth line, apply theme_minimal() with the legend on top, and add a title, a takeaway subtitle citing 94.2% versus 0.0% 95% CI coverage at n = 6,400, readable axis titles, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: sampling-distributions-standard-errors-and-bias-11-answer
+#| echo: true
+#| fig-alt: "Four-panel overlapping histogram of 500 simulated poll vote shares across sample sizes n = 100, n = 400, n = 1,600, and n = 6,400 comparing Unbiased Random Sample (52%) and Biased Nonresponse Frame (55%) against a dashed vertical line at 52%. By n = 6,400, unbiased polls cluster tightly on 52% with 94.2% confidence-interval coverage whereas biased polls cluster tightly on 55% with 0.0% coverage."
+set.seed(1)
+expand_grid(
+  design = c("Unbiased Random Sample (52%)", "Biased Nonresponse Frame (55%)"),
+  n = c(100, 400, 1600, 6400),
+  rep_id = 1:500
+) |>
+  mutate(
+    p_draw = if_else(str_starts(design, "Unbiased"), 0.52, 0.55),
+    p_hat = rbinom(n(), size = n, prob = p_draw) / n,
+    n_label = factor(
+      paste("n =", comma(n)),
+      levels = paste("n =", comma(c(100, 400, 1600, 6400)))
+    )
+  ) |>
+  ggplot(aes(x = p_hat, fill = design)) +
+  geom_histogram(bins = 30, alpha = 0.55, position = "identity") +
+  geom_vline(xintercept = 0.52, linetype = "dashed", color = "gray25", linewidth = 0.6) +
+  facet_wrap(~ n_label) +
+  scale_x_continuous(labels = label_percent()) +
+  theme_minimal() +
+  theme(legend.position = "top") +
+  labs(
+    title = "Simulated Poll Support Across Sample Sizes With and Without Bias",
+    subtitle = "At n = 6,400, 95% CI coverage holds at 94.2% for unbiased samples\nbut drops to 0.0% under a +3-point nonresponse bias",
+    x = "Estimated Candidate Vote Share",
+    y = "Simulated Polls (Out of 500)",
+    fill = NULL,
+    caption = "Source: Monte Carlo binomial simulation (500 polls per design and sample size; true support = 52%)"
+  )
+```
+
+###
+
+Big data magnifies precision without guaranteeing accuracy: unless analysts adjust for sample-to-population mismatches via regression and poststratification or widen intervals for unmodeled error, larger `n` simply makes biased intervals overconfidently wrong.
+
+### Exercise 12
+
+Commit `analysis.qmd` with the message below, and push.
+
+```default
+Simulate standard errors, coverage, and polling bias
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: sampling-distributions-standard-errors-and-bias-12
+#| echo: false
+learnr2::question(
+  "Commit analysis.qmd with the message below, and push. Simulate standard errors, coverage, and polling bias In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+a84c219 (HEAD -> main, origin/main) Simulate standard errors, coverage, and polling bias
+4f12e8b Initial commit
+```
+
+###
+
+Rejecting routine null-hypothesis significance thresholds does not mean discarding probability models altogether: checking whether observed data depart from an explicit chance mechanism remains one of applied statistics' sharpest diagnostic tools.
+
+## Checking random voting in the Riverbay board election
+
+In a Board of Directors election for Co-op City's Riverbay Corporation in the Bronx (`15,372` eligible households, `5,553` ballots cast), residents suspected fraud because each candidate's vote percentage barely budged across six cumulative tally announcements (`600`, `1,200`, `2,444`, `3,444`, `4,444`, and `5,553` ballots). This section treats hypothesis testing as model checking on `data/riverbay.csv`, converting cumulative tallies into disjoint ballot batches and comparing observed across-stage variation for all `27` candidates against multinomial/binomial and Poisson null expectations.
+
+### Exercise 1
+
+Download `riverbay.csv` from `https://github.com/learnr2-tutorials/gelman.regression/raw/refs/heads/main/inst/tutorials/statistical-inference/data/riverbay.csv` into your `data/` directory.
+
+In the bash Terminal, run `ls data`. CP/CR.
+
+```{r}
+#| label: checking-random-voting-in-the-riverbay-board-election-1
+#| echo: false
+learnr2::question(
+  "Download riverbay.csv from https://github.com/learnr2-tutorials/gelman.regression/raw/refs/heads/main/inst/tutorials/statistical-inference/data/riverbay.csv into your data/ directory. In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+statistical-inference $ ls data
+riverbay.csv
+```
+
+###
+
+Each voting household in the Riverbay cooperative election could mark up to `6` candidates on a single ballot from a field of `27` contenders running on competing slates and as independents, with unofficial tallies posted at `6` irregular checkpoints during the count.
+
+### Exercise 2
+
+Start a new chunk in `analysis.qmd` that reads `data/riverbay.csv` without column-type messages and prints all `27` rows. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: checking-random-voting-in-the-riverbay-board-election-2
+#| echo: false
+learnr2::question(
+  "Start a new chunk in analysis.qmd that reads data/riverbay.csv without column-type messages and prints all 27 rows. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: checking-random-voting-in-the-riverbay-board-election-2-answer
+#| echo: true
+read_csv("data/riverbay.csv", show_col_types = FALSE) |>
+  print(n = 27)
+```
+
+###
+
+Columns `V2` through `V7` store cumulative candidate vote counts after `600`, `1,200`, `2,444`, `3,444`, `4,444`, and `5,553` ballots, while `V1` gives the `27` candidate names and `V8` lists anonymized pseudonyms (`"Clotelia Smith"`, `"Hal Spitzer"`) assigned to `8` candidates (`19` `NA`s).
+
+### Exercise 3
+
+Inspect why residents thought the cumulative percentages looked suspiciously rigid. Replace the code in that chunk to drop `V8`, rename `V1` to `candidate` and `V2`–`V7` to `t_600`, `t_1200`, `t_2444`, `t_3444`, `t_4444`, and `t_5553`, compute `share_600` (`t_600 / 600`) and `share_5553` (`t_5553 / 5553`), and print the top `10` candidates ordered from highest to lowest `t_5553`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: checking-random-voting-in-the-riverbay-board-election-3
+#| echo: false
+learnr2::question(
+  "Inspect why residents thought the cumulative percentages looked suspiciously rigid. Replace the code in that chunk to drop V8, rename V1 to candidate and V2-V7 to t_600, t_1200, t_2444, t_3444, t_4444, and t_5553, compute share_600 (t_600 / 600) and share_5553 (t_5553 / 5553), and print the top 10 candidates ordered from highest to lowest t_5553. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: checking-random-voting-in-the-riverbay-board-election-3-answer
+#| echo: true
+read_csv("data/riverbay.csv", show_col_types = FALSE) |>
+  select(-V8) |>
+  rename(
+    candidate = V1,
+    t_600 = V2, t_1200 = V3, t_2444 = V4,
+    t_3444 = V5, t_4444 = V6, t_5553 = V7
+  ) |>
+  mutate(
+    share_600 = t_600 / 600,
+    share_5553 = t_5553 / 5553
+  ) |>
+  arrange(desc(t_5553)) |>
+  slice(1:10)
+```
+
+###
+
+Front-runner `Al Shapiro` barely shifted from `55.5%` at `600` ballots (`333` votes) to `54.7%` at `5,553` ballots (`3,040` votes), and `Craig Williams` held at `39.2%` at both endpoints (`235 / 600` and `2,176 / 5,553`). Cumulative ratios exaggerate stability because every checkpoint recycles all previously counted ballots inside both its numerator and denominator.
+
+### Exercise 4
+
+Isolate the fresh ballots counted inside each disjoint interval by differencing consecutive tallies. Replace the code in that chunk to compute stage increments `s1 = V2`, `s2 = V3 - V2`, `s3 = V4 - V3`, `s4 = V5 - V4`, `s5 = V6 - V5`, and `s6 = V7 - V6` alongside `total = V7`, printing the top `8` candidates ordered by `total`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: checking-random-voting-in-the-riverbay-board-election-4
+#| echo: false
+learnr2::question(
+  "Isolate the fresh ballots counted inside each disjoint interval by differencing consecutive tallies. Replace the code in that chunk to compute stage increments s1 = V2, s2 = V3 - V2, s3 = V4 - V3, s4 = V5 - V4, s5 = V6 - V5, and s6 = V7 - V6 alongside total = V7, printing the top 8 candidates ordered by total. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: checking-random-voting-in-the-riverbay-board-election-4-answer
+#| echo: true
+read_csv("data/riverbay.csv", show_col_types = FALSE) |>
+  transmute(
+    candidate = V1,
+    s1 = V2,
+    s2 = V3 - V2,
+    s3 = V4 - V3,
+    s4 = V5 - V4,
+    s5 = V6 - V5,
+    s6 = V7 - V6,
+    total = V7
+  ) |>
+  arrange(desc(total)) |>
+  slice(1:8)
+```
+
+###
+
+Subtracting adjacent checkpoints partitions the `5,553` ballots into six non-overlapping batches of `600`, `600`, `1,244`, `1,000`, `1,000`, and `1,109` voters. Within the two equal-sized `600`-ballot opening batches (`s1` and `s2`), `Tony Illis` jumped from `158` to `200` votes (`26.3%` to `33.3%`) while `Al Shapiro` dipped from `333` to `317` (`55.5%` to `52.8%`).
+
+### Exercise 5
+
+Check aggregate ballot activity across those six disjoint counting stages before testing individual candidates. Replace the code in that chunk to reshape `s1` through `s6` into long candidate-by-stage rows, attach stage ballot counts (`600`, `600`, `1,244`, `1,000`, `1,000`, and `1,109`), and summarize each stage's `ballots`, `total_selections` (sum of candidate votes in that stage), and `selections_per_ballot` (`total_selections / ballots`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: checking-random-voting-in-the-riverbay-board-election-5
+#| echo: false
+learnr2::question(
+  "Check aggregate ballot activity across those six disjoint counting stages before testing individual candidates. Replace the code in that chunk to reshape s1 through s6 into long candidate-by-stage rows, attach stage ballot counts (600, 600, 1,244, 1,000, 1,000, and 1,109), and summarize each stage's ballots, total_selections (sum of candidate votes in that stage), and selections_per_ballot (total_selections / ballots). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: checking-random-voting-in-the-riverbay-board-election-5-answer
+#| echo: true
+stage_info <- tibble(
+  stage = paste0("s", 1:6),
+  ballots = c(600, 600, 1244, 1000, 1000, 1109)
+)
+
+read_csv("data/riverbay.csv", show_col_types = FALSE) |>
+  transmute(
+    candidate = V1,
+    s1 = V2, s2 = V3 - V2, s3 = V4 - V3,
+    s4 = V5 - V4, s5 = V6 - V5, s6 = V7 - V6
+  ) |>
+  pivot_longer(s1:s6, names_to = "stage", values_to = "votes") |>
+  left_join(stage_info, by = "stage") |>
+  summarize(
+    ballots = first(ballots),
+    total_selections = sum(votes),
+    selections_per_ballot = sum(votes) / first(ballots),
+    .by = stage
+  )
+```
+
+###
+
+Across all `5,553` ballots, voters cast `32,004` total candidate marks—an average of `5.76` choices per ballot out of the `6`-candidate allowance, fluctuating tightly between `5.69` (`s5`) and `5.81` (`s4`). That high `5.76`-vote utilization means most households voted full `6`-member slates rather than single isolated names.
+
+### Exercise 6
+
+Under the null model that voters arrive in random order with candidate probability $p_i = \text{total}_i / 5553$, stage vote share $p_{it} = y_{it} / n_t$ has expected across-stage standard deviation $\sqrt{p_i(1 - p_i)\,\text{mean}(1 / n_t)}$. Replace the code in that chunk to compute `total`, `overall_share`, observed `6`-stage proportion SD `obs_sd`, theoretical binomial null expectation `exp_sd`, and `sd_ratio = obs_sd / exp_sd` for all `27` candidates, printing all `27` rows ordered from highest to lowest `total`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: checking-random-voting-in-the-riverbay-board-election-6
+#| echo: false
+learnr2::question(
+  "Under the null model that voters arrive in random order with candidate probability p_i = total_i / 5553, stage vote share p_it = y_it / n_t has expected across-stage standard deviation sqrt(p_i * (1 - p_i) * mean(1 / n_t)). Replace the code in that chunk to compute total, overall_share, observed 6-stage proportion SD obs_sd, theoretical binomial null expectation exp_sd, and sd_ratio = obs_sd / exp_sd for all 27 candidates, printing all 27 rows ordered from highest to lowest total. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: checking-random-voting-in-the-riverbay-board-election-6-answer
+#| echo: true
+stage_info <- tibble(
+  stage = paste0("s", 1:6),
+  ballots = c(600, 600, 1244, 1000, 1000, 1109)
+)
+
+read_csv("data/riverbay.csv", show_col_types = FALSE) |>
+  transmute(
+    candidate = V1,
+    s1 = V2, s2 = V3 - V2, s3 = V4 - V3,
+    s4 = V5 - V4, s5 = V6 - V5, s6 = V7 - V6,
+    total = V7
+  ) |>
+  pivot_longer(s1:s6, names_to = "stage", values_to = "votes") |>
+  left_join(stage_info, by = "stage") |>
+  mutate(stage_share = votes / ballots) |>
+  summarize(
+    total = first(total),
+    overall_share = first(total) / 5553,
+    obs_sd = sd(stage_share),
+    exp_sd = sqrt(overall_share * (1 - overall_share) * mean(1 / ballots)),
+    sd_ratio = obs_sd / exp_sd,
+    .by = candidate
+  ) |>
+  arrange(desc(total)) |>
+  print(n = 27)
+```
+
+###
+
+Because batches of `600` to `1,244` random ballots behave like `1,000`-voter opinion polls ($\overline{1/n_t} = 0.00117$), genuine random voting *should* keep candidate stage shares within roughly `±1.5` percentage points (`exp_sd` from `0.00717` for `Lynn Burch` up to `0.0170` for `Al Shapiro`). Observed SDs scatter naturally on both sides of theory, from `0.439` times expected (`Tom Barrett` at `0.00719` vs `0.0164`) to `1.66` times expected (`Tony Illis` at `0.0257` vs `0.0154`).
+
+### Exercise 7
+
+Summarize that observed-versus-expected spread across the entire `27`-candidate ballot. Replace the code in that chunk to produce a one-row summary of those `27` candidate statistics with `n_candidates`, `mean_obs_sd`, `mean_exp_sd`, `median_ratio`, `min_ratio`, `max_ratio`, and `n_below_exp` (how many candidates had `obs_sd < exp_sd`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: checking-random-voting-in-the-riverbay-board-election-7
+#| echo: false
+learnr2::question(
+  "Summarize that observed-versus-expected spread across the entire 27-candidate ballot. Replace the code in that chunk to produce a one-row summary of those 27 candidate statistics with n_candidates, mean_obs_sd, mean_exp_sd, median_ratio, min_ratio, max_ratio, and n_below_exp (how many candidates had obs_sd < exp_sd). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: checking-random-voting-in-the-riverbay-board-election-7-answer
+#| echo: true
+stage_info <- tibble(
+  stage = paste0("s", 1:6),
+  ballots = c(600, 600, 1244, 1000, 1000, 1109)
+)
+
+read_csv("data/riverbay.csv", show_col_types = FALSE) |>
+  transmute(
+    candidate = V1,
+    s1 = V2, s2 = V3 - V2, s3 = V4 - V3,
+    s4 = V5 - V4, s5 = V6 - V5, s6 = V7 - V6,
+    total = V7
+  ) |>
+  pivot_longer(s1:s6, names_to = "stage", values_to = "votes") |>
+  left_join(stage_info, by = "stage") |>
+  mutate(stage_share = votes / ballots) |>
+  summarize(
+    overall_share = first(total) / 5553,
+    obs_sd = sd(stage_share),
+    exp_sd = sqrt(overall_share * (1 - overall_share) * mean(1 / ballots)),
+    sd_ratio = obs_sd / exp_sd,
+    .by = candidate
+  ) |>
+  summarize(
+    n_candidates = n(),
+    mean_obs_sd = mean(obs_sd),
+    mean_exp_sd = mean(exp_sd),
+    median_ratio = median(sd_ratio),
+    min_ratio = min(sd_ratio),
+    max_ratio = max(sd_ratio),
+    n_below_exp = sum(obs_sd < exp_sd)
+  )
+```
+
+###
+
+Across all `27` candidates, average observed stage-to-stage SD (`0.0129`, or `1.29` percentage points) matches average theoretical binomial SD (`0.0129`) to three significant digits, with `14` candidates below expectation and `13` above (`median_ratio = 0.984`). Fixed-percentage rigging would have compressed `obs_sd` near zero across the board rather than splitting `14`–`13` around the random-arrival curve.
+
+### Exercise 8
+
+Test each candidate's `2 × 6` table of ballots *for* (`votes`) versus *not for* (`ballots - votes`) that candidate across the `6` stages using Pearson's $\chi^2 = \sum (O - E)^2 / E$ on `5` degrees of freedom. Replace the code in that chunk to compute `total`, `chisq_5`, and upper-tail `p_value` on `5` degrees of freedom for each candidate, printing all `27` rows ordered from smallest to largest `chisq_5`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: checking-random-voting-in-the-riverbay-board-election-8
+#| echo: false
+learnr2::question(
+  "Test each candidate's 2 x 6 table of ballots for (votes) versus not for (ballots - votes) that candidate across the 6 stages using Pearson's chi-squared = sum((O - E)^2 / E) on 5 degrees of freedom. Replace the code in that chunk to compute total, chisq_5, and upper-tail p_value on 5 degrees of freedom for each candidate, printing all 27 rows ordered from smallest to largest chisq_5. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: checking-random-voting-in-the-riverbay-board-election-8-answer
+#| echo: true
+stage_info <- tibble(
+  stage = paste0("s", 1:6),
+  ballots = c(600, 600, 1244, 1000, 1000, 1109)
+)
+
+read_csv("data/riverbay.csv", show_col_types = FALSE) |>
+  transmute(
+    candidate = V1,
+    s1 = V2, s2 = V3 - V2, s3 = V4 - V3,
+    s4 = V5 - V4, s5 = V6 - V5, s6 = V7 - V6,
+    total = V7
+  ) |>
+  pivot_longer(s1:s6, names_to = "stage", values_to = "votes") |>
+  left_join(stage_info, by = "stage") |>
+  mutate(
+    exp_yes = (total / 5553) * ballots,
+    exp_no = (1 - total / 5553) * ballots,
+    chi_term = (votes - exp_yes)^2 / exp_yes + ((ballots - votes) - exp_no)^2 / exp_no
+  ) |>
+  summarize(
+    total = first(total),
+    chisq_5 = sum(chi_term),
+    p_value = pchisq(chisq_5, df = 5, lower.tail = FALSE),
+    .by = candidate
+  ) |>
+  arrange(chisq_5) |>
+  print(n = 27)
+```
+
+###
+
+Unlike conventional tests that hunt for $p < 0.05$, checking for artificially smooth counts looks for *suspiciously tiny* $\chi^2_5$ values and upper-tail $p$-values piling up near `1.00`. Instead, the `27` statistics span `1.20` (`Tom Barrett`, $p = 0.945$) to `10.9` (`Tony Illis`, $p = 0.0533$) without a single extreme tail anomaly at either end.
+
+### Exercise 9
+
+Combine the `27` candidate-level $\chi^2_5$ summaries with an omnibus $\chi^2$ check on the entire `27 × 6` stage-increment matrix (`df = (27 - 1) * (6 - 1) = 130`). Replace the code in that chunk to display a one-row tibble containing `mean_chisq_5`, `sd_chisq_5`, `share_p_lt_10`, `share_p_gt_90`, `overall_chisq_130`, `overall_df`, and `overall_p`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: checking-random-voting-in-the-riverbay-board-election-9
+#| echo: false
+learnr2::question(
+  "Combine the 27 candidate-level chi-squared (df = 5) summaries with an omnibus chi-squared check on the entire 27 x 6 stage-increment matrix (df = (27 - 1) * (6 - 1) = 130). Replace the code in that chunk to display a one-row tibble containing mean_chisq_5, sd_chisq_5, share_p_lt_10, share_p_gt_90, overall_chisq_130, overall_df, and overall_p. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: checking-random-voting-in-the-riverbay-board-election-9-answer
+#| echo: true
+rb_inc <- read_csv("data/riverbay.csv", show_col_types = FALSE) |>
+  transmute(
+    candidate = V1,
+    s1 = V2, s2 = V3 - V2, s3 = V4 - V3,
+    s4 = V5 - V4, s5 = V6 - V5, s6 = V7 - V6,
+    total = V7
+  )
+
+overall_test <- rb_inc |>
+  select(s1:s6) |>
+  as.matrix() |>
+  chisq.test(correct = FALSE) |>
+  tidy()
+
+rb_inc |>
+  pivot_longer(s1:s6, names_to = "stage", values_to = "votes") |>
+  mutate(
+    ballots = rep(c(600, 600, 1244, 1000, 1000, 1109), times = 27),
+    exp_yes = (total / 5553) * ballots,
+    exp_no = (1 - total / 5553) * ballots,
+    chi_term = (votes - exp_yes)^2 / exp_yes + ((ballots - votes) - exp_no)^2 / exp_no
+  ) |>
+  summarize(
+    chisq_5 = sum(chi_term),
+    p_value = pchisq(chisq_5, df = 5, lower.tail = FALSE),
+    .by = candidate
+  ) |>
+  summarize(
+    mean_chisq_5 = mean(chisq_5),
+    sd_chisq_5 = sd(chisq_5),
+    share_p_lt_10 = mean(p_value < 0.10),
+    share_p_gt_90 = mean(p_value > 0.90),
+    overall_chisq_130 = overall_test$statistic,
+    overall_df = overall_test$parameter,
+    overall_p = overall_test$p.value
+  )
+```
+
+###
+
+Candidate $\chi^2_5$ statistics average `5.39` (close to `df = 5`), with `7.41%` (`2` of `27`) below $p = 0.10$ and `7.41%` above $p = 0.90$, while the `27 × 6` table yields `overall_chisq_130 = 114.7` ($p = 0.828$), less than one standard deviation ($\sqrt{2 \times 130} = 16.1$) from its `130` expectation. Even though `6`-vote slate ballots violate strict independence across rows of the `27 × 6` table, both checks confirm that stage-by-stage fluctuations match random voter arrival.
+
+### Exercise 10
+
+Compare finite-ballot binomial/multinomial null variation against an unadjusted Poisson count model ($\text{Var}(y_{it}) = n_t p_i$, lacking the $(1 - p_i)$ cap of `0`/`1` ballots). Replace the code in that chunk to set random seed `1`, simulate `300` six-stage binomial ballot trajectories (`n = c(600, 600, 1244, 1000, 1000, 1109)`) for each of the `27` candidates, and summarize `n_in_binom_90` and `share_in_binom_90` (candidates whose `obs_sd` falls inside their simulated `[5%, 95%]` binomial band) alongside `mean_obs_sd`, `mean_binom_exp`, and `mean_pois_exp` (average Poisson expected SD $\sqrt{p_i\,\overline{1/n_t}}$). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: checking-random-voting-in-the-riverbay-board-election-10
+#| echo: false
+learnr2::question(
+  "Compare finite-ballot binomial/multinomial null variation against an unadjusted Poisson count model (Var(y_it) = n_t * p_i, lacking the (1 - p_i) cap of 0/1 ballots). Replace the code in that chunk to set random seed 1, simulate 300 six-stage binomial ballot trajectories (n = c(600, 600, 1244, 1000, 1000, 1109)) for each of the 27 candidates, and summarize n_in_binom_90 and share_in_binom_90 (candidates whose obs_sd falls inside their simulated [5%, 95%] binomial band) alongside mean_obs_sd, mean_binom_exp, and mean_pois_exp (average Poisson expected SD). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: checking-random-voting-in-the-riverbay-board-election-10-answer
+#| echo: true
+n_vec <- c(600, 600, 1244, 1000, 1000, 1109)
+set.seed(1)
+
+read_csv("data/riverbay.csv", show_col_types = FALSE) |>
+  transmute(
+    candidate = V1,
+    s1 = V2, s2 = V3 - V2, s3 = V4 - V3,
+    s4 = V5 - V4, s5 = V6 - V5, s6 = V7 - V6,
+    total = V7
+  ) |>
+  pivot_longer(s1:s6, names_to = "stage", values_to = "votes") |>
+  mutate(ballots = rep(n_vec, times = 27), stage_share = votes / ballots) |>
+  summarize(
+    overall_share = first(total) / 5553,
+    obs_sd = sd(stage_share),
+    binom_exp = sqrt(overall_share * (1 - overall_share) * mean(1 / n_vec)),
+    pois_exp = sqrt(overall_share * mean(1 / n_vec)),
+    .by = candidate
+  ) |>
+  mutate(
+    sim_sds = map(overall_share, \(p) replicate(300, sd(rbinom(6, size = n_vec, prob = p) / n_vec))),
+    binom_lo = map_dbl(sim_sds, ~ quantile(.x, 0.05)),
+    binom_hi = map_dbl(sim_sds, ~ quantile(.x, 0.95))
+  ) |>
+  summarize(
+    n_in_binom_90 = sum(obs_sd >= binom_lo & obs_sd <= binom_hi),
+    share_in_binom_90 = mean(obs_sd >= binom_lo & obs_sd <= binom_hi),
+    mean_obs_sd = mean(obs_sd),
+    mean_binom_exp = mean(binom_exp),
+    mean_pois_exp = mean(pois_exp)
+  )
+```
+
+###
+
+Exactly `25` of `27` candidates (`92.6%`) fall inside their `90%` binomial predictive interval, and `mean_binom_exp` (`0.0129`) matches `mean_obs_sd` (`0.0129`) whereas unadjusted Poisson counts overpredict average SD (`0.0151`) because a voter cannot mark the same candidate twice on one ballot.
+
+### Exercise 11
+
+Make a rough plot of observed `6`-stage vote-share SD (`obs_sd`) against total candidate votes (`total`) for all `27` candidates in `data/riverbay.csv`, overlaying the solid theoretical binomial null curve $\sqrt{(x / 5553)(1 - x / 5553)\,\text{mean}(1 / n_t)}$ and dashed Poisson curve $\sqrt{(x / 5553)\,\text{mean}(1 / n_t)}$. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: checking-random-voting-in-the-riverbay-board-election-11
+#| echo: false
+learnr2::question(
+  "Make a rough plot of observed 6-stage vote-share SD (obs_sd) against total candidate votes (total) for all 27 candidates in data/riverbay.csv, overlaying the solid theoretical binomial null curve sqrt((x / 5553) * (1 - x / 5553) * mean(1 / n_t)) and dashed Poisson curve sqrt((x / 5553) * mean(1 / n_t)). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: checking-random-voting-in-the-riverbay-board-election-11-answer
+#| echo: true
+#| fig-alt: "Scatterplot of six-stage vote-share standard deviation (0.005 to 0.026) against total candidate votes (255 to 3040) across 27 Riverbay candidates with a curved solid binomial expectation line and a rising dashed Poisson expectation line. Candidate points cluster symmetrically around the arched binomial curve while falling well below the diverging Poisson line at higher vote totals."
+n_vec <- c(600, 600, 1244, 1000, 1000, 1109)
+
+rb_pts <- read_csv("data/riverbay.csv", show_col_types = FALSE) |>
+  transmute(
+    candidate = V1,
+    s1 = V2, s2 = V3 - V2, s3 = V4 - V3,
+    s4 = V5 - V4, s5 = V6 - V5, s6 = V7 - V6,
+    total = V7
+  ) |>
+  pivot_longer(s1:s6, names_to = "stage", values_to = "votes") |>
+  mutate(ballots = rep(n_vec, times = 27), stage_share = votes / ballots) |>
+  summarize(total = first(total), obs_sd = sd(stage_share), .by = candidate)
+
+null_curves <- tibble(total = seq(200, 3100, by = 50)) |>
+  mutate(
+    p = total / 5553,
+    binom_exp = sqrt(p * (1 - p) * mean(1 / n_vec)),
+    pois_exp = sqrt(p * mean(1 / n_vec))
+  )
+
+ggplot(rb_pts, aes(x = total, y = obs_sd)) +
+  geom_line(data = null_curves, aes(y = binom_exp)) +
+  geom_line(data = null_curves, aes(y = pois_exp), linetype = "dashed") +
+  geom_point()
+```
+
+###
+
+Plotting both null curves side by side shows why binomial variance $p(1 - p)$ bends horizontal near `2,777` votes (`p = 0.50`) at `0.0171`, whereas the Poisson approximation $\sqrt{p\,\overline{1/n_t}}$ keeps climbing past `0.025` for popular slate leaders like `Al Shapiro` (`3,040` votes).
+
+### Exercise 12
+
+Polish that model-checking chart into a publication-ready graphic. Include a shaded `90%` binomial predictive ribbon (`300` replications at `set.seed(1)` across `seq(200, 3100, by = 50)`), solid `"Binomial / Multinomial Null"` and dashed `"Poisson Count Null"` curves, all `27` candidate points with text labels on `Al Shapiro`, `Tony Illis`, and `Tom Barrett`, comma-formatted x-axis and percentage y-axis (`accuracy = 0.1`), `theme_minimal()` with the legend on top, and a title, a takeaway subtitle citing the `1.29%` observed versus `1.29%` expected mean SD (`25` of `27` inside the `90%` band, $\chi^2 = 114.7$ on `130` df), readable axis titles, and a source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: checking-random-voting-in-the-riverbay-board-election-12
+#| echo: false
+learnr2::question(
+  "Polish that model-checking chart into a publication-ready graphic. Include a shaded 90% binomial predictive ribbon (300 replications at set.seed(1) across seq(200, 3100, by = 50)), solid \"Binomial / Multinomial Null\" and dashed \"Poisson Count Null\" curves, all 27 candidate points with text labels on Al Shapiro, Tony Illis, and Tom Barrett, comma-formatted x-axis and percentage y-axis (accuracy = 0.1), theme_minimal() with the legend on top, and a title, a takeaway subtitle citing the 1.29% observed versus 1.29% expected mean SD (25 of 27 inside the 90% band, chi-squared = 114.7 on 130 df), readable axis titles, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: checking-random-voting-in-the-riverbay-board-election-12-answer
+#| echo: true
+#| fig-alt: "Model-checking scatterplot of stage-by-stage vote-share standard deviation (0.5% to 2.6%) against total candidate votes (255 to 3,040) across 27 Riverbay election candidates, overlaid with a shaded 90% binomial predictive band, a solid Binomial / Multinomial Null curve, and a dashed Poisson Count Null curve. Twenty-five of 27 candidates lie inside the 90% random-arrival band with identical 1.29% observed and expected mean SDs, while Tony Illis (2.57%) and Tom Barrett (0.72%) sit just outside opposite edges."
+n_vec <- c(600, 600, 1244, 1000, 1000, 1109)
+
+rb_pts <- read_csv("data/riverbay.csv", show_col_types = FALSE) |>
+  transmute(
+    candidate = V1,
+    s1 = V2, s2 = V3 - V2, s3 = V4 - V3,
+    s4 = V5 - V4, s5 = V6 - V5, s6 = V7 - V6,
+    total = V7
+  ) |>
+  pivot_longer(s1:s6, names_to = "stage", values_to = "votes") |>
+  mutate(ballots = rep(n_vec, times = 27), stage_share = votes / ballots) |>
+  summarize(total = first(total), obs_sd = sd(stage_share), .by = candidate)
+
+set.seed(1)
+null_grid <- tibble(total = seq(200, 3100, by = 50)) |>
+  mutate(
+    p = total / 5553,
+    binom_exp = sqrt(p * (1 - p) * mean(1 / n_vec)),
+    pois_exp = sqrt(p * mean(1 / n_vec)),
+    sim_sd = map(p, \(prob) replicate(300, sd(rbinom(6, size = n_vec, prob = prob) / n_vec))),
+    q05 = map_dbl(sim_sd, ~ quantile(.x, 0.05)),
+    q95 = map_dbl(sim_sd, ~ quantile(.x, 0.95))
+  )
+
+ggplot() +
+  geom_ribbon(
+    data = null_grid,
+    aes(x = total, ymin = q05, ymax = q95),
+    fill = "#bee3f8",
+    alpha = 0.55
+  ) +
+  geom_line(
+    data = null_grid,
+    aes(x = total, y = binom_exp, color = "Binomial / Multinomial Null", linetype = "Binomial / Multinomial Null"),
+    linewidth = 0.9
+  ) +
+  geom_line(
+    data = null_grid,
+    aes(x = total, y = pois_exp, color = "Poisson Count Null", linetype = "Poisson Count Null"),
+    linewidth = 0.85
+  ) +
+  geom_point(data = rb_pts, aes(x = total, y = obs_sd), size = 2.2, color = "#1a202c") +
+  geom_text(
+    data = filter(rb_pts, candidate %in% c("Al Shapiro", "Tony Illis", "Tom Barrett")),
+    aes(x = total, y = obs_sd, label = candidate),
+    nudge_y = 0.0012,
+    size = 3
+  ) +
+  scale_x_continuous(labels = label_comma()) +
+  scale_y_continuous(labels = label_percent(accuracy = 0.1)) +
+  scale_color_manual(values = c("Binomial / Multinomial Null" = "#2b6cb0", "Poisson Count Null" = "#c05621")) +
+  scale_linetype_manual(values = c("Binomial / Multinomial Null" = "solid", "Poisson Count Null" = "dashed")) +
+  theme_minimal() +
+  theme(legend.position = "top") +
+  labs(
+    title = "Across-Stage Vote-Share Variability for 27 Riverbay Board Candidates",
+    subtitle = "Observed 6-stage SDs average 1.29% vs 1.29% binomial expectation (25 of 27 in 90% band; chi-squared = 114.7, df = 130)",
+    x = "Total Candidate Votes Across 5,553 Ballots",
+    y = "SD of Disjoint Stage Vote Shares",
+    color = NULL,
+    linetype = NULL,
+    caption = "Source: Co-op City / Riverbay Board of Directors election tallies (27 candidates, 6 counting intervals)"
+  )
+```
+
+###
+
+Model checking cannot prove an election was free of every conceivable irregularity, yet it answers the residents' concrete statistical question decisively: intermediate batches of `600` to `1,244` ballots varied by just the `1.3`-percentage-point margin predicted when voters arrive at random.
+
+## Summary
+
+This tutorial covered Chapter 4: Statistical Inference from [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/) by [Andrew Gelman](https://sites.stat.columbia.edu/gelman/), Jennifer Hill, and Aki Vehtari. You have learned how to quantify uncertainty with standard errors and confidence intervals, separate sampling variability from nonresponse bias and significance-filter distortion through simulation, and evaluate election-fraud claims by checking stage-by-stage vote counts against null probability models.
+
+For deeper reading on the methods examined here, see Alan Agresti and Brent Coull's [*Approximate Is Better than "Exact" for Interval Estimation of Binomial Proportions*](https://doi.org/10.1080/00031305.1998.10480550) in *The American Statistician*, [Andrew Gelman and John Carlin's 2014 *Perspectives on Psychological Science* article on wrong-sign and exaggeration errors](https://doi.org/10.1177/1745691614551642), and Andrew Gelman's [*55,000 Residents Desperately Need Your Help!*](https://doi.org/10.1080/09332480.2004.10554909) in *Chance*.
+
+### Exercise 1
+
+Render one last time. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://github.com/your-github-username/statistical-inference/blob/main/analysis.qmd`.
+
+###
+
+Your completed Quarto analysis pairs a `2,000`-run polling simulation demonstrating how `+3`-point nonresponse bias drives `95%` confidence-interval coverage to `0.0%` at `n = 6,400` with a `27`-candidate model check of `5,553` Riverbay cooperative ballots (`1.29%` observed versus `1.29%` expected stage-share SD).
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd Paste the URL of your published page.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://your-github-username.github.io/statistical-inference/`.
+
+###
+
+The next tutorial, "Simulation," builds full generative models in R to propagate probability distributions, nonlinear transformations, and parameter uncertainty through fake-data and predictive simulations.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "statistical-inference")
+```

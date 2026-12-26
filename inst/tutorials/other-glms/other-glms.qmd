@@ -1,0 +1,1324 @@
+---
+title: "Other Generalized Linear Models"
+subtitle: "Poisson and negative binomial count regression, exposure offsets, and posterior predictive checks."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 15
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(MASS)
+library(tidyverse)
+library(rstanarm)
+library(loo)
+library(broom)
+library(broom.mixed)
+library(scales)
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers Chapter 15: Other Generalized Linear Models from [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/) by Andrew Gelman, Jennifer Hill & Aki Vehtari. You will learn how generalized linear models extend linear predictors through link functions and discrete probability distributions by fitting Poisson and overdispersed negative binomial count regressions, incorporating exposure offsets, and diagnosing model fit with posterior predictive simulations and leave-one-out cross-validation.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `other-glms`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"Other Generalized Linear Models"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named other-glms. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"Other Generalized Linear Models\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+Every generalized linear model combines a linear predictor $X\beta$ with an inverse link transformation $\hat{y} = g^{-1}(X\beta)$ and an outcome sampling distribution $p(y \mid \hat{y})$, optionally governed by auxiliary parameters for scale, dispersion, or category thresholds. Linear and logistic regression represent two familiar pairings (identity-normal and logit-Bernoulli), while logarithmic, probit, and cumulative-threshold links adapt that exact architecture to unbounded counts, latent normal decisions, and ranked categories.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads **[MASS](https://cran.r-project.org/package=MASS)**, **[tidyverse](https://www.tidyverse.org/)**, **[rstanarm](https://mc-stan.org/rstanarm/)**, **[loo](https://mc-stan.org/loo/)**, **[broom](https://broom.tidymodels.org/)**, **[broom.mixed](https://bbolker.github.io/broom.mixed/)**, and **[scales](https://scales.r-lib.org/)** in that exact order, with `#| message: false` so startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads MASS, tidyverse, rstanarm, loo, broom, broom.mixed, and scales in that exact order, with #| message: false so startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(MASS)
+library(tidyverse)
+library(rstanarm)
+library(loo)
+library(broom)
+library(broom.mixed)
+library(scales)
+```
+
+###
+
+Loading **MASS** ahead of **tidyverse** keeps **[dplyr](https://dplyr.tidyverse.org/)**'s column-selection verbs active in the search path while providing classical negative binomial and ordered categorical estimators alongside **[ggplot2](https://ggplot2.tidyverse.org/)**. Combining **rstanarm** and **loo** with **broom**, **broom.mixed**, and **scales** equips your workflow for Bayesian count modeling, cross-validated log-score comparisons, tidy parameter tables, and formatted plot axes.
+
+## Modeling roach counts with Poisson regression
+
+Count regressions analyze non-negative integer tallies $y_i \in \{0, 1, 2, \dots\}$ recorded across locations or time windows where no fixed number of trials caps the upper bound. Beginning with simulated Poisson counts to verify the exponential inverse link and built-in square-root scatter rule, this section models an urban integrated pest-management experiment in `roaches` from **rstanarm** with trap-day exposure offsets and evaluates whether Poisson assumptions match empirical apartment counts.
+
+### Exercise 1
+
+Add a new chunk to `analysis.qmd` that sets `set.seed(1)` and simulates `50` observations from a known Poisson log-linear model where `x` is drawn uniformly on `[-2, 2]`, the expected count `mu` equals $e^{1 + 2x}$, and `y` is drawn from a Poisson distribution with mean `mu`. Summarize the `50` rows with `n`, `min_y`, `median_y`, `max_y`, and `mean_abs_z` (the average absolute standardized residual $|y - \mu| / \sqrt{\mu}$, rounded to `2` decimal places). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: modeling-roach-counts-with-poisson-regression-1
+#| echo: false
+learnr2::question(
+  "Add a new chunk to analysis.qmd that sets set.seed(1) and simulates 50 observations from a known Poisson log-linear model where x is drawn uniformly on [-2, 2], the expected count mu equals exp(1 + 2x), and y is drawn from a Poisson distribution with mean mu. Summarize the 50 rows with n, min_y, median_y, max_y, and mean_abs_z (the average absolute standardized residual |y - mu| / sqrt(mu), rounded to 2 decimal places). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: modeling-roach-counts-with-poisson-regression-1-answer
+#| echo: true
+set.seed(1)
+tibble(
+  x = runif(50, -2, 2),
+  mu = exp(1 + 2 * x),
+  y = rpois(50, mu)
+) |>
+  summarize(
+    n = n(),
+    min_y = min(y),
+    median_y = median(y),
+    max_y = max(y),
+    mean_abs_z = round(mean(abs(y - mu) / sqrt(mu)), 2)
+  )
+```
+
+###
+
+Mapping the linear predictor through $g^{-1}(u) = e^u$ guarantees positive expected counts across `x` while sweeping simulated counts from `min_y = 0` (`median_y = 4`) up to `max_y = 152`. Unlike normal linear regression, the Poisson distribution carries no separate residual $\sigma$ parameter because its conditional standard deviation is locked to $\sqrt{E(y \mid x)}$, keeping `mean_abs_z = 0.72` right near the unit-scale benchmark ($\approx 0.80$ under standard normal standardized deviations).
+
+### Exercise 2
+
+Verify that maximum-likelihood Poisson regression recovers the true intercept (`1`) and slope (`2`) from that simulated sample. Replace the code in that chunk to set `set.seed(1)`, generate the same `50`-row Poisson dataset (`x` uniform on `[-2, 2]`, mean `exp(1 + 2 * x)`), fit a classical log-link Poisson regression of `y` on `x`, and display `term`, `estimate`, `std.error`, `conf.low`, and `conf.high` (`95%` confidence bounds) rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: modeling-roach-counts-with-poisson-regression-2
+#| echo: false
+learnr2::question(
+  "Verify that maximum-likelihood Poisson regression recovers the true intercept (1) and slope (2) from that simulated sample. Replace the code in that chunk to set set.seed(1), generate the same 50-row Poisson dataset (x uniform on [-2, 2], mean exp(1 + 2 * x)), fit a classical log-link Poisson regression of y on x, and display term, estimate, std.error, conf.low, and conf.high (95% confidence bounds) rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: modeling-roach-counts-with-poisson-regression-2-answer
+#| echo: true
+set.seed(1)
+tibble(
+  x = runif(50, -2, 2),
+  y = rpois(50, exp(1 + 2 * x))
+) |>
+  glm(y ~ x, family = poisson(link = "log"), data = _) |>
+  tidy(conf.int = TRUE) |>
+  select(term, estimate, std.error, conf.low, conf.high) |>
+  mutate(across(where(is.numeric), ~ round(.x, 3)))
+```
+
+###
+
+Both generating values sit comfortably inside their `95%` confidence bounds: `(Intercept) = 0.952` (`[0.749, 1.150]`, `std.error = 0.101`) brackets `1`, and `x = 2.040` (`[1.910, 2.170]`, `std.error = 0.067`) brackets `2`. Notice how informative observations with expected counts above `100` tighten the log-rate slope uncertainty even with only `50` data points, provided the Poisson variance rule actually holds.
+
+### Exercise 3
+
+Move from fake data to empirical count records by converting `roaches` from **rstanarm** into a tibble in that chunk and printing it. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: modeling-roach-counts-with-poisson-regression-3
+#| echo: false
+learnr2::question(
+  "Move from fake data to empirical count records by converting roaches from rstanarm into a tibble in that chunk and printing it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: modeling-roach-counts-with-poisson-regression-3-answer
+#| echo: true
+as_tibble(roaches)
+```
+
+###
+
+These `262` rows come from an urban apartment pest-control experiment recording post-intervention trapped roach counts (`y`), pre-treatment baseline counts (`roach1`), an indicator for integrated pest management (`treatment`), an indicator for senior-citizen buildings (`senior`), and a trap-day multiplier (`exposure2`). Because trapped roaches have no predetermined trial cap $n_i$ (unlike bounded $y_i$-out-of-$n_i$ binomial counts such as overturned court verdicts), a log-link count model rather than a logistic-binomial model matches the data structure.
+
+### Exercise 4
+
+Compare baseline infestation, post-treatment counts, zero rates, and trap exposure between treated and control apartments. Replace the code in that chunk to summarize `roaches` grouped by `treatment`, reporting `apartments`, `mean_baseline` (`roach1` rounded to `1` decimal place), `mean_y` and `sd_y` (`1` decimal place), `max_y`, `prop_zero` (share with `y == 0`, `3` decimal places), and `mean_exposure` (`exposure2`, `2` decimal places). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: modeling-roach-counts-with-poisson-regression-4
+#| echo: false
+learnr2::question(
+  "Compare baseline infestation, post-treatment counts, zero rates, and trap exposure between treated and control apartments. Replace the code in that chunk to summarize roaches grouped by treatment, reporting apartments, mean_baseline (roach1 rounded to 1 decimal place), mean_y and sd_y (1 decimal place), max_y, prop_zero (share with y == 0, 3 decimal places), and mean_exposure (exposure2, 2 decimal places). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: modeling-roach-counts-with-poisson-regression-4-answer
+#| echo: true
+as_tibble(roaches) |>
+  summarize(
+    apartments = n(),
+    mean_baseline = round(mean(roach1), 1),
+    mean_y = round(mean(y), 1),
+    sd_y = round(sd(y), 1),
+    max_y = max(y),
+    prop_zero = round(mean(y == 0), 3),
+    mean_exposure = round(mean(exposure2), 2),
+    .by = treatment
+  )
+```
+
+###
+
+Despite starting with slightly higher baseline roaches (`mean_baseline = 43.3` across `158` treated units vs `40.6` across `104` control units), treated apartments averaged `mean_y = 19.7` trapped roaches (`40.5%` zeros) compared with `34.7` (`28.8%` zeros, `35.9%` overall) in controls. Yet within-group standard deviations of `37.6` and `65.3` (`max_y = 357`) tower nearly tenfold above $\sqrt{19.7} \approx 4.4$ and $\sqrt{34.7} \approx 5.9$, signaling massive between-apartment heterogeneity even before fitting a regression.
+
+### Exercise 5
+
+Rescale baseline counts to hundreds of roaches (`roach100 = roach1 / 100`) and account for unequal trapping durations (`exposure2` ranges from `0.20` to `4.29`) via an exposure offset `log(exposure2)`. Replace the code in that chunk to fit a classical log-link Poisson regression predicting `y` from `roach100`, `treatment`, and `senior` with offset `log(exposure2)`, displaying `term`, `estimate`, `std.error`, `conf.low`, and `conf.high` rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: modeling-roach-counts-with-poisson-regression-5
+#| echo: false
+learnr2::question(
+  "Rescale baseline counts to hundreds of roaches (roach100 = roach1 / 100) and account for unequal trapping durations (exposure2 ranges from 0.20 to 4.29) via an exposure offset log(exposure2). Replace the code in that chunk to fit a classical log-link Poisson regression predicting y from roach100, treatment, and senior with offset log(exposure2), displaying term, estimate, std.error, conf.low, and conf.high rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: modeling-roach-counts-with-poisson-regression-5-answer
+#| echo: true
+as_tibble(roaches) |>
+  mutate(roach100 = roach1 / 100) |>
+  glm(
+    y ~ roach100 + treatment + senior,
+    family = poisson(link = "log"),
+    offset = log(exposure2),
+    data = _
+  ) |>
+  tidy(conf.int = TRUE) |>
+  select(term, estimate, std.error, conf.low, conf.high) |>
+  mutate(across(where(is.numeric), ~ round(.x, 3)))
+```
+
+###
+
+Writing $E(y_i) = u_i \theta_i = e^{\log(u_i) + X_i \beta}$ places $\log(\text{exposure2}_i)$ into the linear predictor as an *offset* so $\beta$ measures associations with the underlying roach rate $\theta_i$ per unit exposure. On the log-rate scale, pest management shifts expected counts by `-0.517` (`[-0.565, -0.468]`), senior buildings differ by `-0.380`, and each additional `100` baseline roaches adds `+0.698` (`std.error = 0.009`).
+
+### Exercise 6
+
+Exponentiate those log-link coefficients to interpret them as multiplicative rate ratios ($e^{\beta_j}$) and percentage differences. Replace the code in that chunk to refit that classical Poisson offset model on `roaches` (`roach100 = roach1 / 100`) and display `term`, exponentiated `estimate`, `conf.low`, and `conf.high` (`3` decimal places), alongside `pct_change` (`100 * (estimate - 1)` rounded to `1` decimal place). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: modeling-roach-counts-with-poisson-regression-6
+#| echo: false
+learnr2::question(
+  "Exponentiate those log-link coefficients to interpret them as multiplicative rate ratios and percentage differences. Replace the code in that chunk to refit that classical Poisson offset model on roaches (roach100 = roach1 / 100) and display term, exponentiated estimate, conf.low, and conf.high (3 decimal places), alongside pct_change (100 * (estimate - 1) rounded to 1 decimal place). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: modeling-roach-counts-with-poisson-regression-6-answer
+#| echo: true
+as_tibble(roaches) |>
+  mutate(roach100 = roach1 / 100) |>
+  glm(
+    y ~ roach100 + treatment + senior,
+    family = poisson(link = "log"),
+    offset = log(exposure2),
+    data = _
+  ) |>
+  tidy(exponentiate = TRUE, conf.int = TRUE) |>
+  mutate(pct_change = 100 * (estimate - 1)) |>
+  select(term, estimate, conf.low, conf.high, pct_change) |>
+  mutate(
+    across(c(estimate, conf.low, conf.high), ~ round(.x, 3)),
+    pct_change = round(pct_change, 1)
+  )
+```
+
+###
+
+Holding baseline infestation, building type, and trap exposure fixed, integrated pest management multiplies the expected trapping rate by $e^{-0.517} = 0.596$ (`-40.4%` difference), while senior buildings sit `31.6%` lower (`0.684`) and `100` extra baseline roaches roughly doubles the rate (`2.010`, `+101.0%`). Dividing `roach1` by `100` keeps that continuous rate ratio directly readable rather than shrinking the per-roach slope to `0.00698` (`+0.7%` per single insect).
+
+### Exercise 7
+
+Including `log(exposure2)` as an offset is algebraically identical to entering `log(exposure2)` as a predictor with its coefficient pinned to `1.0`. Test whether trapped counts actually scale proportionally with exposure by fitting both versions — `"Offset (slope fixed at 1)"` and `"Free log(exposure2) slope"` — in that chunk and displaying `model`, `term`, `estimate`, and `std.error` rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: modeling-roach-counts-with-poisson-regression-7
+#| echo: false
+learnr2::question(
+  "Including log(exposure2) as an offset is algebraically identical to entering log(exposure2) as a predictor with its coefficient pinned to 1.0. Test whether trapped counts actually scale proportionally with exposure by fitting both versions — \"Offset (slope fixed at 1)\" and \"Free log(exposure2) slope\" — in that chunk and displaying model, term, estimate, and std.error rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: modeling-roach-counts-with-poisson-regression-7-answer
+#| echo: true
+roaches_100 <- as_tibble(roaches) |> mutate(roach100 = roach1 / 100)
+bind_rows(
+  `Offset (slope fixed at 1)` = tidy(
+    glm(
+      y ~ roach100 + treatment + senior,
+      family = poisson(link = "log"),
+      offset = log(exposure2),
+      data = roaches_100
+    )
+  ),
+  `Free log(exposure2) slope` = tidy(
+    glm(
+      y ~ roach100 + treatment + senior + log(exposure2),
+      family = poisson(link = "log"),
+      data = roaches_100
+    )
+  ),
+  .id = "model"
+) |>
+  select(model, term, estimate, std.error) |>
+  mutate(across(where(is.numeric), ~ round(.x, 3)))
+```
+
+###
+
+Allowing `log(exposure2)` its own slope estimates `0.543` (`std.error = 0.050`), indicating diminishing additional trapped roaches on longer trap deployments ($u_i^{0.543}$ rather than $u_i^1$), while leaving `treatment` virtually unchanged (`-0.508` vs `-0.517`). Keeping `log(exposure2)` as an offset preserves a clean per-trap-day rate interpretation for $\theta_i = e^{X_i \beta}$, though those razor-thin standard errors (`0.025`) still rest on unverified Poisson variance assumptions.
+
+### Exercise 8
+
+Check overdispersion formally via standardized Poisson residuals $z_i = (y_i - \hat{\mu}_i) / \sqrt{\hat{\mu}_i}$, which should have standard deviation near `1` and sum of squares $\sum_{i=1}^n z_i^2$ near `n - k = 258` when the Poisson model holds. Replace the code in that chunk to fit the classical Poisson offset model and summarize `n`, `df_residual`, `sd_z` (`2` decimal places), `prop_outside_2` (fraction with $|z_i| > 2$, `3` decimal places), `chisq_stat` (sum of squared $z_i$ rounded to whole numbers), and `dispersion_ratio` (`chisq_stat / df_residual` rounded to `1` decimal place). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: modeling-roach-counts-with-poisson-regression-8
+#| echo: false
+learnr2::question(
+  "Check overdispersion formally via standardized Poisson residuals z_i = (y_i - mu_hat_i) / sqrt(mu_hat_i), which should have standard deviation near 1 and sum of squares near n - k = 258 when the Poisson model holds. Replace the code in that chunk to fit the classical Poisson offset model and summarize n, df_residual, sd_z (2 decimal places), prop_outside_2 (fraction with |z_i| > 2, 3 decimal places), chisq_stat (sum of squared z_i rounded to whole numbers), and dispersion_ratio (chisq_stat / df_residual rounded to 1 decimal place). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: modeling-roach-counts-with-poisson-regression-8-answer
+#| echo: true
+m_pois <- as_tibble(roaches) |>
+  mutate(roach100 = roach1 / 100) |>
+  glm(
+    y ~ roach100 + treatment + senior,
+    family = poisson(link = "log"),
+    offset = log(exposure2),
+    data = _
+  )
+tibble(
+  y = roaches$y,
+  mu_hat = fitted(m_pois),
+  z = (y - mu_hat) / sqrt(mu_hat)
+) |>
+  summarize(
+    n = n(),
+    df_residual = df.residual(m_pois),
+    sd_z = round(sd(z), 2),
+    prop_outside_2 = round(mean(abs(z) > 2), 3),
+    chisq_stat = round(sum(z^2), 0),
+    dispersion_ratio = round(sum(z^2) / df.residual(m_pois), 1)
+  )
+```
+
+###
+
+Instead of hovering near `1.0` with roughly `5%` of apartments exceeding `±2`, standardized residuals explode to `sd_z = 8.04` with `83.2%` (`0.832`) outside `±2` and `chisq_stat = 16,883` on `258` degrees of freedom (`dispersion_ratio = 65.4`). That identical $\sum z_i^2 / (n - k)$ diagnostic flags overdispersion in aggregated binomial count regressions too (where $z_i = (y_i - n_i \hat{p}_i) / \sqrt{n_i \hat{p}_i (1 - \hat{p}_i)}$), warning here that naive Poisson standard errors are understated by roughly $\sqrt{65.4} \approx 8$-fold.
+
+### Exercise 9
+
+Fit the Bayesian Poisson counterpart in **rstanarm** so we can evaluate full posterior predictive datasets $y^{\text{rep}}$. Replace the code in that chunk to create `roach100 = roach1 / 100` on `roaches`, fit a Bayesian log-link Poisson regression of `y` on `roach100`, `treatment`, and `senior` with offset `log(exposure2)` (using `2` chains, `1,000` iterations, `refresh = 0`, and seed `1`), save the fitted object as `fit_pois`, and print `fit_pois` to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: modeling-roach-counts-with-poisson-regression-9
+#| echo: false
+learnr2::question(
+  "Fit the Bayesian Poisson counterpart in rstanarm so we can evaluate full posterior predictive datasets y^rep. Replace the code in that chunk to create roach100 = roach1 / 100 on roaches, fit a Bayesian log-link Poisson regression of y on roach100, treatment, and senior with offset log(exposure2) (using 2 chains, 1,000 iterations, refresh = 0, and seed 1), save the fitted object as fit_pois, and print fit_pois to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: modeling-roach-counts-with-poisson-regression-9-answer
+#| echo: true
+fit_pois <- as_tibble(roaches) |>
+  mutate(roach100 = roach1 / 100) |>
+  stan_glm(
+    y ~ roach100 + treatment + senior,
+    family = poisson(link = "log"),
+    offset = log(exposure2),
+    data = _,
+    chains = 2,
+    iter = 1000,
+    refresh = 0,
+    seed = 1
+  )
+print(fit_pois, digits = 2)
+```
+
+###
+
+Posterior medians (`3.09`, `0.70`, `-0.52`, `-0.38`) and `MAD_SD` values (`0.02`, `0.01`, `0.02`, `0.03`) reproduce the classical Poisson fit to two decimal places because `262` apartments totaling `6,720` trapped roaches overwhelm weakly informative priors. Switching from maximum likelihood to Markov chain Monte Carlo does not widen overconfident intervals when the likelihood itself omits apartment-level overdispersion.
+
+### Exercise 10
+
+Keep your `fit_pois` chunk in place and start a **new** chunk directly below it to run a posterior predictive check comparing `1,000` simulated `262`-apartment datasets from `fit_pois` (with `set.seed(1)`) against observed `roaches$y`. Display a three-row table (`"Zero share (y == 0)"`, `"Apartment SD"`, `"Max apartment count"`) with `observed`, `rep_min`, `rep_mean`, and `rep_max` rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: modeling-roach-counts-with-poisson-regression-10
+#| echo: false
+learnr2::question(
+  "Keep your fit_pois chunk in place and start a new chunk directly below it to run a posterior predictive check comparing 1,000 simulated 262-apartment datasets from fit_pois (with set.seed(1)) against observed roaches$y. Display a three-row table (\"Zero share (y == 0)\", \"Apartment SD\", \"Max apartment count\") with observed, rep_min, rep_mean, and rep_max rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: modeling-roach-counts-with-poisson-regression-10-answer
+#| echo: true
+set.seed(1)
+yrep_pois <- posterior_predict(fit_pois)
+tibble(
+  metric = c("Zero share (y == 0)", "Apartment SD", "Max apartment count"),
+  observed = round(c(mean(roaches$y == 0), sd(roaches$y), max(roaches$y)), 3),
+  rep_min = round(
+    c(min(rowMeans(yrep_pois == 0)), min(apply(yrep_pois, 1, sd)), min(apply(yrep_pois, 1, max))),
+    3
+  ),
+  rep_mean = round(
+    c(mean(yrep_pois == 0), mean(apply(yrep_pois, 1, sd)), mean(apply(yrep_pois, 1, max))),
+    3
+  ),
+  rep_max = round(
+    c(max(rowMeans(yrep_pois == 0)), max(apply(yrep_pois, 1, sd)), max(apply(yrep_pois, 1, max))),
+    3
+  )
+)
+```
+
+###
+
+Real apartments record zero roaches `35.9%` of the time (`observed = 0.359`, or `94` of `262` units), whereas across all `1,000` Poisson replications the zero fraction ranges from `0.000` to `0.008` (`rep_mean = 0.001`, less than two apartments out of `262`). Because the intercept `3.09` predicts roughly $e^{3.09 - 0.52} \approx 13$ roaches even at zero baseline roaches ($e^{-13} \approx 0.000002$ chance of zero), the Poisson model cannot simultaneously match `25.6` average roaches and frequent zero-roach apartments, underpredicting overall count spread (`34.8` vs `50.8`) as well.
+
+### Exercise 11
+
+Visualize that posterior predictive failure across the entire count scale. Replace the code in that last chunk to set `set.seed(1)`, draw `100` posterior predictive datasets from `fit_pois`, transform counts to `log10(count + 1)` so zeros map cleanly to `0`, and draw a rough density overlay with `100` light gray curves for the replicated datasets underneath a dark curve for observed `roaches$y`. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: modeling-roach-counts-with-poisson-regression-11
+#| echo: false
+learnr2::question(
+  "Visualize that posterior predictive failure across the entire count scale. Replace the code in that last chunk to set set.seed(1), draw 100 posterior predictive datasets from fit_pois, transform counts to log10(count + 1) so zeros map cleanly to 0, and draw a rough density overlay with 100 light gray curves for the replicated datasets underneath a dark curve for observed roaches$y. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: modeling-roach-counts-with-poisson-regression-11-answer
+#| echo: true
+#| fig-alt: "Density plot on the log10(count + 1) scale comparing observed roach counts across 262 apartments (thick black curve) against 100 gray posterior predictive density curves from the Poisson regression model. Observed counts peak sharply at 0 and spread smoothly past 2.5, whereas all 100 gray Poisson replications miss the spike at 0 and pile tightly into a tall hump around 1.1 to 1.3."
+set.seed(1)
+yrep_100 <- posterior_predict(fit_pois, draws = 100)
+tibble(
+  draw = rep(1:100, each = ncol(yrep_100)),
+  log_count = log10(as.vector(t(yrep_100)) + 1)
+) |>
+  ggplot(aes(x = log_count)) +
+  geom_density(aes(group = draw), color = "grey75", linewidth = 0.25) +
+  geom_density(
+    data = tibble(log_count = log10(roaches$y + 1)),
+    color = "black",
+    linewidth = 1
+  )
+```
+
+###
+
+Plotting `log10(count + 1)` exposes why summary means hide structural misspecification: the black empirical curve rises to a dominant peak at `0` (`y = 0`) with a long shoulder out to `2.55` (`y = 357`), whereas all `100` gray Poisson curves sit near zero density at `0` and bunch tightly around `1.2` (`~15` roaches).
+
+### Exercise 12
+
+Polish that posterior predictive density check into a finished graphic. Plot `count + 1` on a logarithmic x-axis labeled in original roach counts (`0`, `1`, `10`, `100`, `400` at breaks `1`, `2`, `11`, `101`, `401`), map color to a top legend distinguishing `"Observed Apartments (35.9% zeros)"` from `"100 Poisson Replications (<0.8% zeros)"`, drop the uninterpretable density y-axis (`y = NULL` with y-axis text, ticks, and horizontal gridlines blanked) under a minimal theme, and add a declarative title, takeaway subtitle, readable x-axis title, and source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: modeling-roach-counts-with-poisson-regression-12
+#| echo: false
+learnr2::question(
+  "Polish that posterior predictive density check into a finished graphic. Plot count + 1 on a logarithmic x-axis labeled in original roach counts (0, 1, 10, 100, 400 at breaks 1, 2, 11, 101, 401), map color to a top legend distinguishing \"Observed Apartments (35.9% zeros)\" from \"100 Poisson Replications (<0.8% zeros)\", drop the uninterpretable density y-axis (y = NULL with y-axis text, ticks, and horizontal gridlines blanked) under a minimal theme, and add a declarative title, takeaway subtitle, readable x-axis title, and source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: modeling-roach-counts-with-poisson-regression-12-answer
+#| echo: true
+#| fig-alt: "Density overlay plot of trapped roaches per apartment on a log-scaled count axis (labeled at 0, 1, 10, 100, and 400 roaches) comparing Observed Apartments (35.9% zeros) in dark navy against 100 Poisson Replications (<0.8% zeros) in light gray. All 100 Poisson replications completely miss the tall observed zero-roach peak and compress counts tightly around 10 to 25 roaches."
+set.seed(1)
+yrep_100 <- posterior_predict(fit_pois, draws = 100)
+tibble(
+  draw = rep(1:100, each = ncol(yrep_100)),
+  count_plus_1 = as.vector(t(yrep_100)) + 1
+) |>
+  ggplot(aes(x = count_plus_1)) +
+  geom_density(
+    aes(group = draw, color = "100 Poisson Replications (<0.8% zeros)"),
+    linewidth = 0.25,
+    key_glyph = "path"
+  ) +
+  geom_density(
+    data = tibble(count_plus_1 = roaches$y + 1),
+    aes(color = "Observed Apartments (35.9% zeros)"),
+    linewidth = 1.1,
+    key_glyph = "path"
+  ) +
+  scale_x_log10(
+    breaks = c(1, 2, 11, 101, 401),
+    labels = c("0", "1", "10", "100", "400")
+  ) +
+  scale_color_manual(
+    values = c(
+      "Observed Apartments (35.9% zeros)" = "#1a365d",
+      "100 Poisson Replications (<0.8% zeros)" = "#a0aec0"
+    )
+  ) +
+  theme_minimal() +
+  theme(
+    legend.position = "top",
+    axis.text.y = element_blank(),
+    axis.ticks.y = element_blank(),
+    panel.grid.major.y = element_blank(),
+    panel.grid.minor.y = element_blank()
+  ) +
+  labs(
+    title = "Observed Roach Counts vs. Bayesian Poisson Predictive Replications",
+    subtitle = "Poisson replications miss the 35.9% zero-roach spike and squeeze counts\ntightly around 10 to 25 roaches",
+    x = "Trapped Roaches per Apartment (log10(count + 1) scale)",
+    y = NULL,
+    color = NULL,
+    caption = "Source: Urban apartment pest-management study (Gelman, Hill & Vehtari, 2020, n = 262 apartments)"
+  )
+```
+
+###
+
+Comparing `100` simulated worlds directly against the empirical curve shows that no parameter tweak inside a Poisson family can reconcile `94` zero-roach apartments with dozens of heavily infested apartments. Fixing the model requires relaxing the $\text{SD}(y \mid x) = \sqrt{E(y \mid x)}$ constraint itself.
+
+### Exercise 13
+
+Commit `analysis.qmd` with the message below, and push.
+
+```default
+Fit Poisson count models and diagnose overdispersion
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: modeling-roach-counts-with-poisson-regression-13
+#| echo: false
+learnr2::question(
+  "Commit analysis.qmd with the message below, and push. Fit Poisson count models and diagnose overdispersion In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+other-glms $ git log --oneline -3
+9c41f7b (HEAD -> main, origin/main) Fit Poisson count models and diagnose overdispersion
+3a18d04 Initial commit
+```
+
+###
+
+Adding an explicit reciprocal-dispersion parameter turns the rigid Poisson model into a negative binomial count model capable of capturing unmeasured variation across buildings and apartments.
+
+## Accounting for overdispersion with negative binomial regression
+
+Negative binomial regression generalizes the log-link Poisson model by introducing a positive reciprocal-dispersion parameter $\phi$ so that conditional count spread follows $\text{SD}(y \mid x) = \sqrt{E(y \mid x) + E(y \mid x)^2 / \phi}$, converging back to Poisson only as $\phi \to \infty$. After exploring how $\phi$ governs zero spikes and tail scatter, this section fits classical and Bayesian negative binomial regressions alongside binary probit and ordered categorical extensions on `roaches`, evaluates leave-one-out cross-validation in **loo**, and checks posterior predictive zero fractions and count intervals.
+
+### Exercise 1
+
+Start a new chunk at the bottom of `analysis.qmd` that sets `set.seed(1)` and simulates `500` draws at expected count `mu = 25` from four distributions: `"Poisson (phi -> Inf)"` and negative binomial models (from **MASS**) with reciprocal dispersion `phi` equal to `10`, `1`, and `0.1`. Summarize each setting's `mean_y`, `theoretical_sd` ($\sqrt{25}$ for Poisson and $\sqrt{25 + 25^2 / \phi}$ for negative binomial), `empirical_sd`, and `q95` (`95th` percentile) to `1` decimal place, plus `prop_zero` to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: accounting-for-overdispersion-with-negative-binomial-regression-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk at the bottom of analysis.qmd that sets set.seed(1) and simulates 500 draws at expected count mu = 25 from four distributions: \"Poisson (phi -> Inf)\" and negative binomial models (from MASS) with reciprocal dispersion phi equal to 10, 1, and 0.1. Summarize each setting's mean_y, theoretical_sd (sqrt(25) for Poisson and sqrt(25 + 25^2 / phi) for negative binomial), empirical_sd, and q95 (95th percentile) to 1 decimal place, plus prop_zero to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: accounting-for-overdispersion-with-negative-binomial-regression-1-answer
+#| echo: true
+set.seed(1)
+bind_rows(
+  tibble(setting = "Poisson (phi -> Inf)", phi = Inf, y = rpois(500, 25)),
+  map(c(10, 1, 0.1), \(p) {
+    tibble(
+      setting = paste0("NegBin (phi = ", p, ")"),
+      phi = p,
+      y = rnegbin(500, mu = 25, theta = p)
+    )
+  }) |> list_rbind()
+) |>
+  summarize(
+    mean_y = round(mean(y), 1),
+    theoretical_sd = round(first(if_else(is.infinite(phi), sqrt(25), sqrt(25 + 25^2 / phi))), 1),
+    empirical_sd = round(sd(y), 1),
+    prop_zero = round(mean(y == 0), 3),
+    q95 = round(quantile(y, 0.95), 1),
+    .by = setting
+  )
+```
+
+###
+
+All four settings share the same true mean `25`, yet lowering reciprocal dispersion $\phi$ from $\infty$ down to `0.1` expands `empirical_sd` from `5.2` (`theoretical_sd = 5.0`, `0%` zeros) to `25.4` at `phi = 1` (`2.4%` zeros) and `77.8` at `phi = 0.1` (`59.6%` zeros alongside `q95 = 174.0`). Mathematically, a negative binomial draw equals a Poisson draw whose latent rate varies across units according to a gamma distribution with shape $\phi$, allowing many quiet zero-count units to coexist with heavily infested units.
+
+### Exercise 2
+
+Fit a classical negative binomial regression on `roaches` (`roach100 = roach1 / 100`) predicting `y` from `roach100`, `treatment`, and `senior` with exposure offset `log(exposure2)` using **MASS**. Replace the code in that chunk to display `term`, `estimate`, `std.error`, `conf.low`, `conf.high`, and the estimated reciprocal dispersion `phi` rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: accounting-for-overdispersion-with-negative-binomial-regression-2
+#| echo: false
+learnr2::question(
+  "Fit a classical negative binomial regression on roaches (roach100 = roach1 / 100) predicting y from roach100, treatment, and senior with exposure offset log(exposure2) using MASS. Replace the code in that chunk to display term, estimate, std.error, conf.low, conf.high, and the estimated reciprocal dispersion phi rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: accounting-for-overdispersion-with-negative-binomial-regression-2-answer
+#| echo: true
+m_nb <- as_tibble(roaches) |>
+  mutate(roach100 = roach1 / 100) |>
+  glm.nb(y ~ roach100 + treatment + senior + offset(log(exposure2)), data = _)
+tidy(m_nb, conf.int = TRUE) |>
+  mutate(phi = m_nb$theta) |>
+  select(term, estimate, std.error, conf.low, conf.high, phi) |>
+  mutate(across(where(is.numeric), ~ round(.x, 2)))
+```
+
+###
+
+Estimating `phi = 0.27` (an overdispersion multiplier $1 / 0.27 \approx 3.7$ on $\mu^2$) confirms substantial apartment-to-apartment rate variation beyond Poisson sampling noise. Once that dispersion enters the likelihood, `treatment = -0.78` (`95%` CI `[-1.27, -0.30]`) remains clearly negative, whereas `senior = -0.34` (`[-0.84, 0.19]`, `std.error = 0.26`) is no longer distinguishable from zero.
+
+### Exercise 3
+
+Contrast classical Poisson and negative binomial rate ratios and standard errors side by side. Replace the code in that chunk to fit both offset models on `roaches` (`roach100 = roach1 / 100`) and print `term`, `pois_rate_ratio` and `nb_rate_ratio` (`2` decimal places), `pois_se` and `nb_se` (`3` decimal places), and `se_ratio` (`nb_se / pois_se` rounded to `1` decimal place). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: accounting-for-overdispersion-with-negative-binomial-regression-3
+#| echo: false
+learnr2::question(
+  "Contrast classical Poisson and negative binomial rate ratios and standard errors side by side. Replace the code in that chunk to fit both offset models on roaches (roach100 = roach1 / 100) and print term, pois_rate_ratio and nb_rate_ratio (2 decimal places), pois_se and nb_se (3 decimal places), and se_ratio (nb_se / pois_se rounded to 1 decimal place). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: accounting-for-overdispersion-with-negative-binomial-regression-3-answer
+#| echo: true
+roaches_100 <- as_tibble(roaches) |> mutate(roach100 = roach1 / 100)
+t_p <- tidy(
+  glm(
+    y ~ roach100 + treatment + senior,
+    family = poisson(link = "log"),
+    offset = log(exposure2),
+    data = roaches_100
+  )
+)
+t_nb <- tidy(glm.nb(y ~ roach100 + treatment + senior + offset(log(exposure2)), data = roaches_100))
+tibble(
+  term = t_p$term,
+  pois_rate_ratio = round(exp(t_p$estimate), 2),
+  nb_rate_ratio = round(exp(t_nb$estimate), 2),
+  pois_se = round(t_p$std.error, 3),
+  nb_se = round(t_nb$std.error, 3),
+  se_ratio = round(t_nb$std.error / t_p$std.error, 1)
+)
+```
+
+###
+
+Accounting for overdispersion inflates standard errors `9.9`-fold on `treatment` (`0.025` to `0.244`) and `17.9`-fold on `roach100` (`0.009` to `0.159`), while shifting the estimated pest-management multiplier from `0.60` (`40%` reduction) to `0.46` (`54%` reduction). Because Poisson regression weights high-count observations far too heavily, a few extreme control and treated apartments pull its slope much the way outliers distort normal or logistic fits relative to heavy-tailed Student-$t$ and robit models.
+
+### Exercise 4
+
+Before fitting the full Bayesian negative binomial model, test two other discrete GLM families from Chapter 15 on `roaches`: binary **probit** versus **logit** links for whether an apartment has *any* trapped roaches (`0`/`1` indicator `any_roaches` for `y > 0`). Replace the code in that chunk to create `log_roach_c` as the mean-centered natural log of `roach1 + 1`, fit binary logit and probit regressions of `any_roaches` on `log_roach_c`, `treatment`, and `senior`, and print `term`, `logit_est`, `probit_est`, `probit_x_1.6` (`1.6 * probit_est`), and `ratio` (`logit_est / probit_est`) rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: accounting-for-overdispersion-with-negative-binomial-regression-4
+#| echo: false
+learnr2::question(
+  "Before fitting the full Bayesian negative binomial model, test two other discrete GLM families from Chapter 15 on roaches: binary probit versus logit links for whether an apartment has any trapped roaches (0/1 indicator any_roaches for y > 0). Replace the code in that chunk to create log_roach_c as the mean-centered natural log of roach1 + 1, fit binary logit and probit regressions of any_roaches on log_roach_c, treatment, and senior, and print term, logit_est, probit_est, probit_x_1.6 (1.6 * probit_est), and ratio (logit_est / probit_est) rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: accounting-for-overdispersion-with-negative-binomial-regression-4-answer
+#| echo: true
+roaches_bin <- as_tibble(roaches) |>
+  mutate(
+    any_roaches = as.integer(y > 0),
+    log_roach_c = log1p(roach1) - mean(log1p(roach1))
+  )
+m_logit <- glm(any_roaches ~ log_roach_c + treatment + senior, family = binomial(link = "logit"), data = roaches_bin)
+m_probit <- glm(any_roaches ~ log_roach_c + treatment + senior, family = binomial(link = "probit"), data = roaches_bin)
+tibble(
+  term = names(coef(m_logit)),
+  logit_est = round(unname(coef(m_logit)), 2),
+  probit_est = round(unname(coef(m_probit)), 2),
+  probit_x_1.6 = round(1.6 * unname(coef(m_probit)), 2),
+  ratio = round(unname(coef(m_logit) / coef(m_probit)), 2)
+)
+```
+
+###
+
+Probit regression $\Pr(y_i = 1) = \Phi(X_i \beta)$ assumes unit-normal latent errors ($\text{SD} = 1$) whereas logistic regression assumes unit-logistic latent errors ($\text{SD} = \pi / \sqrt{3} \approx 1.81$, closely matching a normal curve with $\text{SD} \approx 1.6$), so scaling `probit_est` by `1.6` (`1.43`, `0.69`, `-0.72`, `-0.63`) closely tracks `logit_est` (`1.62`, `0.75`, `-0.85`, `-0.69`). In constructive choice models and two-part hurdle regressions, that binary equation captures whether latent infestation propensity crosses zero before modeling positive severity.
+
+### Exercise 5
+
+Extend that latent-threshold view to **ordered categorical regression** by grouping `roaches$y` into three ranked infestation tiers: `"None (0)"` (`y == 0`), `"Moderate (1-20)"` (`1 <= y <= 20`), and `"Heavy (21+)"` (`y > 20`). Replace the code in that chunk to fit a proportional-odds ordered logistic model (from **MASS**, with `Hess = TRUE`) predicting ordered `severity` from `roach100` (`roach1 / 100`), `treatment`, and `senior`, displaying `term`, `coef.type`, `estimate`, and `std.error` rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: accounting-for-overdispersion-with-negative-binomial-regression-5
+#| echo: false
+learnr2::question(
+  "Extend that latent-threshold view to ordered categorical regression by grouping roaches$y into three ranked infestation tiers: \"None (0)\" (y == 0), \"Moderate (1-20)\" (1 <= y <= 20), and \"Heavy (21+)\" (y > 20). Replace the code in that chunk to fit a proportional-odds ordered logistic model (from MASS, with Hess = TRUE) predicting ordered severity from roach100 (roach1 / 100), treatment, and senior, displaying term, coef.type, estimate, and std.error rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: accounting-for-overdispersion-with-negative-binomial-regression-5-answer
+#| echo: true
+as_tibble(roaches) |>
+  mutate(
+    roach100 = roach1 / 100,
+    severity = case_when(
+      y == 0 ~ "None (0)",
+      y <= 20 ~ "Moderate (1-20)",
+      TRUE ~ "Heavy (21+)"
+    ) |> factor(levels = c("None (0)", "Moderate (1-20)", "Heavy (21+)"), ordered = TRUE)
+  ) |>
+  polr(severity ~ roach100 + treatment + senior, data = _, Hess = TRUE) |>
+  tidy() |>
+  select(term, coef.type, estimate, std.error) |>
+  mutate(across(where(is.numeric), ~ round(.x, 2)))
+```
+
+###
+
+Ordered logistic regression places a continuous latent score $z_i = X_i \beta + \epsilon_i$ across increasing cutpoints (`c_1|2 = -0.71` separating `"None (0)"` from `"Moderate (1-20)"`, and `c_2|3 = 1.36` separating `"Moderate (1-20)"` from `"Heavy (21+)"`), so pest management (`-0.56`, `std.error = 0.25`) shifts apartments downward across both severity thresholds simultaneously. When numeric counts and exposure windows are observed directly, however, negative binomial count regression retains full quantitative resolution without arbitrary bin boundaries.
+
+### Exercise 6
+
+Fit the Bayesian negative binomial model (`neg_binomial_2` with log link) on `roaches` in **rstanarm**. Replace the code in that chunk to create `roach100 = roach1 / 100`, fit `y` on `roach100`, `treatment`, and `senior` with offset `log(exposure2)` (using `2` chains, `1,000` iterations, `refresh = 0`, and seed `1`), save the model as `fit_nb`, and print `fit_nb` to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: accounting-for-overdispersion-with-negative-binomial-regression-6
+#| echo: false
+learnr2::question(
+  "Fit the Bayesian negative binomial model (neg_binomial_2 with log link) on roaches in rstanarm. Replace the code in that chunk to create roach100 = roach1 / 100, fit y on roach100, treatment, and senior with offset log(exposure2) (using 2 chains, 1,000 iterations, refresh = 0, and seed 1), save the model as fit_nb, and print fit_nb to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: accounting-for-overdispersion-with-negative-binomial-regression-6-answer
+#| echo: true
+fit_nb <- as_tibble(roaches) |>
+  mutate(roach100 = roach1 / 100) |>
+  stan_glm(
+    y ~ roach100 + treatment + senior,
+    family = neg_binomial_2(link = "log"),
+    offset = log(exposure2),
+    data = _,
+    chains = 2,
+    iter = 1000,
+    refresh = 0,
+    seed = 1
+  )
+print(fit_nb, digits = 2)
+```
+
+###
+
+Posterior medians (`(Intercept) = 2.85`, `roach100 = 1.31`, `treatment = -0.78`, `senior = -0.32`) and `reciprocal_dispersion = 0.27` (`MAD_SD = 0.03`) match classical `glm.nb()` while propagating joint posterior uncertainty across all five parameters. Notice that `roach100` carries a `MAD_SD` of `0.24` (`1.5` times the classical asymptotic `0.16` standard error) because finite-sample skewness in $\phi$ widens tail uncertainty for extreme-baseline apartments.
+
+### Exercise 7
+
+Keep `fit_nb` in place and start a **new** chunk directly below it with `#| warning: false` (since `14` extreme apartments trigger high Pareto-$k$ warnings on the misspecified Poisson model) to compare `fit_nb` and `fit_pois` via leave-one-out cross-validation in **loo**. Display `model` (`"Neg. binomial"` vs `"Poisson"`), `elpd_loo`, `se`, `p_loo`, `elpd_diff` (all rounded to whole integers), and `bad_k` (count of apartments with Pareto $k > 0.7$). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: accounting-for-overdispersion-with-negative-binomial-regression-7
+#| echo: false
+learnr2::question(
+  "Keep fit_nb in place and start a new chunk directly below it with #| warning: false (since 14 extreme apartments trigger high Pareto-k warnings on the misspecified Poisson model) to compare fit_nb and fit_pois via leave-one-out cross-validation in loo. Display model (\"Neg. binomial\" vs \"Poisson\"), elpd_loo, se, p_loo, elpd_diff (all rounded to whole integers), and bad_k (count of apartments with Pareto k > 0.7). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: accounting-for-overdispersion-with-negative-binomial-regression-7-answer
+#| echo: true
+#| warning: false
+loo_pois <- loo(fit_pois)
+loo_nb <- loo(fit_nb)
+comp <- loo_compare(loo_pois, loo_nb)
+tibble(
+  model = c("Neg. binomial", "Poisson"),
+  elpd_loo = round(c(loo_nb$estimates["elpd_loo", "Estimate"], loo_pois$estimates["elpd_loo", "Estimate"]), 0),
+  se = round(c(loo_nb$estimates["elpd_loo", "SE"], loo_pois$estimates["elpd_loo", "SE"]), 0),
+  p_loo = round(c(loo_nb$estimates["p_loo", "Estimate"], loo_pois$estimates["p_loo", "Estimate"]), 0),
+  elpd_diff = round(comp[, "elpd_diff"], 0),
+  bad_k = c(sum(loo_nb$diagnostics$pareto_k > 0.7), sum(loo_pois$diagnostics$pareto_k > 0.7))
+)
+```
+
+###
+
+Allowing overdispersion improves expected out-of-sample log predictive density by `5,344` points (`elpd_loo = -895` with `se = 38` vs `-6,239` with `se = 725`), more than seven times the comparison standard error (`707`). Under Poisson, leaving out a single high-count apartment shifts the posterior so violently that `p_loo` balloons to `310` effective parameters (`14` apartments with $k > 0.7$), whereas `fit_nb` stays well-behaved at `p_loo = 6` (`bad_k = 0`) for its `5` parameters.
+
+### Exercise 8
+
+Check whether `fit_nb` resolves the zero-roach failure uncovered in Topic 1. Replace the code in that last chunk (removing `#| warning: false`) to set `set.seed(1)`, draw `1,000` posterior predictive datasets from both `fit_pois` and `fit_nb`, compute each replicated dataset's zero fraction (`y == 0`), and display `model`, `obs_zero`, `q10`, `median`, `q90`, and `max` rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: accounting-for-overdispersion-with-negative-binomial-regression-8
+#| echo: false
+learnr2::question(
+  "Check whether fit_nb resolves the zero-roach failure uncovered in Topic 1. Replace the code in that last chunk (removing #| warning: false) to set set.seed(1), draw 1,000 posterior predictive datasets from both fit_pois and fit_nb, compute each replicated dataset's zero fraction (y == 0), and display model, obs_zero, q10, median, q90, and max rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: accounting-for-overdispersion-with-negative-binomial-regression-8-answer
+#| echo: true
+set.seed(1)
+yrep_pois <- posterior_predict(fit_pois)
+yrep_nb <- posterior_predict(fit_nb)
+bind_rows(
+  tibble(model = "Poisson", zero_prop = rowMeans(yrep_pois == 0)),
+  tibble(model = "Neg. binomial", zero_prop = rowMeans(yrep_nb == 0))
+) |>
+  summarize(
+    obs_zero = round(mean(roaches$y == 0), 3),
+    q10 = round(quantile(zero_prop, 0.10), 3),
+    median = round(median(zero_prop), 3),
+    q90 = round(quantile(zero_prop, 0.90), 3),
+    max = round(max(zero_prop), 3),
+    .by = model
+  )
+```
+
+###
+
+Negative binomial replications place their `80%` interval for the zero fraction at `[0.290, 0.385]` (`median = 0.336`, `max = 0.477`), squarely bracketing the empirical `0.359` zero share without needing a separate zero-inflation term just to produce zeros. By contrast, `90%` of Poisson replications stay at or below `0.004` (`1` zero apartment out of `262`).
+
+### Exercise 9
+
+Test a second posterior predictive summary — extreme upper-tail counts — to uncover where even `fit_nb` strains against reality. Replace the code in that last chunk to set `set.seed(1)`, simulate `1,000` replicated datasets from `fit_nb`, compute each replication's `90th` percentile, `99th` percentile, and maximum apartment count, and print `statistic`, `observed`, `rep_q10`, `rep_median`, `rep_q90`, and `rep_max_ever` rounded to whole numbers. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: accounting-for-overdispersion-with-negative-binomial-regression-9
+#| echo: false
+learnr2::question(
+  "Test a second posterior predictive summary — extreme upper-tail counts — to uncover where even fit_nb strains against reality. Replace the code in that last chunk to set set.seed(1), simulate 1,000 replicated datasets from fit_nb, compute each replication's 90th percentile, 99th percentile, and maximum apartment count, and print statistic, observed, rep_q10, rep_median, rep_q90, and rep_max_ever rounded to whole numbers. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: accounting-for-overdispersion-with-negative-binomial-regression-9-answer
+#| echo: true
+set.seed(1)
+yrep_nb <- posterior_predict(fit_nb)
+tibble(
+  statistic = c("90th percentile", "99th percentile", "Maximum count"),
+  observed = round(c(quantile(roaches$y, 0.90), quantile(roaches$y, 0.99), max(roaches$y)), 0),
+  rep_q10 = round(c(
+    quantile(apply(yrep_nb, 1, quantile, 0.90), 0.10),
+    quantile(apply(yrep_nb, 1, quantile, 0.99), 0.10),
+    quantile(apply(yrep_nb, 1, max), 0.10)
+  ), 0),
+  rep_median = round(c(
+    median(apply(yrep_nb, 1, quantile, 0.90)),
+    median(apply(yrep_nb, 1, quantile, 0.99)),
+    median(apply(yrep_nb, 1, max))
+  ), 0),
+  rep_q90 = round(c(
+    quantile(apply(yrep_nb, 1, quantile, 0.90), 0.90),
+    quantile(apply(yrep_nb, 1, quantile, 0.99), 0.90),
+    quantile(apply(yrep_nb, 1, max), 0.90)
+  ), 0),
+  rep_max_ever = c(
+    round(max(apply(yrep_nb, 1, quantile, 0.90)), 0),
+    round(max(apply(yrep_nb, 1, quantile, 0.99)), 0),
+    max(yrep_nb)
+  )
+)
+```
+
+###
+
+While `fit_nb` matches the `90th` percentile well (`observed = 77` inside `[46, 84]`), its replicated `Maximum count` has median `3,866`, `90th` percentile `25,072`, and an extreme single draw of `785,433` roaches against an observed ceiling of `357` (because physical trap capacity and exponential extrapolation at `roach1 = 450` compound heavy $\phi = 0.27$ tails). In Chapter 15's extensions beyond standard GLMs, a *zero-inflated negative binomial* mixture separates truly roach-free apartments ($S_i = 0$) from infested ones ($S_i = 1$) so $\phi$ need not stretch quite so far into the upper tail.
+
+### Exercise 10
+
+Compare expected roach rates against individual-apartment predictive count intervals across baseline infestation levels (`roach1` of `0`, `50`, and `150` in non-senior apartments `senior = 0` with unit exposure `exposure2 = 1`, passing `offset = log(exposure2)` explicitly when predicting on new profiles). Replace the code in that last chunk (`set.seed(1)`) to report `roach1`, `group` (`"Control"` vs `"Treated"`), posterior median expected rate `mean_med` (`1` decimal place), and posterior predictive count `pred_med`, `pred_q10`, and `pred_q90` (whole numbers). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: accounting-for-overdispersion-with-negative-binomial-regression-10
+#| echo: false
+learnr2::question(
+  "Compare expected roach rates against individual-apartment predictive count intervals across baseline infestation levels (roach1 of 0, 50, and 150 in non-senior apartments senior = 0 with unit exposure exposure2 = 1, passing offset = log(exposure2) explicitly when predicting on new profiles). Replace the code in that last chunk (set.seed(1)) to report roach1, group (\"Control\" vs \"Treated\"), posterior median expected rate mean_med (1 decimal place), and posterior predictive count pred_med, pred_q10, and pred_q90 (whole numbers). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: accounting-for-overdispersion-with-negative-binomial-regression-10-answer
+#| echo: true
+set.seed(1)
+grid_nb <- expand_grid(roach1 = c(0, 50, 150), treatment = c(0L, 1L)) |>
+  mutate(roach100 = roach1 / 100, senior = 0L, exposure2 = 1)
+epred_nb <- posterior_epred(fit_nb, newdata = grid_nb, offset = log(grid_nb$exposure2))
+ppred_nb <- posterior_predict(fit_nb, newdata = grid_nb, offset = log(grid_nb$exposure2))
+grid_nb |>
+  mutate(
+    group = if_else(treatment == 1L, "Treated", "Control"),
+    mean_med = round(apply(epred_nb, 2, median), 1),
+    pred_med = round(apply(ppred_nb, 2, median), 0),
+    pred_q10 = round(apply(ppred_nb, 2, quantile, 0.10), 0),
+    pred_q90 = round(apply(ppred_nb, 2, quantile, 0.90), 0)
+  ) |>
+  select(roach1, group, mean_med, pred_med, pred_q10, pred_q90)
+```
+
+###
+
+At `roach1 = 50` baseline roaches, pest management cuts the expected group average (`mean_med`) more than in half from `33.1` to `15.2` roaches, yet right-skewed overdispersion pulls single-apartment median counts down to `8` and `3` while `80%` predictive count intervals span `0` to `111` in controls and `0` to `46` under treatment. Distinguishing group-mean expectations from skewed unit-level count intervals is essential whenever advising building managers what any single apartment might experience.
+
+### Exercise 11
+
+Build a rough posterior predictive calibration plot comparing `fit_pois` and `fit_nb` across five count categories (`"0"`, `"1-5"`, `"6-25"`, `"26-100"`, `"101+"`). Replace the code in that last chunk to set `set.seed(1)`, compute the proportion of apartments falling into each category across `1,000` replications from both models alongside observed `roaches$y`, and plot dodged `90%` predictive point-ranges (`5th` to `95th` percentiles around the median) colored by model with black points for the observed shares. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: accounting-for-overdispersion-with-negative-binomial-regression-11
+#| echo: false
+learnr2::question(
+  "Build a rough posterior predictive calibration plot comparing fit_pois and fit_nb across five count categories (\"0\", \"1-5\", \"6-25\", \"26-100\", \"101+\"). Replace the code in that last chunk to set set.seed(1), compute the proportion of apartments falling into each category across 1,000 replications from both models alongside observed roaches$y, and plot dodged 90% predictive point-ranges (5th to 95th percentiles around the median) colored by model with black points for the observed shares. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: accounting-for-overdispersion-with-negative-binomial-regression-11-answer
+#| echo: true
+#| fig-alt: "Point-and-interval chart across five roach count bins (0, 1-5, 6-25, 26-100, and 101+) comparing black observed apartment proportions against colored 90% posterior predictive intervals from Negative Binomial and Poisson regressions. Negative Binomial intervals cover the black observed point in all five bins, whereas Poisson intervals miss every bin, predicting near 0% at 0 roaches and roughly 70% at 6-25 roaches."
+set.seed(1)
+yrep_pois <- posterior_predict(fit_pois)
+yrep_nb <- posterior_predict(fit_nb)
+bins <- c("0", "1-5", "6-25", "26-100", "101+")
+bin_share <- function(v) {
+  as.numeric(prop.table(table(cut(v, c(-Inf, 0, 5, 25, 100, Inf), labels = bins))))
+}
+obs_s <- bin_share(roaches$y)
+pois_s <- t(apply(yrep_pois, 1, bin_share))
+nb_s <- t(apply(yrep_nb, 1, bin_share))
+
+bind_rows(
+  tibble(
+    bin = factor(bins, levels = bins),
+    model = "Poisson",
+    obs = obs_s,
+    med = apply(pois_s, 2, median),
+    q05 = apply(pois_s, 2, quantile, 0.05),
+    q95 = apply(pois_s, 2, quantile, 0.95)
+  ),
+  tibble(
+    bin = factor(bins, levels = bins),
+    model = "Negative Binomial",
+    obs = obs_s,
+    med = apply(nb_s, 2, median),
+    q05 = apply(nb_s, 2, quantile, 0.05),
+    q95 = apply(nb_s, 2, quantile, 0.95)
+  )
+) |>
+  ggplot(aes(x = bin, y = med, color = model)) +
+  geom_pointrange(
+    aes(ymin = q05, ymax = q95),
+    position = position_dodge(width = 0.4)
+  ) +
+  geom_point(aes(y = obs), color = "black", size = 2.5)
+```
+
+###
+
+Placing both models' `90%` predictive intervals next to the empirical shares across all five count bins summarizes the entire diagnostic story at once: Poisson misses `5` out of `5` bins (`0%` at `0` and `70%` piled into `6-25`), whereas Negative Binomial captures `5` out of `5` observed proportions.
+
+### Exercise 12
+
+Polish that five-bin posterior predictive comparison into a publication-ready graphic. Format the y-axis as whole-number percentages, map `"Negative Binomial"` and `"Poisson"` `90%` intervals to distinct colors alongside a labeled diamond marker for `"Observed Apartments"`, apply a minimal theme with the legend on top, and add a declarative title, a takeaway subtitle stating how negative binomial intervals cover all `5` bins while Poisson misses every bin, clear axis labels, and a source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: accounting-for-overdispersion-with-negative-binomial-regression-12
+#| echo: false
+learnr2::question(
+  "Polish that five-bin posterior predictive comparison into a publication-ready graphic. Format the y-axis as whole-number percentages, map \"Negative Binomial\" and \"Poisson\" 90% intervals to distinct colors alongside a labeled diamond marker for \"Observed Apartments\", apply a minimal theme with the legend on top, and add a declarative title, a takeaway subtitle stating how negative binomial intervals cover all 5 bins while Poisson misses every bin, clear axis labels, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: accounting-for-overdispersion-with-negative-binomial-regression-12-answer
+#| echo: true
+#| fig-alt: "Point-range calibration plot of percentage share of apartments across five trapped roach categories (0, 1-5, 6-25, 26-100, and 101+) comparing dark diamonds for Observed Apartments against blue 90% predictive intervals for Negative Binomial and red 90% intervals for Poisson. Blue Negative Binomial intervals contain every observed share from 35.9% at 0 roaches to 8.8% at 101+, whereas red Poisson intervals miss all five bins and concentrate 70.2% of apartments in 6-25 roaches."
+set.seed(1)
+yrep_pois <- posterior_predict(fit_pois)
+yrep_nb <- posterior_predict(fit_nb)
+bins <- c("0", "1-5", "6-25", "26-100", "101+")
+bin_share <- function(v) {
+  as.numeric(prop.table(table(cut(v, c(-Inf, 0, 5, 25, 100, Inf), labels = bins))))
+}
+obs_s <- bin_share(roaches$y)
+pois_s <- t(apply(yrep_pois, 1, bin_share))
+nb_s <- t(apply(yrep_nb, 1, bin_share))
+
+cal_df <- bind_rows(
+  tibble(
+    bin = factor(bins, levels = bins),
+    model = "Poisson",
+    obs = obs_s,
+    med = apply(pois_s, 2, median),
+    q05 = apply(pois_s, 2, quantile, 0.05),
+    q95 = apply(pois_s, 2, quantile, 0.95)
+  ),
+  tibble(
+    bin = factor(bins, levels = bins),
+    model = "Negative Binomial",
+    obs = obs_s,
+    med = apply(nb_s, 2, median),
+    q05 = apply(nb_s, 2, quantile, 0.05),
+    q95 = apply(nb_s, 2, quantile, 0.95)
+  )
+)
+
+cal_df |>
+  ggplot(aes(x = bin)) +
+  geom_pointrange(
+    aes(y = med, ymin = q05, ymax = q95, color = model),
+    position = position_dodge(width = 0.45),
+    linewidth = 0.8,
+    size = 0.55
+  ) +
+  geom_point(
+    data = distinct(cal_df, bin, obs),
+    aes(y = obs, shape = "Observed Apartments"),
+    color = "#1a202c",
+    size = 3
+  ) +
+  scale_y_continuous(labels = label_percent(accuracy = 1)) +
+  scale_color_manual(
+    values = c(
+      "Negative Binomial" = "#2b6cb0",
+      "Poisson" = "#c53030"
+    )
+  ) +
+  scale_shape_manual(values = c("Observed Apartments" = 18)) +
+  theme_minimal() +
+  theme(legend.position = "top") +
+  labs(
+    title = "Observed vs. Posterior Predictive Roach Count Categories",
+    subtitle = "Negative binomial 90% intervals cover all 5 count bins, whereas Poisson misses every bin\nand concentrates 70% of apartments into 6-25 roaches",
+    x = "Trapped Roaches per Apartment",
+    y = "Share of Apartments",
+    color = "90% Predictive Interval:",
+    shape = NULL,
+    caption = "Source: Urban apartment pest-management study (Gelman, Hill & Vehtari, 2020, n = 262 apartments, 1,000 posterior draws)"
+  )
+```
+
+###
+
+Generalized linear models succeed or fail on their *data distribution* just as much as their link function: moving from Poisson to negative binomial (`phi = 0.27`) leaves the log-linear rate structure intact while transforming uncalibrated point intervals and missed zeros into honest uncertainty bounds.
+
+## Summary
+
+This tutorial covered Chapter 15: Other Generalized Linear Models from [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/) by Andrew Gelman, Jennifer Hill & Aki Vehtari. You have learned how generalized linear models extend linear predictors through link functions and discrete probability distributions by fitting Poisson and overdispersed negative binomial count regressions, incorporating exposure offsets, and diagnosing model fit with posterior predictive simulations and leave-one-out cross-validation.
+
+For foundational and applied treatments of these models, see John Nelder and Robert Wedderburn's `1972` *Journal of the Royal Statistical Society* paper [*Generalized Linear Models*](https://doi.org/10.2307/2344614) and the [**rstanarm** count-data regression vignette](https://mc-stan.org/rstanarm/articles/count.html).
+
+### Exercise 1
+
+Render one last time. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://github.com/your-github-username/other-glms/blob/main/analysis.qmd`.
+
+###
+
+Your finished Quarto analysis contrasts non-overdispersed Poisson regression (`dispersion_ratio = 65.4`, `<0.8%` simulated zeros, `elpd_loo = -6,239`) against overdispersed negative binomial regression (`phi = 0.27`, `80%` simulated zero interval `[29.0%, 38.5%]` around observed `35.9%`, `elpd_loo = -895`) across `262` urban apartments.
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd Paste the URL of your published page.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://your-github-username.github.io/other-glms/`.
+
+###
+
+The next tutorial, "Design and Sample Size Decisions," uses fake-data simulation and retrodesign calculations to evaluate statistical power, Type M exaggeration, and Type S sign errors before collecting data.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "other-glms")
+```

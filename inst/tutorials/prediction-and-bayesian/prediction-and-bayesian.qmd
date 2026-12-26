@@ -1,0 +1,1330 @@
+---
+title: "Prediction and Bayesian Inference"
+subtitle: "Posterior simulation, predictive intervals, and Bayesian shrinkage with informative priors."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 9
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(tidyverse)
+library(rstanarm)
+library(broom)
+library(broom.mixed)
+library(scales)
+
+dir.create("data", showWarnings = FALSE)
+hibbs_src <- system.file("tutorials", "overview", "data", "hibbs.csv", package = "gelman.regression")
+if (!nzchar(hibbs_src)) {
+  hibbs_src <- "../overview/data/hibbs.csv"
+}
+file.copy(hibbs_src, "data/hibbs.csv", overwrite = TRUE)
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers Chapter 9: Prediction and Bayesian Inference from [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/) by [Andrew Gelman](https://sites.stat.columbia.edu/gelman/), Jennifer Hill, and Aki Vehtari. You will learn how to propagate parameter and residual uncertainty through posterior predictive simulations and how prior distributions shrink noisy regression estimates toward plausible ranges.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `prediction-and-bayesian`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"Prediction and Bayesian Inference"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named prediction-and-bayesian. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"Prediction and Bayesian Inference\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+Bayesian regression extends classical point estimation across three distinct stages: drawing posterior parameter simulations, propagating parameter and individual-level variation into probabilistic forecasts, and synthesizing external evidence with local data through prior distributions. Working directly with simulation draws eliminates fragile textbook variance approximations whenever models or derived quantities turn nonlinear.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads **[tidyverse](https://www.tidyverse.org/)**, **[rstanarm](https://mc-stan.org/rstanarm/)**, **[broom](https://broom.tidymodels.org/)**, **[broom.mixed](https://bbolker.github.io/broom.mixed/)**, and **[scales](https://scales.r-lib.org/)**, with `#| message: false` so startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads tidyverse, rstanarm, broom, broom.mixed, and scales, with #| message: false so startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(tidyverse)
+library(rstanarm)
+library(broom)
+library(broom.mixed)
+library(scales)
+```
+
+###
+
+Attaching **tidyverse** loads **[readr](https://readr.tidyverse.org/)**, **[dplyr](https://dplyr.tidyverse.org/)**, **[tidyr](https://tidyr.tidyverse.org/)**, **[purrr](https://purrr.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)** for summarizing posterior matrices and graphing predictive ribbons, while **broom** and **broom.mixed** tidy classical and Bayesian model fits. Under the hood, **rstanarm** runs Hamiltonian Monte Carlo sampling on precompiled Stan models and connects directly to **[loo](https://mc-stan.org/loo/)** for out-of-sample evaluation.
+
+### Exercise 3
+
+Create a `data` directory at the top level of the `prediction-and-bayesian` repo.
+
+In the bash Terminal, run `ls`. CP/CR.
+
+```{r}
+#| label: introduction-3
+#| echo: false
+learnr2::question(
+  "Create a data directory at the top level of the prediction-and-bayesian repo. In the bash Terminal, run ls. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+prediction-and-bayesian $ ls
+analysis.html  analysis.qmd  data
+```
+
+###
+
+Distinguishing group-average predictions from individual predictions determines how much uncertainty remains as sample sizes grow. Collecting millions of rows shrinks uncertainty around the population regression line $\text{E}[y \mid x]$ toward zero at rate $1/\sqrt{n}$, yet forecast uncertainty for one future outcome $y_{\text{new}}$ never drops below the irreducible residual standard deviation $\sigma$.
+
+## Propagating uncertainty in election forecasts
+
+Forecasting presidential elections from personal income growth illustrates the hierarchy from a single point forecast up to full posterior predictive intervals. This section fits a Bayesian regression on `16` U.S. presidential elections (`1952`–`2012`) and uses posterior simulation draws to contrast narrow uncertainty around the expected line against wide uncertainty for a single election.
+
+### Exercise 1
+
+Download `hibbs.csv` from `https://github.com/learnr2-tutorials/gelman.regression/raw/refs/heads/main/inst/tutorials/overview/data/hibbs.csv` into your `data/` directory.
+
+In the bash Terminal, run `ls data`. CP/CR.
+
+```{r}
+#| label: propagating-uncertainty-in-election-forecasts-1
+#| echo: false
+learnr2::question(
+  "Download hibbs.csv from https://github.com/learnr2-tutorials/gelman.regression/raw/refs/heads/main/inst/tutorials/overview/data/hibbs.csv into your data/ directory. In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+prediction-and-bayesian $ ls data
+hibbs.csv
+```
+
+###
+
+Compiled by political scientist Douglas Hibbs, `hibbs.csv` pairs cumulative real per-capita personal income growth (`growth`, in percentage points) with the White House party's share of the two-party popular vote (`vote`) across `16` postwar U.S. presidential contests.
+
+### Exercise 2
+
+Add a new chunk to `analysis.qmd` that reads `data/hibbs.csv` without column-type messages and prints all `16` elections ordered from lowest to highest `growth`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: propagating-uncertainty-in-election-forecasts-2
+#| echo: false
+learnr2::question(
+  "Add a new chunk to analysis.qmd that reads data/hibbs.csv without column-type messages and prints all 16 elections ordered from lowest to highest growth. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: propagating-uncertainty-in-election-forecasts-2-answer
+#| echo: true
+read_csv("data/hibbs.csv", show_col_types = FALSE) |>
+  arrange(growth) |>
+  print(n = 16)
+```
+
+###
+
+Incumbent-party vote share climbs strongly from recessionary `1980` (`Carter` at `44.7%` under `-0.39%` growth) and `2008` (`McCain` at `46.3%` under `0.10%` growth) to booming `1984` (`Reagan` at `59.2%` under `3.86%` growth) and `1964` (`Johnson` at `61.3%` under `4.21%` growth). Even so, wartime contests like `1952` (`44.6%` at `2.40%` growth) and `1968` (`49.6%` at `3.02%` growth) sit far below neighboring high-growth years.
+
+### Exercise 3
+
+Replace the code in that chunk so it saves `data/hibbs.csv` into `hibbs`, fits a Bayesian linear regression `fit_hibbs` of `vote` on `growth` with **rstanarm** (`2` chains, `1,000` iterations, `refresh = 0`, `seed = 1`), and prints `fit_hibbs` to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: propagating-uncertainty-in-election-forecasts-3
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so it saves data/hibbs.csv into hibbs, fits a Bayesian linear regression fit_hibbs of vote on growth with rstanarm (2 chains, 1,000 iterations, refresh = 0, seed = 1), and prints fit_hibbs to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: propagating-uncertainty-in-election-forecasts-3-answer
+#| echo: true
+hibbs <- read_csv("data/hibbs.csv", show_col_types = FALSE)
+
+fit_hibbs <- stan_glm(
+  vote ~ growth,
+  data = hibbs,
+  chains = 2,
+  iter = 1000,
+  refresh = 0,
+  seed = 1
+)
+
+print(fit_hibbs, digits = 2)
+```
+
+###
+
+Two chains of `1,000` iterations each discard the first `500` warmup steps and retain `1,000` post-warmup draws of `(Intercept)`, `growth`, and `sigma`. Rather than reporting classical standard errors from asymptotic curvature, **rstanarm** summarizes each column by its posterior `Median` (`46.20`, `3.05`, and `3.85`) and scaled median absolute deviation `MAD_SD` (`1.67`, `0.71`, and `0.77`), which resists heavy tails in small samples.
+
+### Exercise 4
+
+Remove `print(fit_hibbs, digits = 2)` from that model chunk so `hibbs` and `fit_hibbs` stay stored silently, then add a new working chunk below it that converts `fit_hibbs` into a matrix of posterior draws and summarizes each parameter (`(Intercept)`, `growth`, `sigma`) by `n_draws`, `median`, `mad_sd`, `q05`, and `q95`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: propagating-uncertainty-in-election-forecasts-4
+#| echo: false
+learnr2::question(
+  "Remove print(fit_hibbs, digits = 2) from that model chunk so hibbs and fit_hibbs stay stored silently, then add a new working chunk below it that converts fit_hibbs into a matrix of posterior draws and summarizes each parameter ((Intercept), growth, sigma) by n_draws, median, mad_sd, q05, and q95. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: propagating-uncertainty-in-election-forecasts-4-answer
+#| echo: true
+as.matrix(fit_hibbs) |>
+  as_tibble() |>
+  pivot_longer(everything(), names_to = "parameter", values_to = "draw") |>
+  summarize(
+    n_draws = n(),
+    median = median(draw),
+    mad_sd = mad(draw),
+    q05 = quantile(draw, 0.05),
+    q95 = quantile(draw, 0.95),
+    .by = parameter
+  )
+```
+
+###
+
+Computing `median()` and `mad()` directly across the `1,000` rows reproduces `46.2` (`mad_sd = 1.67`), `3.05` (`mad_sd = 0.708`), and `3.85` (`mad_sd = 0.772`) from the printed summary while exposing asymmetric `90%` intervals like `[2.92, 5.47]` for `sigma`. Notice too that `(Intercept)` and `growth` covary negatively across draws because tilting a line steeper through positive `growth` values pulls its zero-growth intercept downward.
+
+### Exercise 5
+
+Propagate posterior uncertainty to a nonlinear ratio of coefficients. Replace the code in the working chunk to compute `breakeven_growth = (50 - (Intercept)) / growth` across all `1,000` posterior draws of `fit_hibbs`—the income growth rate where expected vote share crosses `50%`—and summarize `n_draws`, `median`, `mad_sd`, `q05`, `q95`, and `prob_positive` (the proportion of draws above `0`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: propagating-uncertainty-in-election-forecasts-5
+#| echo: false
+learnr2::question(
+  "Propagate posterior uncertainty to a nonlinear ratio of coefficients. Replace the code in the working chunk to compute breakeven_growth = (50 - (Intercept)) / growth across all 1,000 posterior draws of fit_hibbs---the income growth rate where expected vote share crosses 50%---and summarize n_draws, median, mad_sd, q05, q95, and prob_positive (the proportion of draws above 0). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: propagating-uncertainty-in-election-forecasts-5-answer
+#| echo: true
+as.matrix(fit_hibbs) |>
+  as_tibble() |>
+  mutate(breakeven_growth = (50 - `(Intercept)`) / growth) |>
+  summarize(
+    n_draws = n(),
+    median = median(breakeven_growth),
+    mad_sd = mad(breakeven_growth),
+    q05 = quantile(breakeven_growth, 0.05),
+    q95 = quantile(breakeven_growth, 0.95),
+    prob_positive = mean(breakeven_growth > 0)
+  )
+```
+
+###
+
+An incumbent party needs `1.25%` annual real income growth (`mad_sd = 0.376`, `90%` interval `[0.423%, 1.79%]`) for its expected popular vote to reach `50%`, with `98.2%` posterior probability that positive growth is required. Dividing draw-by-draw automatically accounts for the joint correlation between intercept and slope without delta-method Taylor expansions.
+
+### Exercise 6
+
+Compare the four **rstanarm** prediction tools at `growth = 2`. Replace the code in the working chunk (setting `set.seed(1)` first) to evaluate `predict()`, `posterior_linpred()`, `posterior_epred()`, and `posterior_predict()` from `fit_hibbs` at a single row `growth = 2`, summarizing each output vector in a four-row tibble with `method`, `n_values`, `median`, `mad_sd`, `q05`, `q95`, and `prob_majority` (share of values above `50`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: propagating-uncertainty-in-election-forecasts-6
+#| echo: false
+learnr2::question(
+  "Compare the four rstanarm prediction tools at growth = 2. Replace the code in the working chunk (setting set.seed(1) first) to evaluate predict(), posterior_linpred(), posterior_epred(), and posterior_predict() from fit_hibbs at a single row growth = 2, summarizing each output vector in a four-row tibble with method, n_values, median, mad_sd, q05, q95, and prob_majority (share of values above 50). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: propagating-uncertainty-in-election-forecasts-6-answer
+#| echo: true
+set.seed(1)
+new_2 <- tibble(growth = 2)
+
+tibble(
+  method = c(
+    "predict()",
+    "posterior_linpred()",
+    "posterior_epred()",
+    "posterior_predict()"
+  ),
+  draws = list(
+    as.numeric(predict(fit_hibbs, newdata = new_2)),
+    as.numeric(posterior_linpred(fit_hibbs, newdata = new_2)),
+    as.numeric(posterior_epred(fit_hibbs, newdata = new_2)),
+    as.numeric(posterior_predict(fit_hibbs, newdata = new_2))
+  )
+) |>
+  mutate(
+    n_values = map_int(draws, length),
+    median = map_dbl(draws, median),
+    mad_sd = map_dbl(draws, mad),
+    q05 = map_dbl(draws, ~ quantile(.x, 0.05)),
+    q95 = map_dbl(draws, ~ quantile(.x, 0.95)),
+    prob_majority = map_dbl(draws, ~ mean(.x > 50))
+  ) |>
+  select(-draws)
+```
+
+###
+
+All four functions center at `52.3%`, yet their spreads answer very different questions: `predict()` returns `1` uncertainty-free point estimate, `posterior_linpred()` and `posterior_epred()` coincide identically for identity-link Gaussian models (`mad_sd = 1.03`, `90%` interval `[50.7%, 54.0%]`), and `posterior_predict()` adds `sigma` shocks so single-election uncertainty nearly quadruples (`mad_sd = 4.05`, `[45.4%, 59.3%]`), dropping majority probability from `98.9%` to `71.4%`.
+
+### Exercise 7
+
+Check how line uncertainty and single-election forecast uncertainty change as `growth` moves away from the historical mean (`1.90%`). Replace the code in the working chunk (setting `set.seed(1)`) to evaluate `fit_hibbs` and an ordinary least-squares fit `lm(vote ~ growth, data = hibbs)` at `growth = c(-1, 0, 2, 4)`, printing `growth`, classical `analytic_se_line` and `sim_sd_line` (from `posterior_epred()`), and classical `analytic_se_pred` and `sim_sd_pred` (from `posterior_predict()`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: propagating-uncertainty-in-election-forecasts-7
+#| echo: false
+learnr2::question(
+  "Check how line uncertainty and single-election forecast uncertainty change as growth moves away from the historical mean (1.90%). Replace the code in the working chunk (setting set.seed(1)) to evaluate fit_hibbs and an ordinary least-squares fit lm(vote ~ growth, data = hibbs) at growth = c(-1, 0, 2, 4), printing growth, classical analytic_se_line and sim_sd_line (from posterior_epred()), and classical analytic_se_pred and sim_sd_pred (from posterior_predict()). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: propagating-uncertainty-in-election-forecasts-7-answer
+#| echo: true
+set.seed(1)
+ols_hibbs <- lm(vote ~ growth, data = hibbs)
+s_hat <- sigma(ols_hibbs)
+x_bar <- mean(hibbs$growth)
+ssx <- sum((hibbs$growth - x_bar)^2)
+grid_4 <- tibble(growth = c(-1, 0, 2, 4))
+
+ep_4 <- posterior_epred(fit_hibbs, newdata = grid_4)
+pp_4 <- posterior_predict(fit_hibbs, newdata = grid_4)
+
+grid_4 |>
+  mutate(
+    analytic_se_line = s_hat * sqrt(1 / nrow(hibbs) + (growth - x_bar)^2 / ssx),
+    sim_sd_line = apply(ep_4, 2, sd),
+    analytic_se_pred = s_hat * sqrt(1 + 1 / nrow(hibbs) + (growth - x_bar)^2 / ssx),
+    sim_sd_pred = apply(pp_4, 2, sd)
+  )
+```
+
+###
+
+Near the sample center `growth = 2%`, line uncertainty hits its minimum (`sim_sd_line = 1.04` vs `analytic_se_line = 0.944`), then more than doubles at `growth = -1%` (`2.33` vs `2.23`) because slope uncertainty pivots around `(x_bar, y_bar)`. Meanwhile, single-election spread (`sim_sd_pred` from `4.40` to `4.84`) exceeds classical plug-in formulas (`3.88` to `4.37`) slightly because Bayesian simulation integrates over uncertainty in `sigma` itself rather than fixing `s_hat = 3.76`.
+
+### Exercise 8
+
+Ahead of Election Day, economic growth is itself estimated noisily and revised months later by statistical agencies. Replace the code in the working chunk (setting `set.seed(1)`) to draw single-election vote forecasts directly from the posterior parameter draws of `fit_hibbs` when pre-election `growth` around `2.0%` has `growth_sd` equal to `0` (`"Exact (SD = 0.0%)"`), `0.3` (`"Moderate (SD = 0.3%)"`), and `0.8` (`"High (SD = 0.8%)"`), reporting `growth_uncertainty`, `growth_sd`, `median`, `mad_sd`, `q05`, `q95`, and `prob_majority`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: propagating-uncertainty-in-election-forecasts-8
+#| echo: false
+learnr2::question(
+  "Ahead of Election Day, economic growth is itself estimated noisily and revised months later by statistical agencies. Replace the code in the working chunk (setting set.seed(1)) to draw single-election vote forecasts directly from the posterior parameter draws of fit_hibbs when pre-election growth around 2.0% has growth_sd equal to 0 (\"Exact (SD = 0.0%)\"), 0.3 (\"Moderate (SD = 0.3%)\"), and 0.8 (\"High (SD = 0.8%)\"), reporting growth_uncertainty, growth_sd, median, mad_sd, q05, q95, and prob_majority. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: propagating-uncertainty-in-election-forecasts-8-answer
+#| echo: true
+set.seed(1)
+draws_df <- as_tibble(as.matrix(fit_hibbs))
+n_d <- nrow(draws_df)
+
+tibble(
+  growth_uncertainty = c("Exact (SD = 0.0%)", "Moderate (SD = 0.3%)", "High (SD = 0.8%)"),
+  growth_sd = c(0, 0.3, 0.8)
+) |>
+  mutate(
+    sim_vote = map(growth_sd, ~ {
+      g_sim <- rnorm(n_d, mean = 2.0, sd = .x)
+      rnorm(n_d, mean = draws_df$`(Intercept)` + draws_df$growth * g_sim, sd = draws_df$sigma)
+    }),
+    median = map_dbl(sim_vote, median),
+    mad_sd = map_dbl(sim_vote, mad),
+    q05 = map_dbl(sim_vote, ~ quantile(.x, 0.05)),
+    q95 = map_dbl(sim_vote, ~ quantile(.x, 0.95)),
+    prob_majority = map_dbl(sim_vote, ~ mean(.x > 50))
+  ) |>
+  select(-sim_vote)
+```
+
+###
+
+Propagating measurement uncertainty in `growth` leaves the median forecast near `52.3%` while widening `mad_sd` from `4.05` (`0.0%` input noise) to `4.23` (`0.3%` noise) and `4.72` (`0.8%` noise, `90%` interval `[44.3%, 60.3%]`). Adding one extra `rnorm()` line propagates predictor error effortlessly without deriving errors-in-variables forecast equations.
+
+### Exercise 9
+
+Generate a smooth grid of expected-line and single-election intervals across the full range of postwar growth. Replace the code in the working chunk (setting `set.seed(1)`) to evaluate `posterior_epred()` and `posterior_predict()` from `fit_hibbs` over `growth = seq(-2, 4.5, by = 0.25)`, computing `line_median`, `line_q05`, `line_q95`, `pred_q05`, and `pred_q95` at each grid point and displaying the `6` rows where `growth %in% c(-1, 0, 1, 2, 3, 4)`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: propagating-uncertainty-in-election-forecasts-9
+#| echo: false
+learnr2::question(
+  "Generate a smooth grid of expected-line and single-election intervals across the full range of postwar growth. Replace the code in the working chunk (setting set.seed(1)) to evaluate posterior_epred() and posterior_predict() from fit_hibbs over growth = seq(-2, 4.5, by = 0.25), computing line_median, line_q05, line_q95, pred_q05, and pred_q95 at each grid point and displaying the 6 rows where growth %in% c(-1, 0, 1, 2, 3, 4). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: propagating-uncertainty-in-election-forecasts-9-answer
+#| echo: true
+set.seed(1)
+pred_grid <- tibble(growth = seq(-2, 4.5, by = 0.25))
+ep_mat <- posterior_epred(fit_hibbs, newdata = pred_grid)
+pp_mat <- posterior_predict(fit_hibbs, newdata = pred_grid)
+
+pred_grid |>
+  mutate(
+    line_median = apply(ep_mat, 2, median),
+    line_q05 = apply(ep_mat, 2, quantile, probs = 0.05),
+    line_q95 = apply(ep_mat, 2, quantile, probs = 0.95),
+    pred_q05 = apply(pp_mat, 2, quantile, probs = 0.05),
+    pred_q95 = apply(pp_mat, 2, quantile, probs = 0.95)
+  ) |>
+  filter(growth %in% c(-1, 0, 1, 2, 3, 4))
+```
+
+###
+
+Across all `27` grid values (`1,000 x 27` simulation matrices), the `90%` interval for $\text{E}[\text{vote} \mid \text{growth} = 2\%]$ spans just `3.3` percentage points (`[50.7%, 54.0%]`), whereas the `90%` interval for one election at `2%` growth spans `14.2` points (`[45.4%, 59.6%]`). Even at booming `4%` growth, an incumbent's single-election `90%` band (`[51.5%, 65.9%]`) barely clears `50%` at its bottom edge.
+
+### Exercise 10
+
+Build a rough plot from that `growth = seq(-2, 4.5, by = 0.25)` simulation grid (`set.seed(1)`) layering a wide `90%` single-election predictive ribbon (`pred_q05` to `pred_q95`), a narrow `90%` expected-line ribbon (`line_q05` to `line_q95`), the posterior median line, a dashed horizontal line at `50`, and the `16` observed points from `hibbs`. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: propagating-uncertainty-in-election-forecasts-10
+#| echo: false
+learnr2::question(
+  "Build a rough plot from that growth = seq(-2, 4.5, by = 0.25) simulation grid (set.seed(1)) layering a wide 90% single-election predictive ribbon (pred_q05 to pred_q95), a narrow 90% expected-line ribbon (line_q05 to line_q95), the posterior median line, a dashed horizontal line at 50, and the 16 observed points from hibbs. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: propagating-uncertainty-in-election-forecasts-10-answer
+#| echo: true
+#| fig-alt: "Scatterplot of 16 U.S. presidential elections overlaid on two nested 90% posterior ribbons across income growth from -2 to 4.5. A narrow inner ribbon tracks uncertainty in the expected regression line while a much wider outer ribbon spans roughly 14 percentage points vertically to enclose 15 of the 16 historical elections."
+set.seed(1)
+pred_grid <- tibble(growth = seq(-2, 4.5, by = 0.25))
+ep_mat <- posterior_epred(fit_hibbs, newdata = pred_grid)
+pp_mat <- posterior_predict(fit_hibbs, newdata = pred_grid)
+
+pred_grid |>
+  mutate(
+    line_median = apply(ep_mat, 2, median),
+    line_q05 = apply(ep_mat, 2, quantile, probs = 0.05),
+    line_q95 = apply(ep_mat, 2, quantile, probs = 0.95),
+    pred_q05 = apply(pp_mat, 2, quantile, probs = 0.05),
+    pred_q95 = apply(pp_mat, 2, quantile, probs = 0.95)
+  ) |>
+  ggplot(aes(x = growth, y = line_median)) +
+  geom_ribbon(aes(ymin = pred_q05, ymax = pred_q95), alpha = 0.2, fill = "steelblue") +
+  geom_ribbon(aes(ymin = line_q05, ymax = line_q95), alpha = 0.45, fill = "steelblue") +
+  geom_line() +
+  geom_hline(yintercept = 50, linetype = "dashed") +
+  geom_point(data = hibbs, aes(x = growth, y = vote))
+```
+
+###
+
+Calibration shows immediately on the graph: only `9` of `16` elections lie inside the narrow inner `90%` line ribbon (which estimates the *mean trend*, not individual outcomes), whereas `15` of `16` (`93.8%`, every race except Korean War `1952` at `44.6%`) fall inside the outer `90%` `posterior_predict()` ribbon.
+
+### Exercise 11
+
+Polish that dual-ribbon graphic into a publication-ready figure. Map the two ribbons to a clean legend (`"90% Expected Line (E[y | x])"` and `"90% Single-Election Forecast (y_new)"`), overlay the posterior median line, dashed `50%` majority line, and `16` historical points with non-overlapping `year` labels, format both axes as percentages (`scale = 1`), apply `theme_minimal()` with the legend on top, and add a title, a takeaway subtitle citing the `[50.7%, 54.0%]` versus `[45.4%, 59.6%]` `90%` intervals at `2%` growth, readable axis labels, and a source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: propagating-uncertainty-in-election-forecasts-11
+#| echo: false
+learnr2::question(
+  "Polish that dual-ribbon graphic into a publication-ready figure. Map the two ribbons to a clean legend (\"90% Expected Line (E[y | x])\" and \"90% Single-Election Forecast (y_new)\"), overlay the posterior median line, dashed 50% majority line, and 16 historical points with non-overlapping year labels, format both axes as percentages (scale = 1), apply theme_minimal() with the legend on top, and add a title, a takeaway subtitle citing the [50.7%, 54.0%] versus [45.4%, 59.6%] 90% intervals at 2% growth, readable axis labels, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: propagating-uncertainty-in-election-forecasts-11-answer
+#| echo: true
+#| fig-alt: "Scatterplot of incumbent-party two-party vote share against real personal income growth across 16 U.S. presidential elections (1952-2012) with year labels and two nested 90% Bayesian ribbons. At 2% growth, the inner expected-line band spans 50.7% to 54.0%, while the outer single-election predictive band spans 45.4% to 59.6% and captures 15 of 16 contests."
+set.seed(1)
+pred_grid <- tibble(growth = seq(-2, 4.5, by = 0.25))
+ep_mat <- posterior_epred(fit_hibbs, newdata = pred_grid)
+pp_mat <- posterior_predict(fit_hibbs, newdata = pred_grid)
+
+grid_df <- pred_grid |>
+  mutate(
+    line_median = apply(ep_mat, 2, median),
+    line_q05 = apply(ep_mat, 2, quantile, probs = 0.05),
+    line_q95 = apply(ep_mat, 2, quantile, probs = 0.95),
+    pred_q05 = apply(pp_mat, 2, quantile, probs = 0.05),
+    pred_q95 = apply(pp_mat, 2, quantile, probs = 0.95)
+  )
+
+ggplot(grid_df, aes(x = growth, y = line_median)) +
+  geom_ribbon(
+    aes(ymin = pred_q05, ymax = pred_q95, fill = "90% Single-Election Forecast (y_new)")
+  ) +
+  geom_ribbon(
+    aes(ymin = line_q05, ymax = line_q95, fill = "90% Expected Line (E[y | x])")
+  ) +
+  geom_hline(yintercept = 50, linetype = "dashed", color = "gray45") +
+  geom_line(color = "#1a365d", linewidth = 0.9) +
+  geom_point(data = hibbs, aes(x = growth, y = vote), color = "#1a365d", size = 2.1) +
+  geom_text(
+    data = hibbs,
+    aes(x = growth, y = vote, label = year),
+    nudge_y = 0.95,
+    size = 3,
+    check_overlap = TRUE
+  ) +
+  scale_fill_manual(
+    values = c(
+      "90% Expected Line (E[y | x])" = "#63b3ed",
+      "90% Single-Election Forecast (y_new)" = "#dbeafe"
+    )
+  ) +
+  scale_x_continuous(labels = label_percent(scale = 1)) +
+  scale_y_continuous(labels = label_percent(scale = 1)) +
+  theme_minimal() +
+  theme(legend.position = "top") +
+  labs(
+    title = "Expected Regression Line vs. Single-Election Forecast Uncertainty (1952-2012)",
+    subtitle = "At 2% income growth, the 90% interval spans [50.7%, 54.0%] for the mean line\nbut widens to [45.4%, 59.6%] for a single election",
+    x = "Average Annual Real Personal Income Growth",
+    y = "Incumbent-Party Two-Party Vote Share",
+    fill = NULL,
+    caption = "Source: Douglas Hibbs Bread and Peace dataset (16 U.S. presidential elections, 1952-2012)"
+  )
+```
+
+###
+
+Confusing `geom_smooth()` or `posterior_epred()` ribbons with individual-case forecast bands is one of the commonest errors in applied reporting. Whenever decisions hinge on one upcoming election, patient, or firm, `posterior_predict()` supplies the wider band that honest probabilistic forecasting requires.
+
+### Exercise 12
+
+Commit `analysis.qmd` with the message below, and push.
+
+```default
+Propagate uncertainty in Bayesian election forecasts
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: propagating-uncertainty-in-election-forecasts-12
+#| echo: false
+learnr2::question(
+  "Commit analysis.qmd with the message below, and push. Propagate uncertainty in Bayesian election forecasts In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+a81c4f9 (HEAD -> main, origin/main) Propagate uncertainty in Bayesian election forecasts
+4e20b11 Initial commit
+```
+
+###
+
+With `16` informative election outcomes spanning `-0.39%` to `4.21%` growth, the sample likelihood dominated our regression estimates. When samples are tiny or target effects are minuscule relative to sampling noise, prior distributions become essential to keep noisy estimates from chasing random fluctuations.
+
+## Prior information and Bayesian shrinkage
+
+Bayesian synthesis combines a prior estimate $\hat{\theta}_{\text{prior}}$ (standard error $\text{se}_{\text{prior}}$) and an independent sample estimate $\hat{\theta}_{\text{data}}$ (standard error $\text{se}_{\text{data}}$) by weighting each source proportional to its precision $1/\text{se}^2$. This section verifies precision-weighted updating on election polls, subset election regressions, and simulated noisy parental-beauty sex-ratio surveys, contrasting flat, weakly informative, and domain-informed `normal()` priors.
+
+### Exercise 1
+
+Add a new working chunk to `analysis.qmd` that computes precision-weighted normal Bayesian updates (`data_weight`, `theta_bayes`, and `se_bayes` from precisions `1 / se^2`) across three scenarios in percentage points:
+1. `"Forecast + poll (n = 400)"`: economic prior `theta_prior = 52.4`, `se_prior = 4.1` combined with `190` of `400` polled voters (`theta_data = 47.5`, binomial `se_data = 2.50`).
+2. `"Forecast + noisy poll"`: same prior combined with `theta_data = 47.5`, `se_data = 7.5`.
+3. `"Beauty sex-ratio study"`: demographic prior `theta_prior = 0.0`, `se_prior = 0.25` on the girl-birth percentage difference for top-attractiveness parents combined with a survey estimate `theta_data = 8.0`, `se_data = 3.0`.
+
+Round numeric columns to `3` decimal places and print the table. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: prior-information-and-bayesian-shrinkage-1
+#| echo: false
+learnr2::question(
+  "Add a new working chunk to analysis.qmd that computes precision-weighted normal Bayesian updates (data_weight, theta_bayes, and se_bayes from precisions 1 / se^2) across three scenarios in percentage points: 1) \"Forecast + poll (n = 400)\" (theta_prior = 52.4, se_prior = 4.1; theta_data = 47.5, binomial se_data = 2.50), 2) \"Forecast + noisy poll\" (same prior; theta_data = 47.5, se_data = 7.5), and 3) \"Beauty sex-ratio study\" (theta_prior = 0.0, se_prior = 0.25; theta_data = 8.0, se_data = 3.0). Round numeric columns to 3 decimal places and print the table. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: prior-information-and-bayesian-shrinkage-1-answer
+#| echo: true
+tibble(
+  scenario = c(
+    "Forecast + poll (n = 400)",
+    "Forecast + noisy poll",
+    "Beauty sex-ratio study"
+  ),
+  theta_prior = c(52.4, 52.4, 0.0),
+  se_prior = c(4.1, 4.1, 0.25),
+  theta_data = c(100 * 190 / 400, 100 * 190 / 400, 8.0),
+  se_data = c(100 * sqrt(0.475 * 0.525 / 400), 7.5, 3.0)
+) |>
+  mutate(
+    prec_prior = 1 / se_prior^2,
+    prec_data = 1 / se_data^2,
+    data_weight = prec_data / (prec_prior + prec_data),
+    theta_bayes = (theta_prior * prec_prior + theta_data * prec_data) / (prec_prior + prec_data),
+    se_bayes = sqrt(1 / (prec_prior + prec_data))
+  ) |>
+  select(scenario, theta_prior, se_prior, theta_data, se_data, data_weight, theta_bayes, se_bayes) |>
+  mutate(across(where(is.numeric), ~ round(.x, 3)))
+```
+
+###
+
+Precision weighting (`1 / se^2`) pulls the posterior toward whichever source has tighter uncertainty and always yields `se_bayes` smaller than both inputs: `48.8%` (`se_bayes = 2.13%`, `72.9%` data weight) for the `400`-person poll versus `51.3%` (`se_bayes = 3.60%`, `23.0%` data weight) for the noisy poll. In the parental-beauty study, a `3.0%` survey SE is `12` times wider than the `0.25%` demographic prior SE, giving the `"statistically significant"` `+8.0%` headline just `0.7%` weight and shrinking it to `+0.055%` (`se_bayes = 0.249%`).
+
+### Exercise 2
+
+Explore why a `3,000`-person survey provides almost zero information about human sex-ratio differences. Replace the code in that chunk to evaluate `n_total = c(300, 3000, 30000, 300000, 3000000)` when `10%` of parents sit in the highest beauty category (`0.10 * n_total` vs `0.90 * n_total` at `p = 0.5`), computing `se_data`, `data_weight`, `theta_bayes` (if each survey observed `+8.0` percentage points), and `se_bayes` under the `Normal(0, 0.25)` prior, rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: prior-information-and-bayesian-shrinkage-2
+#| echo: false
+learnr2::question(
+  "Explore why a 3,000-person survey provides almost zero information about human sex-ratio differences. Replace the code in that chunk to evaluate n_total = c(300, 3000, 30000, 300000, 3000000) when 10% of parents sit in the highest beauty category (0.10 * n_total vs 0.90 * n_total at p = 0.5), computing se_data, data_weight, theta_bayes (if each survey observed +8.0 percentage points), and se_bayes under the Normal(0, 0.25) prior, rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: prior-information-and-bayesian-shrinkage-2-answer
+#| echo: true
+tibble(n_total = c(300, 3000, 30000, 300000, 3000000)) |>
+  mutate(
+    se_data = 100 * sqrt(0.5 * 0.5 / (0.10 * n_total) + 0.5 * 0.5 / (0.90 * n_total)),
+    data_weight = (1 / se_data^2) / (1 / 0.25^2 + 1 / se_data^2),
+    theta_bayes = 8.0 * data_weight,
+    se_bayes = sqrt(1 / (1 / 0.25^2 + 1 / se_data^2))
+  ) |>
+  mutate(across(-n_total, ~ round(.x, 3)))
+```
+
+###
+
+Because only `10%` of respondents sit in the top category, `n_total = 3,000` compares `300` births against `2,700`, producing `se_data = 3.04` percentage points—fine for election polling, yet `12` times too noisy for biological sex ratios that vary under `0.5` points across maternal age, birth order, or race (`48.7%` vs `49.2%` in U.S. vital records). Even `30,000` births carry just `6.3%` weight (`se_data = 0.962`), and matching the prior's precision requires roughly `300,000` births (`se_data = 0.304`, `40.3%` weight).
+
+### Exercise 3
+
+Inspect how **rstanarm** sets its weakly informative default priors on regression models. Replace the code in that chunk to print the prior summary of `fit_hibbs`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: prior-information-and-bayesian-shrinkage-3
+#| echo: false
+learnr2::question(
+  "Inspect how rstanarm sets its weakly informative default priors on regression models. Replace the code in that chunk to print the prior summary of fit_hibbs. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: prior-information-and-bayesian-shrinkage-3-answer
+#| echo: true
+prior_summary(fit_hibbs)
+```
+
+###
+
+By default, **rstanarm** assigns each slope a zero-centered normal prior with standard deviation $2.5 \cdot s_y / s_x$ (`scale = 10` on `growth`), places a normal prior with scale $2.5 \cdot s_y$ around $\bar{y}$ on the *centered* intercept $a + b\bar{x}$ (`location = 52, scale = 14`), and sets an exponential rate $1 / s_y$ (`rate = 0.18`) on `sigma`. Scaling automatically by sample spread acts as a gentle guardrail against extreme estimates when data are sparse while stepping aside whenever data are informative.
+
+### Exercise 4
+
+Compare those adjusted default prior standard deviations directly against the posterior `MAD_SD` values from `fit_hibbs`. Replace the code in that chunk to build a two-row table (`"Centered intercept"` and `"growth slope"`) reporting `prior_center`, `default_prior_sd` (`2.5 * sd(hibbs$vote)` and `2.5 * sd(hibbs$vote) / sd(hibbs$growth)`), `posterior_mad_sd`, and `prior_to_post_ratio`, rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: prior-information-and-bayesian-shrinkage-4
+#| echo: false
+learnr2::question(
+  "Compare those adjusted default prior standard deviations directly against the posterior MAD_SD values from fit_hibbs. Replace the code in that chunk to build a two-row table (\"Centered intercept\" and \"growth slope\") reporting prior_center, default_prior_sd (2.5 * sd(hibbs$vote) and 2.5 * sd(hibbs$vote) / sd(hibbs$growth)), posterior_mad_sd, and prior_to_post_ratio, rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: prior-information-and-bayesian-shrinkage-4-answer
+#| echo: true
+post_mads <- as_tibble(as.matrix(fit_hibbs)) |>
+  summarize(
+    int_mad = mad(`(Intercept)`),
+    slope_mad = mad(growth)
+  )
+
+tibble(
+  parameter = c("Centered intercept", "growth slope"),
+  prior_center = c(mean(hibbs$vote), 0),
+  default_prior_sd = c(
+    2.5 * sd(hibbs$vote),
+    2.5 * sd(hibbs$vote) / sd(hibbs$growth)
+  ),
+  posterior_mad_sd = c(post_mads$int_mad, post_mads$slope_mad)
+) |>
+  mutate(
+    prior_to_post_ratio = default_prior_sd / posterior_mad_sd,
+    across(where(is.numeric), ~ round(.x, 2))
+  )
+```
+
+###
+
+On `hibbs`, the default slope prior (`SD = 10.0`) is `14.2` times wider than the posterior `MAD_SD` (`0.71`), meaning the prior contributes less than `0.5%` of total precision (`1 / 14.2^2`) and leaves `3.05` indistinguishable from the ordinary least-squares slope `3.06`. Even a subject-matter prior like `Normal(5, 5)` on `growth` has `SD = 5` versus `0.71`, yielding virtually the same `3.1` posterior slope.
+
+### Exercise 5
+
+Test how an informative historical slope prior (`Normal(3.0, 1.0)`) behaves on small election subsets versus all `16` contests. Replace the code in that chunk to sort `hibbs` by `year`, fit least-squares `lm(vote ~ growth)` on four subsets—`"Modern 5 (1996-2012)"`, `"Early 5 (1952-1968)"`, `"First 10 (1952-1988)"`, and `"All 16 (1952-2012)"`—and combine each subset's `ols_slope` and `ols_se` with `Normal(3.0, 1.0)` via precision weighting, printing `subset`, `n_elections`, `ols_slope`, `ols_se`, `prior_weight`, `bayes_slope`, and `bayes_se` rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: prior-information-and-bayesian-shrinkage-5
+#| echo: false
+learnr2::question(
+  "Test how an informative historical slope prior (Normal(3.0, 1.0)) behaves on small election subsets versus all 16 contests. Replace the code in that chunk to sort hibbs by year, fit least-squares lm(vote ~ growth) on four subsets---\"Modern 5 (1996-2012)\", \"Early 5 (1952-1968)\", \"First 10 (1952-1988)\", and \"All 16 (1952-2012)\"---and combine each subset's ols_slope and ols_se with Normal(3.0, 1.0) via precision weighting, printing subset, n_elections, ols_slope, ols_se, prior_weight, bayes_slope, and bayes_se rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: prior-information-and-bayesian-shrinkage-5-answer
+#| echo: true
+hibbs_ord <- hibbs |> arrange(year)
+
+tibble(
+  subset = c(
+    "Modern 5 (1996-2012)",
+    "Early 5 (1952-1968)",
+    "First 10 (1952-1988)",
+    "All 16 (1952-2012)"
+  ),
+  rows = list(
+    filter(hibbs_ord, year >= 1996),
+    filter(hibbs_ord, year <= 1968),
+    slice(hibbs_ord, 1:10),
+    hibbs_ord
+  )
+) |>
+  mutate(
+    n_elections = map_int(rows, nrow),
+    ols = map(rows, ~ tidy(lm(vote ~ growth, data = .x)) |> filter(term == "growth")),
+    ols_slope = map_dbl(ols, "estimate"),
+    ols_se = map_dbl(ols, "std.error"),
+    prior_weight = (1 / 1.0^2) / (1 / 1.0^2 + 1 / ols_se^2),
+    bayes_slope = (3.0 / 1.0^2 + ols_slope / ols_se^2) / (1 / 1.0^2 + 1 / ols_se^2),
+    bayes_se = sqrt(1 / (1 / 1.0^2 + 1 / ols_se^2))
+  ) |>
+  select(subset, n_elections, ols_slope, ols_se, prior_weight, bayes_slope, bayes_se) |>
+  mutate(across(where(is.numeric) & !n_elections, ~ round(.x, 2)))
+```
+
+###
+
+In the noisy `5`-election modern window (`1996`–`2012`), `ols_slope = 1.24` carries `ols_se = 1.94`, so the `Normal(3.0, 1.0)` prior receives `79%` weight and pulls `bayes_slope` up to `2.63` (`bayes_se = 0.89`). Once `n_elections` expands to `10` (`ols_se = 0.97`, `48%` prior weight) and `16` (`ols_se = 0.70`, `33%` prior weight), shrinkage fades naturally as the likelihood sharpens.
+
+### Exercise 6
+
+Now simulate a small-sample parental-beauty and sex-ratio dataset where the true beauty slope is identically zero (`0.488` girl probability in every group). Replace the code in that chunk (setting `set.seed(1)`) to generate `10` survey waves (`cohort = 1:10`) cycling twice over the `5`-point centered beauty scale `beauty = rep(c(-2, -1, 0, 1, 2), times = 2)` with `n_births = 100` independent binomial births per wave (`prob = 0.488`), computing `pct_girl = 100 * girls / n_births` and printing all `10` rows. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: prior-information-and-bayesian-shrinkage-6
+#| echo: false
+learnr2::question(
+  "Now simulate a small-sample parental-beauty and sex-ratio dataset where the true beauty slope is identically zero (0.488 girl probability in every group). Replace the code in that chunk (setting set.seed(1)) to generate 10 survey waves (cohort = 1:10) cycling twice over the 5-point centered beauty scale beauty = rep(c(-2, -1, 0, 1, 2), times = 2) with n_births = 100 independent binomial births per wave (prob = 0.488), computing pct_girl = 100 * girls / n_births and printing all 10 rows. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: prior-information-and-bayesian-shrinkage-6-answer
+#| echo: true
+set.seed(1)
+tibble(
+  cohort = 1:10,
+  beauty = rep(c(-2, -1, 0, 1, 2), times = 2),
+  n_births = 100
+) |>
+  mutate(
+    girls = rbinom(n(), size = n_births, prob = 0.488),
+    pct_girl = 100 * girls / n_births
+  )
+```
+
+###
+
+Even though every single cohort was drawn from an identical `48.8%` girl-birth coin (`1,000` births total), binomial sampling variability (`SD = 5.0` percentage points per `100`-birth cohort) scatters observed `pct_girl` all the way from `62%` (`cohort = 7`, `beauty = -1`) down to `37%` (`cohort = 10`, `beauty = 2`).
+
+### Exercise 7
+
+Fit an ordinary least-squares regression of `pct_girl` on `beauty` using that `set.seed(1)` simulated null dataset and display `term`, `estimate`, `std.error`, `conf.low`, and `conf.high` (`95%` confidence bounds) rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: prior-information-and-bayesian-shrinkage-7
+#| echo: false
+learnr2::question(
+  "Fit an ordinary least-squares regression of pct_girl on beauty using that set.seed(1) simulated null dataset and display term, estimate, std.error, conf.low, and conf.high (95% confidence bounds) rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: prior-information-and-bayesian-shrinkage-7-answer
+#| echo: true
+set.seed(1)
+tibble(
+  cohort = 1:10,
+  beauty = rep(c(-2, -1, 0, 1, 2), times = 2),
+  n_births = 100
+) |>
+  mutate(
+    girls = rbinom(n(), size = n_births, prob = 0.488),
+    pct_girl = 100 * girls / n_births
+  ) |>
+  lm(pct_girl ~ beauty, data = _) |>
+  tidy(conf.int = TRUE) |>
+  select(term, estimate, std.error, conf.low, conf.high) |>
+  mutate(across(where(is.numeric), ~ round(.x, 2)))
+```
+
+###
+
+Pure random noise produced an ordinary least-squares slope of `-1.95` percentage points per beauty step (`SE = 1.51`, `95%` CI `[-5.44, 1.54]`), implying a `-7.8`-point gap between `beauty = 2` and `beauty = -2`! Whenever studies hunt through noisy small samples (`SE = 1.51` against true biological effects below `0.2`), unregularized estimates routinely exaggerate noise by an order of magnitude.
+
+### Exercise 8
+
+Fit both flat-prior and domain-informed Bayesian regressions on `sex_sim` with **rstanarm**. Replace the code in that chunk so it generates `sex_sim` (`set.seed(1)`), fits `fit_sex_flat` (`prior = NULL` and `prior_intercept = NULL`) and `fit_sex_info` (centered-intercept prior `normal(48.8, 0.5)` and slope prior `normal(0, 0.2)`) using `2` chains, `1,000` iterations, `refresh = 0`, and `seed = 1`, and prints `fit_sex_info` to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: prior-information-and-bayesian-shrinkage-8
+#| echo: false
+learnr2::question(
+  "Fit both flat-prior and domain-informed Bayesian regressions on sex_sim with rstanarm. Replace the code in that chunk so it generates sex_sim (set.seed(1)), fits fit_sex_flat (prior = NULL and prior_intercept = NULL) and fit_sex_info (centered-intercept prior normal(48.8, 0.5) and slope prior normal(0, 0.2)) using 2 chains, 1,000 iterations, refresh = 0, and seed = 1, and prints fit_sex_info to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: prior-information-and-bayesian-shrinkage-8-answer
+#| echo: true
+set.seed(1)
+sex_sim <- tibble(
+  cohort = 1:10,
+  beauty = rep(c(-2, -1, 0, 1, 2), times = 2),
+  n_births = 100
+) |>
+  mutate(
+    girls = rbinom(n(), size = n_births, prob = 0.488),
+    pct_girl = 100 * girls / n_births
+  )
+
+fit_sex_flat <- stan_glm(
+  pct_girl ~ beauty,
+  data = sex_sim,
+  prior = NULL,
+  prior_intercept = NULL,
+  chains = 2,
+  iter = 1000,
+  refresh = 0,
+  seed = 1
+)
+
+fit_sex_info <- stan_glm(
+  pct_girl ~ beauty,
+  data = sex_sim,
+  prior = normal(0, 0.2),
+  prior_intercept = normal(48.8, 0.5),
+  chains = 2,
+  iter = 1000,
+  refresh = 0,
+  seed = 1
+)
+
+print(fit_sex_info, digits = 2)
+```
+
+###
+
+Encoding demographic reality—`normal(48.8, 0.5)` for girl percentage at average parental beauty (`beauty = 0`) and `normal(0, 0.2)` for the slope per beauty unit (allowing up to roughly `±0.8` points across the `4`-unit span)—pulls the spurious `-1.95` sample slope almost all the way back to `-0.04` (`MAD_SD = 0.19`) and centers the intercept at `48.87` (`MAD_SD = 0.48`).
+
+### Exercise 9
+
+Remove `print(fit_sex_info, digits = 2)` from that `sex_sim` model chunk so `sex_sim`, `fit_sex_flat`, and `fit_sex_info` remain stored silently, then add a new working chunk below it comparing `(Intercept)` and `beauty` across `"OLS (lm)"`, `"Flat prior (prior = NULL)"`, and `"Informative prior (Normal(0, 0.2))"` with `estimate`, `uncertainty` (`std.error` or `mad_sd`), `q05`, and `q95` (`90%` intervals) rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: prior-information-and-bayesian-shrinkage-9
+#| echo: false
+learnr2::question(
+  "Remove print(fit_sex_info, digits = 2) from that sex_sim model chunk so sex_sim, fit_sex_flat, and fit_sex_info remain stored silently, then add a new working chunk below it comparing (Intercept) and beauty across \"OLS (lm)\", \"Flat prior (prior = NULL)\", and \"Informative prior (Normal(0, 0.2))\" with estimate, uncertainty (std.error or mad_sd), q05, and q95 (90% intervals) rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: prior-information-and-bayesian-shrinkage-9-answer
+#| echo: true
+ols_rows <- lm(pct_girl ~ beauty, data = sex_sim) |>
+  tidy(conf.int = TRUE, conf.level = 0.90) |>
+  transmute(
+    model = "OLS (lm)",
+    term,
+    estimate,
+    uncertainty = std.error,
+    q05 = conf.low,
+    q95 = conf.high
+  )
+
+summarize_bayes <- function(fit, label) {
+  as_tibble(as.matrix(fit)) |>
+    select(`(Intercept)`, beauty) |>
+    pivot_longer(everything(), names_to = "term", values_to = "draw") |>
+    summarize(
+      model = label,
+      estimate = median(draw),
+      uncertainty = mad(draw),
+      q05 = quantile(draw, 0.05),
+      q95 = quantile(draw, 0.95),
+      .by = term
+    ) |>
+    select(model, term, estimate, uncertainty, q05, q95)
+}
+
+bind_rows(
+  ols_rows,
+  summarize_bayes(fit_sex_flat, "Flat prior (prior = NULL)"),
+  summarize_bayes(fit_sex_info, "Informative prior (Normal(0, 0.2))")
+) |>
+  mutate(across(where(is.numeric), ~ round(.x, 2)))
+```
+
+###
+
+With uniform coefficient priors (`prior = NULL`), Bayesian posterior draws mirror the likelihood surface directly, matching OLS (`-1.95` slope, `90%` interval `[-4.94, 0.72]` vs OLS `[-4.76, 0.86]`). Applying `Normal(0, 0.2)` compresses that `5.66`-point `90%` slope interval more than eightfold down to `0.67` points (`[-0.39, 0.28]`), closely recovering the true `0` data-generating slope.
+
+### Exercise 10
+
+Compare expected girl-birth percentages (`posterior_epred()`) at `beauty = c(-2, 0, 2)` between `fit_sex_flat` and `fit_sex_info`. Replace the code in the working chunk to build a six-row summary tibble (`prior_model`, `beauty`, `median`, `mad_sd`, `q05`, `q95`) rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: prior-information-and-bayesian-shrinkage-10
+#| echo: false
+learnr2::question(
+  "Compare expected girl-birth percentages (posterior_epred()) at beauty = c(-2, 0, 2) between fit_sex_flat and fit_sex_info. Replace the code in the working chunk to build a six-row summary tibble (prior_model, beauty, median, mad_sd, q05, q95) rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: prior-information-and-bayesian-shrinkage-10-answer
+#| echo: true
+b_grid <- tibble(beauty = c(-2, 0, 2))
+ep_flat <- posterior_epred(fit_sex_flat, newdata = b_grid)
+ep_info <- posterior_epred(fit_sex_info, newdata = b_grid)
+
+bind_rows(
+  tibble(
+    prior_model = "Flat prior",
+    beauty = b_grid$beauty,
+    median = apply(ep_flat, 2, median),
+    mad_sd = apply(ep_flat, 2, mad),
+    q05 = apply(ep_flat, 2, quantile, probs = 0.05),
+    q95 = apply(ep_flat, 2, quantile, probs = 0.95)
+  ),
+  tibble(
+    prior_model = "Informative prior",
+    beauty = b_grid$beauty,
+    median = apply(ep_info, 2, median),
+    mad_sd = apply(ep_info, 2, mad),
+    q05 = apply(ep_info, 2, quantile, probs = 0.05),
+    q95 = apply(ep_info, 2, quantile, probs = 0.95)
+  )
+) |>
+  mutate(across(c(median, mad_sd, q05, q95), ~ round(.x, 2)))
+```
+
+###
+
+Under the flat prior, expected girl-birth share swings wildly from `53.9%` (`[46.9%, 60.6%]`) at `beauty = -2` down to `46.0%` (`[38.5%, 52.2%]`) at `beauty = 2`. Under the informative prior, predicted medians stay anchored at `48.9%`, `48.9%`, and `48.8%` with `90%` bands tightly bounded inside `[47.7%, 50.0%]` across the entire scale.
+
+### Exercise 11
+
+Make a rough two-panel plot comparing `100` posterior regression lines `(Intercept) + beauty * x` drawn from `fit_sex_flat` and `fit_sex_info` alongside a dashed horizontal line at the true `48.8%` rate and the `10` simulated cohorts in `sex_sim`. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: prior-information-and-bayesian-shrinkage-11
+#| echo: false
+learnr2::question(
+  "Make a rough two-panel plot comparing 100 posterior regression lines (Intercept) + beauty * x drawn from fit_sex_flat and fit_sex_info alongside a dashed horizontal line at the true 48.8% rate and the 10 simulated cohorts in sex_sim. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: prior-information-and-bayesian-shrinkage-11-answer
+#| echo: true
+#| fig-alt: "Two-panel scatterplot of simulated cohort girl-birth percentage against parental beauty (-2 to 2) overlaid with 100 posterior regression lines under a flat prior and an informative prior. Lines in the flat-prior panel fan widely across steep negative and positive slopes, whereas lines in the informative-prior panel form a tight horizontal bundle around the dashed 48.8% truth."
+draws_100 <- bind_rows(
+  as_tibble(as.matrix(fit_sex_flat)) |>
+    slice(1:100) |>
+    mutate(prior_model = "Flat prior"),
+  as_tibble(as.matrix(fit_sex_info)) |>
+    slice(1:100) |>
+    mutate(prior_model = "Informative prior")
+)
+
+ggplot(sex_sim, aes(x = beauty, y = pct_girl)) +
+  geom_abline(
+    data = draws_100,
+    aes(intercept = `(Intercept)`, slope = beauty),
+    alpha = 0.15
+  ) +
+  geom_hline(yintercept = 48.8, linetype = "dashed") +
+  geom_point() +
+  facet_wrap(~ prior_model)
+```
+
+###
+
+Visualizing `100` posterior draws side by side turns precision weighting into geometry: unregularized likelihood lines fan across `35%` to `65%` at the endpoints to chase `100`-birth binomial scatter, while domain-regularized lines stay tightly concentrated along the `48.8%` demographic baseline.
+
+### Exercise 12
+
+Polish that two-panel shrinkage comparison into a publication-ready graphic. Order the facets `"Flat Prior (Unconstrained Likelihood)"` on the left and `"Informative Prior: Slope ~ Normal(0, 0.2)"` on the right, plot `100` semi-transparent posterior lines and each model's thick posterior-median regression line alongside the dashed `48.8%` true generating rate and the `10` cohort points, format the y-axis with percentage labels (`scale = 1`), apply `theme_minimal()`, and add a title, a takeaway subtitle citing shrinkage from `-1.95` (`90%` interval `[-4.94, 0.72]`) to `-0.04` (`[-0.39, 0.28]`), readable axis labels, and a source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: prior-information-and-bayesian-shrinkage-12
+#| echo: false
+learnr2::question(
+  "Polish that two-panel shrinkage comparison into a publication-ready graphic. Order the facets \"Flat Prior (Unconstrained Likelihood)\" on the left and \"Informative Prior: Slope ~ Normal(0, 0.2)\" on the right, plot 100 semi-transparent posterior lines and each model's thick posterior-median regression line alongside the dashed 48.8% true generating rate and the 10 cohort points, format the y-axis with percentage labels (scale = 1), apply theme_minimal(), and add a title, a takeaway subtitle citing shrinkage from -1.95 (90% interval [-4.94, 0.72]) to -0.04 ([-0.39, 0.28]), readable axis labels, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: prior-information-and-bayesian-shrinkage-12-answer
+#| echo: true
+#| fig-alt: "Two-panel scatterplot comparing 100 Bayesian posterior regression lines and posterior median lines on 10 simulated 100-birth cohorts (true girl share 48.8%) under a flat prior on the left and an informative Normal(0, 0.2) slope prior on the right. The noisy -1.95 percentage-point flat-prior slope (90% interval [-4.94, 0.72]) shrinks to -0.04 ([-0.39, 0.28]) right along the dashed 48.8% benchmark."
+panel_levels <- c(
+  "Flat Prior (Unconstrained Likelihood)",
+  "Informative Prior: Slope ~ Normal(0, 0.2)"
+)
+
+draws_100 <- bind_rows(
+  as_tibble(as.matrix(fit_sex_flat)) |>
+    slice(1:100) |>
+    mutate(prior_model = factor(panel_levels[1], levels = panel_levels)),
+  as_tibble(as.matrix(fit_sex_info)) |>
+    slice(1:100) |>
+    mutate(prior_model = factor(panel_levels[2], levels = panel_levels))
+)
+
+medians_df <- bind_rows(
+  as_tibble(as.matrix(fit_sex_flat)) |>
+    summarize(a = median(`(Intercept)`), b = median(beauty)) |>
+    mutate(prior_model = factor(panel_levels[1], levels = panel_levels)),
+  as_tibble(as.matrix(fit_sex_info)) |>
+    summarize(a = median(`(Intercept)`), b = median(beauty)) |>
+    mutate(prior_model = factor(panel_levels[2], levels = panel_levels))
+)
+
+ggplot(sex_sim, aes(x = beauty, y = pct_girl)) +
+  geom_abline(
+    data = draws_100,
+    aes(intercept = `(Intercept)`, slope = beauty),
+    color = "#2b6cb0",
+    alpha = 0.14,
+    linewidth = 0.5
+  ) +
+  geom_abline(
+    data = medians_df,
+    aes(intercept = a, slope = b),
+    color = "#1a365d",
+    linewidth = 1.0
+  ) +
+  geom_hline(yintercept = 48.8, linetype = "dashed", color = "#c53030") +
+  geom_point(size = 2.2, color = "gray20") +
+  facet_wrap(~ prior_model) +
+  scale_x_continuous(breaks = -2:2) +
+  scale_y_continuous(labels = label_percent(scale = 1)) +
+  theme_minimal() +
+  labs(
+    title = "Bayesian Shrinkage of Noisy Sex-Ratio Regressions Across Prior Specifications",
+    subtitle = "Domain-informed priors shrink the noisy -1.95 slope (90% CI [-4.94, 0.72])\nto -0.04 ([-0.39, 0.28]) around the 48.8% true birth rate",
+    x = "Centered Parental Attractiveness Rating (-2 to +2)",
+    y = "Cohort Girl Births",
+    caption = "Source: Simulated survey cohorts (10 waves of 100 births at true p = 0.488, seed = 1)"
+  )
+```
+
+###
+
+Informative priors are neither wishful bias nor arbitrary tampering: when anchored in established measurement scales or millions of prior vital-statistics records, they protect small noisy studies against Type M (magnitude) and Type S (sign) errors while gradually yielding to strong data as sample sizes grow.
+
+## Summary
+
+This tutorial covered Chapter 9: Prediction and Bayesian Inference from [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/) by [Andrew Gelman](https://sites.stat.columbia.edu/gelman/), Jennifer Hill, and Aki Vehtari. You have learned how to propagate parameter and residual uncertainty through posterior predictive simulations and how prior distributions shrink noisy regression estimates toward plausible ranges.
+
+For further reading on Bayesian priors and small-sample exaggeration, read Andrew Gelman and David Weakliem's [*Of Beauty, Sex and Power*](https://sites.stat.columbia.edu/gelman/research/published/power5r.pdf) in *American Scientist*, Andrew Gelman, Daniel Simpson, and Michael Betancourt's [*The Prior Can Often Only Be Understood in the Context of the Likelihood*](https://doi.org/10.3390/e19100555) in *Entropy*, and the [**rstanarm** prior distributions vignette](https://mc-stan.org/rstanarm/articles/priors.html).
+
+### Exercise 1
+
+Render one last time. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://github.com/your-github-username/prediction-and-bayesian/blob/main/analysis.qmd`.
+
+###
+
+Your finished Quarto analysis pairs dual-ribbon presidential election forecasts (`[50.7%, 54.0%]` for the `2%`-growth mean line versus `[45.4%, 59.6%]` for a single contest) with precision-weighted Bayesian shrinkage pulling a noisy `-1.95`-point simulated sex-ratio slope back to `-0.04` around the `48.8%` demographic truth.
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd Paste the URL of your published page.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://your-github-username.github.io/prediction-and-bayesian/`.
+
+###
+
+The next tutorial, "Linear Regression with Multiple Predictors," extends single-predictor modeling to indicator variables, continuous controls, centering, standardization, and interaction terms.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "prediction-and-bayesian")
+```

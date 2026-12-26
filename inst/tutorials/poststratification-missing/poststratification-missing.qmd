@@ -1,0 +1,1370 @@
+---
+title: "Poststratification and Missing-Data Imputation"
+subtitle: "Population weighting, multilevel regression and poststratification, and stochastic regression imputation."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 17
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(tidyverse)
+library(lme4)
+library(rstanarm)
+library(broom)
+library(broom.mixed)
+library(scales)
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers Chapter 17: Poststratification and Missing-Data Imputation from [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/) by [Andrew Gelman](https://sites.stat.columbia.edu/gelman/), Jennifer Hill, and Aki Vehtari. You will learn how to generalize regression predictions from skewed samples to target populations through poststratification and how to replace missing survey responses using deterministic and stochastic regression imputation.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `poststratification-missing`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"Poststratification and Missing-Data Imputation"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named poststratification-missing. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"Poststratification and Missing-Data Imputation\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+Fitting a regression table rarely answers an applied research question on its own. Poststratification post-processes fitted cell predictions to match a known target population, while imputation pre-processes incomplete records so downstream analyses retain the full sample without discarding partially observed units.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads **[tidyverse](https://www.tidyverse.org/)**, **[lme4](https://github.com/lme4/lme4)**, **[rstanarm](https://mc-stan.org/rstanarm/)**, **[broom](https://broom.tidymodels.org/)**, **[broom.mixed](https://bbolker.github.io/broom.mixed/)**, and **[scales](https://scales.r-lib.org/)**, with `#| message: false` so startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads tidyverse, lme4, rstanarm, broom, broom.mixed, and scales, with #| message: false so startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(tidyverse)
+library(lme4)
+library(rstanarm)
+library(broom)
+library(broom.mixed)
+library(scales)
+```
+
+###
+
+Loading **tidyverse** attaches **[readr](https://readr.tidyverse.org/)**, **[dplyr](https://dplyr.tidyverse.org/)**, **[tidyr](https://tidyr.tidyverse.org/)**, **[purrr](https://purrr.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)** for building poststratification frames, transforming survey columns, and graphing imputed distributions. Alongside them, **lme4** fits fast multilevel generalized linear models for partial pooling across sparse demographic cells, while **rstanarm** propagates posterior uncertainty across cell totals.
+
+### Exercise 3
+
+Create a `data` directory at the top level of the `poststratification-missing` repo.
+
+In the bash Terminal, run `ls`. CP/CR.
+
+```{r}
+#| label: introduction-3
+#| echo: false
+learnr2::question(
+  "Create a data directory at the top level of the poststratification-missing repo. In the bash Terminal, run ls. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+poststratification-missing $ ls
+analysis.html  analysis.qmd  data
+```
+
+###
+
+Both survey nonresponse and item missingness violate naive random-sampling assumptions in the same structural way. Adjusting for sample-to-population gaps or missing outcomes succeeds whenever our regression includes the covariates driving differential response and models their relationship to the outcome accurately.
+
+## Generalizing from skewed samples with poststratification
+
+Campaign polls and opt-in online panels routinely overrepresent accessible demographic groups while underrepresenting harder-to-reach residents. Partitioning a population into $J$ mutually exclusive cells with known population counts $N_j$ ($N = \sum_{j=1}^J N_j$) lets us combine cell-level estimates $\hat{y}_j$ into a population-weighted poststratified estimate $\hat{y}^{\text{ps}} = \sum_{j=1}^J (N_j / N)\hat{y}_j$.
+
+### Exercise 1
+
+Add a working chunk to `analysis.qmd` that builds a three-row partisan polling table with `party` (`"Republican"`, `"Democrat"`, `"Independent"`), `sample_share` (`0.30`, `0.44`, `0.26`), `pop_share` (`0.33`, `0.36`, `0.31`), and `cell_support` (`0.90`, `0.06`, `0.48`), then adds `sample_contrib` (`sample_share * cell_support`) and `pop_contrib` (`pop_share * cell_support`) rounded to `3` decimal places and prints the table. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: generalizing-from-skewed-samples-with-poststratification-1
+#| echo: false
+learnr2::question(
+  "Add a working chunk to analysis.qmd that builds a three-row partisan polling table with party (\"Republican\", \"Democrat\", \"Independent\"), sample_share (0.30, 0.44, 0.26), pop_share (0.33, 0.36, 0.31), and cell_support (0.90, 0.06, 0.48), then adds sample_contrib (sample_share * cell_support) and pop_contrib (pop_share * cell_support) rounded to 3 decimal places and prints the table. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: generalizing-from-skewed-samples-with-poststratification-1-answer
+#| echo: true
+tibble(
+  party = c("Republican", "Democrat", "Independent"),
+  sample_share = c(0.30, 0.44, 0.26),
+  pop_share = c(0.33, 0.36, 0.31),
+  cell_support = c(0.90, 0.06, 0.48)
+) |>
+  mutate(
+    sample_contrib = round(sample_share * cell_support, 3),
+    pop_contrib = round(pop_share * cell_support, 3)
+  )
+```
+
+###
+
+Weighting cell averages by sample shares $n_j / n$ algebraically reproduces the unadjusted sample mean because $\sum_j (n_j / n)\bar{y}_j = \bar{y}$. Replacing $n_j / n$ with known electorate shares $N_j / N$ boosts the Republican (`0.297` vs. `0.270`) and Independent (`0.149` vs. `0.125`) contributions while trimming the oversampled Democratic cell (`0.022` vs. `0.026`).
+
+### Exercise 2
+
+Replace the code in that chunk so it collapses the same three partisan strata into a one-row summary reporting `raw_sample_est` (sum of sample-weighted support), `poststrat_est` (sum of population-weighted support), and `adjustment` (`poststrat_est - raw_sample_est`), rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: generalizing-from-skewed-samples-with-poststratification-2
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so it collapses the same three partisan strata into a one-row summary reporting raw_sample_est (sum of sample-weighted support), poststrat_est (sum of population-weighted support), and adjustment (poststrat_est - raw_sample_est), rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: generalizing-from-skewed-samples-with-poststratification-2-answer
+#| echo: true
+tibble(
+  party = c("Republican", "Democrat", "Independent"),
+  sample_share = c(0.30, 0.44, 0.26),
+  pop_share = c(0.33, 0.36, 0.31),
+  cell_support = c(0.90, 0.06, 0.48)
+) |>
+  summarize(
+    raw_sample_est = sum(sample_share * cell_support),
+    poststrat_est = sum(pop_share * cell_support),
+    adjustment = poststrat_est - raw_sample_est
+  ) |>
+  mutate(across(everything(), ~ round(.x, 3)))
+```
+
+###
+
+Oversampling Democrats by `8` percentage points (`44%` vs. `36%`) depresses raw candidate support to `0.421`, whereas poststratifying to the target electorate raises the estimate by `+0.046` (`4.6` percentage points) to `0.467`. Much of the apparent week-to-week swing in pre-election tracking polls reflects shifting partisan nonresponse rather than voters changing candidates.
+
+### Exercise 3
+
+Construct a `16`-cell municipal population frame `pop_cells` (`250,000` adults across ordered `age` brackets `"18-29"`, `"30-44"`, `"45-64"`, `"65+"` and ordered `educ` levels `"No HS"`, `"High school"`, `"Some college"`, `"College grad"`). Replace the working chunk to assign realistic joint cell counts `pop_n = c(6500, 17500, 19000, 12000, 6000, 18000, 20500, 23500, 7000, 23000, 22500, 24500, 6500, 18500, 13000, 12000)`, compute `pop_share`, set `cell_id` (`"age | educ"`), define true ballot-measure support probabilities `true_prob` from inverse-logit linear predictors (`-0.15` plus age effects `-0.85, -0.35, 0.25, 0.75`, education effects `-0.75, -0.30, 0.15, 0.70`, and cell shifts `-0.15, -0.10, 0.05, 0.20, -0.10, 0.05, 0.10, -0.15, 0.10, -0.15, 0.15, 0.25, 0.20, 0.10, -0.20, 0.30`), define survey response probabilities `resp_prob` via inverse-logit of `-3.2 + 0.85 * age_lp + 0.85 * educ_lp`, and print all `16` rows (`age`, `educ`, `pop_n`, `pop_share`, `true_prob`, `resp_prob`) rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: generalizing-from-skewed-samples-with-poststratification-3
+#| echo: false
+learnr2::question(
+  "Construct a 16-cell municipal population frame pop_cells (250,000 adults across ordered age brackets \"18-29\", \"30-44\", \"45-64\", \"65+\" and ordered educ levels \"No HS\", \"High school\", \"Some college\", \"College grad\"). Replace the working chunk to assign realistic joint cell counts pop_n = c(6500, 17500, 19000, 12000, 6000, 18000, 20500, 23500, 7000, 23000, 22500, 24500, 6500, 18500, 13000, 12000), compute pop_share, set cell_id (\"age | educ\"), define true ballot-measure support probabilities true_prob from inverse-logit linear predictors (-0.15 plus age effects -0.85, -0.35, 0.25, 0.75, education effects -0.75, -0.30, 0.15, 0.70, and cell shifts -0.15, -0.10, 0.05, 0.20, -0.10, 0.05, 0.10, -0.15, 0.10, -0.15, 0.15, 0.25, 0.20, 0.10, -0.20, 0.30), define survey response probabilities resp_prob via inverse-logit of -3.2 + 0.85 * age_lp + 0.85 * educ_lp, and print all 16 rows (age, educ, pop_n, pop_share, true_prob, resp_prob) rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: generalizing-from-skewed-samples-with-poststratification-3-answer
+#| echo: true
+age_levels <- c("18-29", "30-44", "45-64", "65+")
+educ_levels <- c("No HS", "High school", "Some college", "College grad")
+
+pop_cells <- expand_grid(
+  age = factor(age_levels, levels = age_levels),
+  educ = factor(educ_levels, levels = educ_levels)
+) |>
+  mutate(
+    cell_id = paste(age, educ, sep = " | "),
+    pop_n = c(
+      6500, 17500, 19000, 12000,
+      6000, 18000, 20500, 23500,
+      7000, 23000, 22500, 24500,
+      6500, 18500, 13000, 12000
+    ),
+    pop_share = pop_n / sum(pop_n),
+    age_lp = c(`18-29` = -0.85, `30-44` = -0.35, `45-64` = 0.25, `65+` = 0.75)[as.character(age)],
+    educ_lp = c(`No HS` = -0.75, `High school` = -0.30, `Some college` = 0.15, `College grad` = 0.70)[as.character(educ)],
+    cell_lp = c(
+      -0.15, -0.10, 0.05, 0.20,
+      -0.10, 0.05, 0.10, -0.15,
+      0.10, -0.15, 0.15, 0.25,
+      0.20, 0.10, -0.20, 0.30
+    ),
+    true_prob = plogis(-0.15 + age_lp + educ_lp + cell_lp),
+    resp_prob = plogis(-3.2 + 0.85 * age_lp + 0.85 * educ_lp)
+  )
+
+pop_cells |>
+  select(age, educ, pop_n, pop_share, true_prob, resp_prob) |>
+  mutate(across(c(pop_share, true_prob, resp_prob), ~ round(.x, 3))) |>
+  print(n = 16)
+```
+
+###
+
+Rather than assuming `age` and `educ` are independent in the population, specifying joint Census-style cell counts captures real demographic structure such as college degrees being nearly twice as common among `30-44` and `45-64` residents (`9.4%` and `9.8%` of all adults) as among `18-29` or `65+` residents (`4.8%` each). Older college graduates simultaneously exhibit the highest true ballot support (`0.832`) and a `12`-fold higher contact probability (`0.123` vs. `0.010` among `18-29` `No HS` adults).
+
+### Exercise 4
+
+Remove the printing pipeline at the bottom of that `pop_cells` chunk so `pop_cells` stays stored silently, then add a new working chunk below it that sets `set.seed(1)`, samples `500` survey respondents `survey_sim` with replacement from `pop_cells` weighted by `pop_n * resp_prob`, draws binary `support` from each respondent's `true_prob`, and prints all `16` cells comparing `pop_share`, `sample_n`, `sample_share`, `rep_ratio` (`sample_share / pop_share`), `true_prob`, and `sample_prop` rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: generalizing-from-skewed-samples-with-poststratification-4
+#| echo: false
+learnr2::question(
+  "Remove the printing pipeline at the bottom of that pop_cells chunk so pop_cells stays stored silently, then add a new working chunk below it that sets set.seed(1), samples 500 survey respondents survey_sim with replacement from pop_cells weighted by pop_n * resp_prob, draws binary support from each respondent's true_prob, and prints all 16 cells comparing pop_share, sample_n, sample_share, rep_ratio (sample_share / pop_share), true_prob, and sample_prop rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: generalizing-from-skewed-samples-with-poststratification-4-answer
+#| echo: true
+set.seed(1)
+survey_sim <- pop_cells |>
+  slice_sample(n = 500, replace = TRUE, weight_by = pop_n * resp_prob) |>
+  mutate(support = rbinom(n(), size = 1, prob = true_prob)) |>
+  select(cell_id, age, educ, support)
+
+pop_cells |>
+  left_join(
+    survey_sim |>
+      summarize(
+        sample_n = n(),
+        sample_prop = mean(support),
+        .by = c(cell_id, age, educ)
+      ),
+    by = c("cell_id", "age", "educ")
+  ) |>
+  mutate(
+    sample_n = replace_na(sample_n, 0L),
+    sample_share = sample_n / sum(sample_n),
+    rep_ratio = sample_share / pop_share
+  ) |>
+  select(age, educ, pop_share, sample_n, sample_share, rep_ratio, true_prob, sample_prop) |>
+  mutate(across(where(is.double), ~ round(.x, 3))) |>
+  print(n = 16)
+```
+
+###
+
+Differential nonresponse severely distorts the sample: `65+` college graduates appear at `2.67` times their population share (`n = 64`, `12.8%` vs. `4.8%`), while `18-29` adults without a high school diploma appear at `0.077` times their population share (`n = 1`, `0.2%` vs. `2.6%`). Worse still, tiny cell counts produce wild binomial noise, such as `45-64` `No HS` registering `0.800` sample support (`4` of `5` respondents) when its true rate is `0.366`.
+
+### Exercise 5
+
+Move the `set.seed(1)` simulation of `survey_sim` into the silent setup chunk right below `pop_cells`, then replace the working chunk to compare three benchmarks in a summary table (`method`, `estimate`, `se`, and `error_vs_truth`, rounded to `3` decimal places): `"True population rate"` ($\sum_j (N_j / N) p_j$), `"Raw sample mean"` (with naive binomial standard error), and `"Direct cell poststratification"` ($\sum_j (N_j / N) \bar{y}_j$ with stratified standard error $\sqrt{\sum_j (N_j/N)^2 \bar{y}_j(1-\bar{y}_j)/n_j}$). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: generalizing-from-skewed-samples-with-poststratification-5
+#| echo: false
+learnr2::question(
+  "Move the set.seed(1) simulation of survey_sim into the silent setup chunk right below pop_cells, then replace the working chunk to compare three benchmarks in a summary table (method, estimate, se, and error_vs_truth, rounded to 3 decimal places): \"True population rate\", \"Raw sample mean\" (with naive binomial standard error), and \"Direct cell poststratification\" (population-weighted cell means with stratified standard error). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: generalizing-from-skewed-samples-with-poststratification-5-answer
+#| echo: true
+true_pop <- sum(pop_cells$pop_share * pop_cells$true_prob)
+raw_est <- mean(survey_sim$support)
+raw_se <- sqrt(raw_est * (1 - raw_est) / nrow(survey_sim))
+
+cell_stats <- pop_cells |>
+  left_join(
+    survey_sim |>
+      summarize(
+        sample_n = n(),
+        sample_prop = mean(support),
+        .by = cell_id
+      ),
+    by = "cell_id"
+  )
+
+direct_est <- sum(cell_stats$pop_share * cell_stats$sample_prop)
+direct_se <- sqrt(sum(
+  cell_stats$pop_share^2 *
+    cell_stats$sample_prop * (1 - cell_stats$sample_prop) /
+    cell_stats$sample_n
+))
+
+tibble(
+  method = c("True population rate", "Raw sample mean", "Direct cell poststratification"),
+  estimate = c(true_pop, raw_est, direct_est),
+  se = c(NA_real_, raw_se, direct_se),
+  error_vs_truth = estimate - true_pop
+) |>
+  mutate(across(where(is.numeric), ~ round(.x, 3)))
+```
+
+###
+
+In the true city electorate, the ballot measure loses with `0.481` (`48.1%`) support, yet the unadjusted `500`-person poll projects a `0.584` (`58.4%`, `SE = 0.022`) landslide victory—an upward bias of `+0.103` (`4.7` standard errors!). Weighting raw cell proportions by `pop_share` cuts that error tenfold to `+0.010` (`0.491`), though direct cell weighting fails completely as soon as multi-factor cross-tabulations (such as `13,824` demographic cells in national online panels) produce empty cells with $n_j = 0$.
+
+### Exercise 6
+
+Replace the code in the working chunk to fit a classical additive logistic regression `fit_add` of `support` on `age` and `educ` using `survey_sim`, displaying each coefficient's `term`, `estimate`, `std.error`, and `95%` Wald confidence bounds (`conf.low` and `conf.high`) on the log-odds scale rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: generalizing-from-skewed-samples-with-poststratification-6
+#| echo: false
+learnr2::question(
+  "Replace the code in the working chunk to fit a classical additive logistic regression fit_add of support on age and educ using survey_sim, displaying each coefficient's term, estimate, std.error, and 95% Wald confidence bounds (conf.low and conf.high) on the log-odds scale rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: generalizing-from-skewed-samples-with-poststratification-6-answer
+#| echo: true
+fit_add <- glm(support ~ age + educ, family = binomial(link = "logit"), data = survey_sim)
+
+tidy(fit_add) |>
+  mutate(
+    conf.low = estimate - 1.96 * std.error,
+    conf.high = estimate + 1.96 * std.error
+  ) |>
+  select(term, estimate, std.error, conf.low, conf.high) |>
+  mutate(across(where(is.numeric), ~ round(.x, 2)))
+```
+
+###
+
+Modeling `support` additively across `age` and `educ` estimates `7` parameters from all `500` interviews instead of isolating `16` separate cell means, capturing steep positive log-odds jumps for `45-64` (`1.32`, `95%` CI `[0.65, 2.00]`) and `65+` (`1.30`, `[0.60, 2.00]`) relative to `18-29`. Because sparse cells like `18-29 | No HS` (`n = 1`) borrow information from every other `18-29` and `No HS` respondent, regression poststratification works seamlessly even when cells are empty.
+
+### Exercise 7
+
+Fit a multilevel logistic regression `fit_mrp` with varying intercepts for `age`, `educ`, and their `16`-cell interaction `cell_id` on `survey_sim` using **lme4**, alongside a Bayesian additive logistic model `fit_bayes_ps` of `support` on `age` and `educ` using **rstanarm** (`2` chains, `1,000` iterations, `refresh = 0`, `seed = 1`). Print the tidied fixed intercept and random-effect standard deviations (`effect`, `group`, `term`, `estimate`, `std.error`) of `fit_mrp` rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: generalizing-from-skewed-samples-with-poststratification-7
+#| echo: false
+learnr2::question(
+  "Fit a multilevel logistic regression fit_mrp with varying intercepts for age, educ, and their 16-cell interaction cell_id on survey_sim using lme4, alongside a Bayesian additive logistic model fit_bayes_ps of support on age and educ using rstanarm (2 chains, 1,000 iterations, refresh = 0, seed = 1). Print the tidied fixed intercept and random-effect standard deviations (effect, group, term, estimate, std.error) of fit_mrp rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: generalizing-from-skewed-samples-with-poststratification-7-answer
+#| echo: true
+fit_mrp <- glmer(
+  support ~ (1 | age) + (1 | educ) + (1 | cell_id),
+  family = binomial(link = "logit"),
+  data = survey_sim
+)
+
+fit_bayes_ps <- stan_glm(
+  support ~ age + educ,
+  family = binomial(link = "logit"),
+  data = survey_sim,
+  chains = 2,
+  iter = 1000,
+  refresh = 0,
+  seed = 1
+)
+
+tidy(fit_mrp) |>
+  select(effect, group, term, estimate, std.error) |>
+  mutate(across(where(is.numeric), ~ round(.x, 3)))
+```
+
+###
+
+Multilevel regression and poststratification (MRP) bridges additive regression and saturated cell means by estimating group-level standard deviations across `age` (`0.601`), `educ` (`0.529`), and `cell_id` interactions (`0.144`). Because estimated interaction variation (`0.144`) is modest relative to binomial noise in `1`-person or `5`-person cells, **lme4** partially pools sparse cell deviations strongly toward the main-effects surface while letting `60`-person cells retain genuine local departures.
+
+### Exercise 8
+
+Move `fit_add`, `fit_mrp`, and `fit_bayes_ps` into the silent setup chunk so all three models remain stored without re-fitting, then replace the working chunk (`set.seed(1)`) to propagate all `1,000` posterior expected-probability draws from `fit_bayes_ps` across `pop_cells` ($\text{epred} \cdot w_{\text{pop}}$) and compare `"Sampling uncertainty only"` against `"Sampling + 2% nonsampling poll error"` (adding zero-mean normal shocks with `sd = 0.02`), reporting `mean`, `sd`, `q05`, `q95`, and `prob_majority` (share of draws above `0.50`) rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: generalizing-from-skewed-samples-with-poststratification-8
+#| echo: false
+learnr2::question(
+  "Move fit_add, fit_mrp, and fit_bayes_ps into the silent setup chunk so all three models remain stored without re-fitting, then replace the working chunk (set.seed(1)) to propagate all 1,000 posterior expected-probability draws from fit_bayes_ps across pop_cells and compare \"Sampling uncertainty only\" against \"Sampling + 2% nonsampling poll error\" (adding zero-mean normal shocks with sd = 0.02), reporting mean, sd, q05, q95, and prob_majority (share of draws above 0.50) rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: generalizing-from-skewed-samples-with-poststratification-8-answer
+#| echo: true
+set.seed(1)
+epred_mat <- posterior_epred(fit_bayes_ps, newdata = pop_cells)
+ps_draws <- as.numeric(epred_mat %*% pop_cells$pop_share)
+ps_nonsamp <- ps_draws + rnorm(length(ps_draws), mean = 0, sd = 0.02)
+
+tibble(
+  scenario = c(
+    "Sampling uncertainty only",
+    "Sampling + 2% nonsampling poll error"
+  ),
+  draws = list(ps_draws, ps_nonsamp)
+) |>
+  mutate(
+    mean = map_dbl(draws, mean),
+    sd = map_dbl(draws, sd),
+    q05 = map_dbl(draws, ~ quantile(.x, 0.05)),
+    q95 = map_dbl(draws, ~ quantile(.x, 0.95)),
+    prob_majority = map_dbl(draws, ~ mean(.x > 0.50))
+  ) |>
+  select(-draws) |>
+  mutate(across(where(is.numeric), ~ round(.x, 3)))
+```
+
+###
+
+Multiplying the `1,000` $\times$ `16` expected-probability matrix by `pop_share` centers citywide support at `0.495` (`SD = 0.023`, `90%` interval `[0.458, 0.532]`), reversing the naive sample's false certainty into a `42.3%` chance of passing. Injecting a realistic `2`-percentage-point nonsampling error for unmodeled turnout or unmeasured nonresponse widens the posterior `SD` to `0.031` (`[0.446, 0.544]`) while leaving the `0.495` center unchanged.
+
+### Exercise 9
+
+Compare aggregate accuracy and `16`-cell accuracy side by side across all five estimation strategies: `"Raw sample mean"`, `"Direct cell proportions"`, `"Classical additive logistic"`, `"Bayesian additive logistic"`, and `"Multilevel MRP (lme4)"`. Replace the working chunk to compute `pop_estimate`, `pop_bias` (`pop_estimate - true_pop`), and `cell_rmse` (root-mean-squared error of the `16` cell predictions against `true_prob`), rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: generalizing-from-skewed-samples-with-poststratification-9
+#| echo: false
+learnr2::question(
+  "Compare aggregate accuracy and 16-cell accuracy side by side across all five estimation strategies: \"Raw sample mean\", \"Direct cell proportions\", \"Classical additive logistic\", \"Bayesian additive logistic\", and \"Multilevel MRP (lme4)\". Replace the working chunk to compute pop_estimate, pop_bias (pop_estimate - true_pop), and cell_rmse (root-mean-squared error of the 16 cell predictions against true_prob), rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: generalizing-from-skewed-samples-with-poststratification-9-answer
+#| echo: true
+pred_add <- predict(fit_add, newdata = pop_cells, type = "response")
+pred_mrp <- predict(fit_mrp, newdata = pop_cells, type = "response")
+pred_bayes <- colMeans(posterior_epred(fit_bayes_ps, newdata = pop_cells))
+
+tibble(
+  estimator = c(
+    "Raw sample mean",
+    "Direct cell proportions",
+    "Classical additive logistic",
+    "Bayesian additive logistic",
+    "Multilevel MRP (lme4)"
+  ),
+  cell_preds = list(
+    rep(raw_est, nrow(pop_cells)),
+    cell_stats$sample_prop,
+    pred_add,
+    pred_bayes,
+    pred_mrp
+  )
+) |>
+  mutate(
+    pop_estimate = map_dbl(cell_preds, ~ sum(pop_cells$pop_share * .x)),
+    pop_bias = pop_estimate - true_pop,
+    cell_rmse = map_dbl(cell_preds, ~ sqrt(mean((.x - pop_cells$true_prob)^2)))
+  ) |>
+  select(-cell_preds) |>
+  mutate(across(where(is.numeric), ~ round(.x, 3)))
+```
+
+###
+
+Every poststratified method slashes citywide bias from `+0.103` (`0.584`) down into the `+0.010` to `+0.023` range (`0.491`–`0.504`, well within one `0.023` sampling standard error of `0.481`). At the subgroup level, partial pooling in `"Multilevel MRP (lme4)"` achieves the lowest `16`-cell `RMSE` (`0.119` vs. `0.143` for unpooled cell proportions and `0.231` for the flat sample mean), which is why MRP dominates small-area subgroup estimation.
+
+### Exercise 10
+
+Replace the working chunk with a four-panel exploratory graphic (one panel per `age` group) comparing `educ` on the horizontal axis against cell support probabilities for `"Raw sample"` (points sized by `sample_n`), `"Multilevel MRP"` (connected line and points), and `"True population"` (dashed line). Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: generalizing-from-skewed-samples-with-poststratification-10
+#| echo: false
+learnr2::question(
+  "Replace the working chunk with a four-panel exploratory graphic (one panel per age group) comparing educ on the horizontal axis against cell support probabilities for \"Raw sample\" (points sized by sample_n), \"Multilevel MRP\" (connected line and points), and \"True population\" (dashed line). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: generalizing-from-skewed-samples-with-poststratification-10-answer
+#| echo: true
+#| fig-alt: "Four-panel exploratory plot faceted by age group (18-29, 30-44, 45-64, 65+) showing ballot support across four education levels. Small-sample raw cell proportions jump erratically (such as 0% in 18-29 No HS and 80% in 45-64 No HS), whereas multilevel MRP curves track the upward-sloping dashed true population curves smoothly."
+plot_cells <- cell_stats |>
+  mutate(mrp_prob = predict(fit_mrp, newdata = pop_cells, type = "response"))
+
+ggplot(plot_cells, aes(x = educ)) +
+  geom_point(aes(y = sample_prop, size = sample_n, color = "Raw sample"), alpha = 0.7) +
+  geom_line(aes(y = mrp_prob, group = 1, color = "Multilevel MRP")) +
+  geom_point(aes(y = mrp_prob, color = "Multilevel MRP")) +
+  geom_line(aes(y = true_prob, group = 1, color = "True population"), linetype = "dashed") +
+  facet_wrap(~ age)
+```
+
+###
+
+Tiny bubbles in the `"No HS"` column (`n = 1` in `18-29` at `0.0%`, `n = 5` in `45-64` at `80.0%`, `n = 11` in `65+` at `72.7%`) bounce wildly around the dashed truth, whereas large bubbles among older college graduates (`n = 85` in `45-64`, `n = 64` in `65+`) sit right on target. Multilevel regression automatically shrinks the tiny bubbles toward the upward educational trend while trusting the large cells.
+
+### Exercise 11
+
+Polish that four-panel `age`-by-`educ` graphic into a publication-ready figure. Shorten x-axis labels to `"No HS"`, `"HS"`, `"Some Col."`, and `"College"`, label panels `"Age 18-29"` through `"Age 65+"`, add a dotted `50%` majority reference line, format the y-axis as percentages from `0%` to `100%`, place legends neatly at the top under a minimal theme, and add a declarative title, a takeaway subtitle citing the shift from `58.4%` raw sample support to `50.4%` MRP (`48.1%` truth), readable axis labels, and a source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: generalizing-from-skewed-samples-with-poststratification-11
+#| echo: false
+learnr2::question(
+  "Polish that four-panel age-by-educ graphic into a publication-ready figure. Shorten x-axis labels to \"No HS\", \"HS\", \"Some Col.\", and \"College\", label panels \"Age 18-29\" through \"Age 65+\", add a dotted 50% majority reference line, format the y-axis as percentages from 0% to 100%, place legends neatly at the top under a minimal theme, and add a declarative title, a takeaway subtitle citing the shift from 58.4% raw sample support to 50.4% MRP (48.1% truth), readable axis labels, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: generalizing-from-skewed-samples-with-poststratification-11-answer
+#| echo: true
+#| fig-alt: "Four-panel plot faceted by age group comparing raw sample cell proportions (sized by cell sample size from 1 to 85), multilevel MRP cell estimates, and true population rates across educational attainment. Multilevel MRP smooths sparse non-college cells toward the true upward educational gradient and corrects the citywide estimate from a biased 58.4% raw sample majority down to 50.4% near the 48.1% truth."
+plot_cells |>
+  mutate(
+    educ_short = factor(
+      c("No HS", "HS", "Some Col.", "College")[as.integer(educ)],
+      levels = c("No HS", "HS", "Some Col.", "College")
+    ),
+    age_panel = factor(paste("Age", age), levels = paste("Age", age_levels))
+  ) |>
+  ggplot(aes(x = educ_short)) +
+  geom_hline(yintercept = 0.50, linetype = "dotted", color = "gray55") +
+  geom_line(aes(y = true_prob, group = 1, color = "True Population Rate"), linetype = "dashed", linewidth = 0.8) +
+  geom_point(aes(y = true_prob, color = "True Population Rate"), shape = 17, size = 2.2) +
+  geom_line(aes(y = mrp_prob, group = 1, color = "Multilevel MRP Estimate"), linewidth = 0.9) +
+  geom_point(aes(y = mrp_prob, color = "Multilevel MRP Estimate"), size = 2.3) +
+  geom_point(aes(y = sample_prop, size = sample_n, color = "Raw Sample Cell Share"), alpha = 0.65) +
+  facet_wrap(~ age_panel) +
+  scale_y_continuous(labels = label_percent(), limits = c(0, 1)) +
+  scale_size_continuous(range = c(1.5, 5.5), breaks = c(5, 25, 60)) +
+  scale_color_manual(
+    values = c(
+      "Raw Sample Cell Share" = "#d97706",
+      "Multilevel MRP Estimate" = "#1d4ed8",
+      "True Population Rate" = "#111827"
+    )
+  ) +
+  theme_minimal() +
+  theme(legend.position = "top", legend.box = "vertical") +
+  labs(
+    title = "Cell-Level Support Estimates Across Age and Education Strata",
+    subtitle = "Multilevel poststratification pulls the biased 58.4% raw sample mean down to 50.4%\n(near the 48.1% population truth) while shrinking noisy sparse cells",
+    x = "Educational Attainment",
+    y = "Ballot-Measure Support",
+    color = NULL,
+    size = "Cell Sample Size",
+    caption = "Source: Simulated municipal survey (n = 500 skewed respondents across 250,000 adults, seed = 1)"
+  )
+```
+
+###
+
+Poststratification corrects only for discrepancies captured by variables included in both the regression model and the population table. In national presidential polling—such as the 2012 Xbox panel (`13,824` cells) and 2016 state-level internet polls—adjusting for age, sex, race, education, party identification, and past vote removed massive opt-in skews, yet unmodeled turnout and swing-state nonresponse errors of `1` to `3` points still mattered in razor-thin races.
+
+### Exercise 12
+
+Commit `analysis.qmd` with the message below, and push.
+
+```default
+Estimate population support with regression and poststratification
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: generalizing-from-skewed-samples-with-poststratification-12
+#| echo: false
+learnr2::question(
+  "Commit analysis.qmd with the message below, and push. Estimate population support with regression and poststratification In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+poststratification-missing $ git log --oneline -3
+7b3e91a (HEAD -> main, origin/main) Estimate population support with regression and poststratification
+2c14d08 Initial commit
+```
+
+###
+
+Whereas poststratification reweights model predictions *after* estimation to fix unit nonresponse across people who never entered the survey, missing-data imputation fills in blank cells *before* downstream estimation when interviewed respondents skip sensitive questions such as annual income.
+
+## Stochastic and multiple imputation for survey earnings
+
+Collected across New York City households in `1999` by Columbia University social-work researchers, the Social Indicators Survey interviewed `1,501` families on employment, household demographics, public transfers, and five income components (`earnings`, `retirement`, `interest`, `assistance`, and `other`, all recorded in thousands of dollars). Rather than discarding hundreds of families via complete-case deletion, regression imputation predicts missing earnings from observed covariates and injects stochastic residual variation so completed distributions preserve realistic spread.
+
+### Exercise 1
+
+Download `SIS.csv` from `https://github.com/learnr2-tutorials/gelman.regression/raw/refs/heads/main/inst/tutorials/poststratification-missing/data/SIS.csv` into your `data/` directory.
+
+In the bash Terminal, run `ls data`. CP/CR.
+
+```{r}
+#| label: stochastic-and-multiple-imputation-for-survey-earnings-1
+#| echo: false
+learnr2::question(
+  "Download SIS.csv from https://github.com/learnr2-tutorials/gelman.regression/raw/refs/heads/main/inst/tutorials/poststratification-missing/data/SIS.csv into your data/ directory. In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+poststratification-missing $ ls data
+SIS.csv
+```
+
+###
+
+Alongside five partially missing income columns, `SIS.csv` records `10` completely observed background predictors on all `1,501` respondents: sex (`male`), senior status (`over65`), race (`white`), immigrant status (`immig`), four-category education (`educ_r` from `1` to `4`), months worked (`workmos`), weekly hours capped at `40` (`workhrs_top`), and receipt of disability (`any_ssi`), public assistance (`any_welfare`), or private charity (`any_charity`).
+
+### Exercise 2
+
+Add a new working chunk to `analysis.qmd` that reads `data/SIS.csv` without column-type messages and summarizes every column containing missing values by `variable`, `n_missing`, and `pct_missing` (percentage of the `1,501` rows, rounded to `1` decimal place), ordered from highest to lowest `n_missing`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: stochastic-and-multiple-imputation-for-survey-earnings-2
+#| echo: false
+learnr2::question(
+  "Add a new working chunk to analysis.qmd that reads data/SIS.csv without column-type messages and summarizes every column containing missing values by variable, n_missing, and pct_missing (percentage of the 1,501 rows, rounded to 1 decimal place), ordered from highest to lowest n_missing. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: stochastic-and-multiple-imputation-for-survey-earnings-2-answer
+#| echo: true
+sis <- read_csv("data/SIS.csv", show_col_types = FALSE)
+
+sis |>
+  summarize(across(everything(), ~ sum(is.na(.x)))) |>
+  pivot_longer(everything(), names_to = "variable", values_to = "n_missing") |>
+  filter(n_missing > 0) |>
+  mutate(pct_missing = round(100 * n_missing / nrow(sis), 1)) |>
+  arrange(desc(n_missing))
+```
+
+###
+
+Missingness is confined to the five dollar-income questions—led by `interest` (`277` rows, `18.5%`) and `earnings` (`241` rows, `16.1%`)—while all `10` demographic, work, and transfer columns have zero missing values. If a downstream model simultaneously required all five income components under complete-case deletion, overlapping item nonresponse would discard more than a third of the survey.
+
+### Exercise 3
+
+Check how employment (`workmos > 0`) and race (`white == 1`) relate to `earnings` nonresponse across all `1,501` respondents. Replace the code in that working chunk to cross-tabulate `worked` (`"Yes"` when `workmos > 0`, `"No"` when `workmos == 0`) and `race` (`"White"` vs. `"Non-white"`), reporting `n`, `n_zero` (known `earnings == 0`), `n_miss` (missing `earnings`), `pct_miss`, and `mean_top100` (mean of observed `earnings` capped at `100`, in `\$1,000s`), with `pct_miss` and `mean_top100` rounded to `1` decimal place. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: stochastic-and-multiple-imputation-for-survey-earnings-3
+#| echo: false
+learnr2::question(
+  "Check how employment (workmos > 0) and race (white == 1) relate to earnings nonresponse across all 1,501 respondents. Replace the code in that working chunk to cross-tabulate worked (\"Yes\" when workmos > 0, \"No\" when workmos == 0) and race (\"White\" vs. \"Non-white\"), reporting n, n_zero (known earnings == 0), n_miss (missing earnings), pct_miss, and mean_top100 (mean of observed earnings capped at 100, in $1,000s), with pct_miss and mean_top100 rounded to 1 decimal place. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: stochastic-and-multiple-imputation-for-survey-earnings-3-answer
+#| echo: true
+sis |>
+  mutate(
+    worked = if_else(workmos > 0, "Yes", "No"),
+    race = if_else(white == 1, "White", "Non-white")
+  ) |>
+  summarize(
+    n = n(),
+    n_zero = sum(earnings == 0, na.rm = TRUE),
+    n_miss = sum(is.na(earnings)),
+    pct_miss = 100 * mean(is.na(earnings)),
+    mean_top100 = mean(pmin(earnings, 100), na.rm = TRUE),
+    .by = c(worked, race)
+  ) |>
+  arrange(worked, desc(race)) |>
+  mutate(across(c(pct_miss, mean_top100), ~ round(.x, 1)))
+```
+
+###
+
+Every single non-working adult (`87` white and `185` non-white respondents with `workmos == 0`) has known zero earnings (`n_miss = 0`), so all `241` missing `earnings` values occur among the `1,229` working adults (`workmos > 0`) who had positive earnings! Among working adults, white respondents refuse the earnings question at `23.3%` (`91` of `391`) compared with `17.9%` (`150` of `838`) among non-white workers while averaging `\$66.1k` versus `\$40.0k` top-coded earnings, refuting missingness completely at random (MCAR) and biasing available-case income summaries downward.
+
+### Exercise 4
+
+Test the missing-at-random (MAR) predictors of item nonresponse formally among the `1,229` working adults (`workmos > 0`). Replace the code in that working chunk to fit a classical logistic regression predicting whether `earnings` is missing from `male`, `over65`, `white`, `immig`, `educ_r`, `workmos`, and `workhrs_top`, displaying `term`, `estimate`, `std.error`, and `95%` Wald bounds (`conf.low`, `conf.high`) rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: stochastic-and-multiple-imputation-for-survey-earnings-4
+#| echo: false
+learnr2::question(
+  "Test the missing-at-random (MAR) predictors of item nonresponse formally among the 1,229 working adults (workmos > 0). Replace the code in that working chunk to fit a classical logistic regression predicting whether earnings is missing from male, over65, white, immig, educ_r, workmos, and workhrs_top, displaying term, estimate, std.error, and 95% Wald bounds (conf.low, conf.high) rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: stochastic-and-multiple-imputation-for-survey-earnings-4-answer
+#| echo: true
+sis |>
+  filter(workmos > 0) |>
+  glm(
+    is.na(earnings) ~ male + over65 + white + immig + educ_r + workmos + workhrs_top,
+    family = binomial(link = "logit"),
+    data = _
+  ) |>
+  tidy() |>
+  mutate(
+    conf.low = estimate - 1.96 * std.error,
+    conf.high = estimate + 1.96 * std.error
+  ) |>
+  select(term, estimate, std.error, conf.low, conf.high) |>
+  mutate(across(where(is.numeric), ~ round(.x, 3)))
+```
+
+###
+
+Holding education and work intensity constant, `white` strongly predicts earnings refusal (`0.554` log-odds, `95%` CI `[0.222, 0.887]`), with modest positive association for `immig` (`0.282`, `[-0.028, 0.591]`) and negative association for `educ_r` (`-0.135`, `[-0.282, 0.012]`). Under missingness at random (MAR), conditioning our imputation model on all observed demographic and work covariates removes bias from these observed differences, although data alone can never rule out nonignorable refusal driven directly by unobserved extreme wealth.
+
+### Exercise 5
+
+Inspect why raw positive `earnings` must be top-coded and compressed before fitting a linear imputation model. Replace the working chunk to filter the `988` respondents with observed positive `earnings` (`earnings > 0`), construct three scales—`raw_thousands` (`earnings`), `topcoded_100` (`earnings` capped at `100`, i.e., `\$100,000`), and `sqrt_topcoded` (square root of `topcoded_100`)—and summarize each `scale` by `n`, `mean`, `sd`, `median`, `q90`, and `max` rounded to `1` decimal place. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: stochastic-and-multiple-imputation-for-survey-earnings-5
+#| echo: false
+learnr2::question(
+  "Inspect why raw positive earnings must be top-coded and compressed before fitting a linear imputation model. Replace the working chunk to filter the 988 respondents with observed positive earnings (earnings > 0), construct three scales---raw_thousands (earnings), topcoded_100 (earnings capped at 100, i.e., $100,000), and sqrt_topcoded (square root of topcoded_100)---and summarize each scale by n, mean, sd, median, q90, and max rounded to 1 decimal place. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: stochastic-and-multiple-imputation-for-survey-earnings-5-answer
+#| echo: true
+sis |>
+  filter(!is.na(earnings), earnings > 0) |>
+  mutate(
+    raw_thousands = earnings,
+    topcoded_100 = pmin(earnings, 100),
+    sqrt_topcoded = sqrt(topcoded_100)
+  ) |>
+  select(raw_thousands, topcoded_100, sqrt_topcoded) |>
+  pivot_longer(everything(), names_to = "scale", values_to = "val") |>
+  summarize(
+    n = n(),
+    mean = mean(val),
+    sd = sd(val),
+    median = median(val),
+    q90 = quantile(val, 0.90),
+    max = max(val),
+    .by = scale
+  ) |>
+  mutate(across(where(is.numeric) & !n, ~ round(.x, 1)))
+```
+
+###
+
+Raw positive earnings stretch to `\$3,250.0k` (`\$3.25` million), inflating `mean` (`\$66.6k`) and `sd` (`\$136.7k`) far above the `\$40.0k` median so a handful of millionaires would dominate ordinary least-squares slopes. Top-coding at `\$100.0k` (`mean = \$47.9k`, `sd = \$33.4k`, `median = \$40.0k`) and taking the square root (`mean = 6.4`, `sd = 2.6`, `median = 6.3`) yields a nearly symmetric target tailored to low- and middle-income quantiles.
+
+### Exercise 6
+
+Replace the code in that chunk so it reads `data/SIS.csv` into `sis` with `earnings_top` capped at `100`, fits a linear regression `fit_imp` of `sqrt(earnings_top)` on all `10` completely observed covariates (demographics `male`, `white`, `over65`, `immig`, `educ_r`, employment `workmos` and `workhrs_top`, and benefit flags `any_charity`, `any_ssi`, `any_welfare`) among the `988` positive earners (`earnings > 0`), and prints both the one-row model fit summary (`nobs`, `r.squared`, `adj.r.squared`, `sigma`) and all `11` tidied coefficients (`term`, `estimate`, `std.error`, `statistic`) rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: stochastic-and-multiple-imputation-for-survey-earnings-6
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so it reads data/SIS.csv into sis with earnings_top capped at 100, fits a linear regression fit_imp of sqrt(earnings_top) on all 10 observed covariates (male, over65, white, immig, educ_r, workmos, workhrs_top, any_ssi, any_welfare, any_charity) among the 988 positive earners (earnings > 0), and prints both the one-row model fit summary (nobs, r.squared, adj.r.squared, sigma) and all 11 tidied coefficients (term, estimate, std.error, statistic) rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: stochastic-and-multiple-imputation-for-survey-earnings-6-answer
+#| echo: true
+sis <- read_csv("data/SIS.csv", show_col_types = FALSE) |>
+  mutate(earnings_top = pmin(earnings, 100))
+
+fit_imp <- lm(
+  sqrt(earnings_top) ~ male + over65 + white + immig + educ_r +
+    workmos + workhrs_top + any_ssi + any_welfare + any_charity,
+  data = filter(sis, earnings > 0)
+)
+
+glance(fit_imp) |>
+  select(nobs, r.squared, adj.r.squared, sigma) |>
+  mutate(across(where(is.numeric) & !nobs, ~ round(.x, 3)))
+
+tidy(fit_imp) |>
+  select(term, estimate, std.error, statistic) |>
+  mutate(across(where(is.numeric), ~ round(.x, 3))) |>
+  print(n = 11)
+```
+
+###
+
+Notice that `any_welfare` (`-1.350`), `any_charity` (`-1.170`), and `any_ssi` (`-0.974`) are partially *consequences* of low earnings rather than pre-treatment causes, yet including them in `fit_imp` is completely valid because imputation is a pure prediction problem rather than a causal regression. Even with `10` strong predictors (`educ_r = 0.789`, `white = 0.959`, `workmos = 0.327`), $R^2 = 0.436$ and residual $\hat{\sigma} = 1.960$, meaning `56.4%` of square-root earnings variance remains unexplained residual scatter.
+
+### Exercise 7
+
+Remove the two summary pipelines at the bottom of that `fit_imp` chunk so `sis` and `fit_imp` stay stored silently, then add a new working chunk below it that computes deterministic regression imputations (`det_pos`, clamping predicted square-root values at `0`, squaring, and capping at `100`) for the `241` working adults missing `earnings`, comparing `"Observed positive (n = 988)"` against `"Deterministic imputed (n = 241)"` by `mean`, `sd`, `q10`, `median`, `q90`, and `pct_at_100` (percentage at the `\$100k` cap) rounded to `1` decimal place. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: stochastic-and-multiple-imputation-for-survey-earnings-7
+#| echo: false
+learnr2::question(
+  "Remove the two summary pipelines at the bottom of that fit_imp chunk so sis and fit_imp stay stored silently, then add a new working chunk below it that computes deterministic regression imputations (det_pos, clamping predicted square-root values at 0, squaring, and capping at 100) for the 241 working adults missing earnings, comparing \"Observed positive (n = 988)\" against \"Deterministic imputed (n = 241)\" by mean, sd, q10, median, q90, and pct_at_100 (percentage at the $100k cap) rounded to 1 decimal place. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: stochastic-and-multiple-imputation-for-survey-earnings-7-answer
+#| echo: true
+sis_det <- sis |>
+  mutate(
+    pred_sqrt = predict(fit_imp, newdata = pick(everything())),
+    det_pos = pmin(pmax(pred_sqrt, 0)^2, 100),
+    earnings_det = if_else(is.na(earnings_top), det_pos, earnings_top)
+  )
+
+bind_rows(
+  sis_det |>
+    filter(!is.na(earnings_top), earnings_top > 0) |>
+    transmute(series = "Observed positive (n = 988)", value = earnings_top),
+  sis_det |>
+    filter(is.na(earnings_top)) |>
+    transmute(series = "Deterministic imputed (n = 241)", value = earnings_det)
+) |>
+  summarize(
+    mean = mean(value),
+    sd = sd(value),
+    q10 = quantile(value, 0.10),
+    median = median(value),
+    q90 = quantile(value, 0.90),
+    pct_at_100 = 100 * mean(value == 100),
+    .by = series
+  ) |>
+  mutate(across(where(is.numeric), ~ round(.x, 1)))
+```
+
+###
+
+Plugging in noise-free point predictions $\hat{y}_i$ shrinks the standard deviation from `\$33.4k` down to `\$21.5k`—roughly $\sqrt{R^2} = \sqrt{0.436} \approx 66\%$ of observed spread—while squeezing the `10th`–`90th` percentile range from `[\$8.4k, \$100.0k]` into `[\$16.6k, \$75.5k]`. Most glaringly, `0.0%` of deterministically imputed workers reach the `\$100k` top-code (compared with `18.2%` of observed workers), falsely classifying nearly all nonrespondents as middle-income!
+
+### Exercise 8
+
+Restore unexplained individual variation via stochastic regression imputation. Replace the working chunk (`set.seed(1)`) to add zero-mean normal draws scaled by `fit_imp`'s residual standard deviation (`1.960`) onto the square-root predictions before clamping at `0`, squaring, and capping at `100`, then compare `"Observed positive (n = 988)"`, `"Deterministic imputed (n = 241)"`, and `"Stochastic imputed (n = 241)"` across the same six columns rounded to `1` decimal place. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: stochastic-and-multiple-imputation-for-survey-earnings-8
+#| echo: false
+learnr2::question(
+  "Restore unexplained individual variation via stochastic regression imputation. Replace the working chunk (set.seed(1)) to add zero-mean normal draws scaled by fit_imp's residual standard deviation (1.960) onto the square-root predictions before clamping at 0, squaring, and capping at 100, then compare \"Observed positive (n = 988)\", \"Deterministic imputed (n = 241)\", and \"Stochastic imputed (n = 241)\" across the same six columns rounded to 1 decimal place. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: stochastic-and-multiple-imputation-for-survey-earnings-8-answer
+#| echo: true
+set.seed(1)
+sis_stoch <- sis |>
+  mutate(
+    pred_sqrt = predict(fit_imp, newdata = pick(everything())),
+    det_pos = pmin(pmax(pred_sqrt, 0)^2, 100),
+    stoch_sqrt = pred_sqrt + rnorm(n(), mean = 0, sd = sigma(fit_imp)),
+    stoch_pos = pmin(pmax(stoch_sqrt, 0)^2, 100)
+  )
+
+bind_rows(
+  sis_stoch |>
+    filter(!is.na(earnings_top), earnings_top > 0) |>
+    transmute(series = "Observed positive (n = 988)", value = earnings_top),
+  sis_stoch |>
+    filter(is.na(earnings_top)) |>
+    transmute(series = "Deterministic imputed (n = 241)", value = det_pos),
+  sis_stoch |>
+    filter(is.na(earnings_top)) |>
+    transmute(series = "Stochastic imputed (n = 241)", value = stoch_pos)
+) |>
+  summarize(
+    mean = mean(value),
+    sd = sd(value),
+    q10 = quantile(value, 0.10),
+    median = median(value),
+    q90 = quantile(value, 0.90),
+    pct_at_100 = 100 * mean(value == 100),
+    .by = series
+  ) |>
+  mutate(across(where(is.numeric), ~ round(.x, 1)))
+```
+
+###
+
+Adding residual shocks widens the imputed `10th`–`90th` percentiles back to `[\$11.2k, \$92.8k]`, lifts the standard deviation from `\$21.5k` to `\$29.2k`, and raises the mean from `\$43.1k` to `\$47.2k` because squaring `(pred + error)^2` recovers Jensen's inequality (`E[Z^2] = (E[Z])^2 + Var(Z)`). Even so, `8.3%` at the `\$100k` cap remains below the `18.2%` observed spike, illustrating how checking imputed quantiles exposes subtle normal-error approximations near a censoring boundary.
+
+### Exercise 9
+
+Build a two-stage hurdle imputation model ($y = I^{\text{pos}} \cdot y^{\text{pos}}$) for surveys that lack `workmos` and `workhrs_top` and therefore cannot separate zero earners from positive earners by logical rule. Replace the working chunk (`set.seed(1)`) to fit Stage 1 (classical logistic regression for `earnings > 0` on the `8` non-work predictors across all `1,260` observed respondents) and Stage 2 (linear regression for `sqrt(earnings_top)` on the same `8` predictors across the `988` positive earners), multiply simulated Bernoulli positive-earner indicators by stochastic top-coded positive draws for missing cases, and compare `n`, `pct_zero`, `mean_all`, and `sd_all` (rounded to `1` decimal place) across `"Available observed cases"`, `"One-stage stochastic (uses workmos)"`, and `"Two-stage hurdle (omits workmos)"`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: stochastic-and-multiple-imputation-for-survey-earnings-9
+#| echo: false
+learnr2::question(
+  "Build a two-stage hurdle imputation model (y = I_pos * y_pos) for surveys that lack workmos and workhrs_top and therefore cannot separate zero earners from positive earners by logical rule. Replace the working chunk (set.seed(1)) to fit Stage 1 (classical logistic regression for earnings > 0 on the 8 non-work predictors across all 1,260 observed respondents) and Stage 2 (linear regression for sqrt(earnings_top) on the same 8 predictors across the 988 positive earners), multiply simulated Bernoulli positive-earner indicators by stochastic top-coded positive draws for missing cases, and compare n, pct_zero, mean_all, and sd_all (rounded to 1 decimal place) across \"Available observed cases\", \"One-stage stochastic (uses workmos)\", and \"Two-stage hurdle (omits workmos)\". Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: stochastic-and-multiple-imputation-for-survey-earnings-9-answer
+#| echo: true
+set.seed(1)
+fit_stage1 <- glm(
+  (earnings > 0) ~ male + over65 + white + immig + educ_r +
+    any_ssi + any_welfare + any_charity,
+  family = binomial(link = "logit"),
+  data = filter(sis, !is.na(earnings))
+)
+
+fit_stage2 <- lm(
+  sqrt(earnings_top) ~ male + over65 + white + immig + educ_r +
+    any_ssi + any_welfare + any_charity,
+  data = filter(sis, earnings > 0)
+)
+
+sis_twostage <- sis |>
+  mutate(
+    one_stage_stoch = if_else(
+      is.na(earnings_top),
+      pmin(pmax(predict(fit_imp, newdata = pick(everything())) + rnorm(n(), 0, sigma(fit_imp)), 0)^2, 100),
+      earnings_top
+    ),
+    prob_pos = predict(fit_stage1, newdata = pick(everything()), type = "response"),
+    ind_draw = rbinom(n(), size = 1, prob = prob_pos),
+    pos_draw = pmin(
+      pmax(predict(fit_stage2, newdata = pick(everything())) + rnorm(n(), 0, sigma(fit_stage2)), 0)^2,
+      100
+    ),
+    two_stage_stoch = if_else(is.na(earnings_top), ind_draw * pos_draw, earnings_top)
+  )
+
+tibble(
+  dataset = c(
+    "Available observed cases",
+    "One-stage stochastic (uses workmos)",
+    "Two-stage hurdle (omits workmos)"
+  ),
+  vals = list(
+    filter(sis, !is.na(earnings_top))$earnings_top,
+    sis_twostage$one_stage_stoch,
+    sis_twostage$two_stage_stoch
+  )
+) |>
+  mutate(
+    n = map_int(vals, length),
+    pct_zero = map_dbl(vals, ~ 100 * mean(.x == 0)),
+    mean_all = map_dbl(vals, mean),
+    sd_all = map_dbl(vals, sd)
+  ) |>
+  select(-vals) |>
+  mutate(across(where(is.numeric) & !n, ~ round(.x, 1)))
+```
+
+###
+
+When `workmos` is observed (`"One-stage stochastic"`), knowing all `241` nonrespondents worked drops the completed sample's zero-earner share from `21.6%` (`272 / 1,260`) to the true `18.1%` (`272 / 1,501`, rounded here to `18.3%` with occasional clamped near-zero draws) and lifts full-sample mean earnings from `\$37.6k` to `\$39.1k`. Without `workmos`, the two-stage hurdle model assigns roughly a fifth of missing respondents zero earnings (`20.9%` zeros overall, `mean = \$38.0k`, `sd = \$35.1k`), demonstrating how decomposing $y = I^{\text{pos}} \cdot y^{\text{pos}}$ handles semi-continuous variables with exact zeros cleanly.
+
+### Exercise 10
+
+Propagate imputation uncertainty into downstream standard errors via multiple imputation ($M = 5$ completed datasets) and Rubin's combination rules. Replace the working chunk (`set.seed(1)`) to draw `5` regression coefficient vectors from `fit_imp`'s sampling distribution using **[MASS](https://cran.r-project.org/package=MASS)** (`MASS::mvrnorm()`), generate `5` stochastic completed datasets for the `1,229` working adults, regress completed `earnings_top` on `educ_r`, `white`, and `male` in each dataset, and report `est_bar`, naive single-imputation `within_se` ($\sqrt{W}$), `between_sd` ($\sqrt{B}$), `rubin_se` ($\sqrt{W + (1 + 1/M)B}$), and `se_increase_pct` rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: stochastic-and-multiple-imputation-for-survey-earnings-10
+#| echo: false
+learnr2::question(
+  "Propagate imputation uncertainty into downstream standard errors via multiple imputation (M = 5 completed datasets) and Rubin's combination rules. Replace the working chunk (set.seed(1)) to draw 5 regression coefficient vectors from fit_imp's sampling distribution using MASS, generate 5 stochastic completed datasets for the 1,229 working adults, regress completed earnings_top on educ_r, white, and male in each dataset, and report est_bar, naive single-imputation within_se, between_sd, rubin_se, and se_increase_pct rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: stochastic-and-multiple-imputation-for-survey-earnings-10-answer
+#| echo: true
+set.seed(1)
+X_all <- model.matrix(delete.response(terms(fit_imp)), data = sis)
+beta_draws <- MASS::mvrnorm(n = 5, mu = coef(fit_imp), Sigma = vcov(fit_imp))
+
+map(1:5, function(m) {
+  pred_m <- as.numeric(X_all %*% beta_draws[m, ]) + rnorm(nrow(sis), 0, sigma(fit_imp))
+  sis |>
+    mutate(
+      y_imp = if_else(is.na(earnings_top), pmin(pmax(pred_m, 0)^2, 100), earnings_top)
+    ) |>
+    filter(workmos > 0) |>
+    lm(y_imp ~ educ_r + white + male, data = _) |>
+    tidy()
+}) |>
+  list_rbind(names_to = "m") |>
+  summarize(
+    est_bar = mean(estimate),
+    within_se = sqrt(mean(std.error^2)),
+    between_sd = sd(estimate),
+    rubin_se = sqrt(mean(std.error^2) + (1 + 1 / n()) * var(estimate)),
+    se_increase_pct = 100 * (rubin_se / within_se - 1),
+    .by = term
+  ) |>
+  mutate(across(where(is.numeric), ~ round(.x, 2)))
+```
+
+###
+
+Analyzing a single imputed dataset pretends the `241` filled-in incomes were actually observed, yielding understated standard errors (`within_se` of `1.82` on `white` and `1.66` on `male`). Combining within-imputation variance $W$ with between-imputation variance $(1 + 1/M)B$ inflates those standard errors by `10.7%` (`2.01` on `white`) and `11.0%` (`1.84` on `male`) to honestly reflect missing-data uncertainty.
+
+### Exercise 11
+
+Replace the working chunk (`set.seed(1)`) with a three-panel exploratory histogram (`20` bins, free vertical scales across panels) comparing top-coded positive earnings (`\$1,000s`) across `"Observed positive"`, `"Deterministic imputation"`, and `"Stochastic imputation"`. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: stochastic-and-multiple-imputation-for-survey-earnings-11
+#| echo: false
+learnr2::question(
+  "Replace the working chunk (set.seed(1)) with a three-panel exploratory histogram (20 bins, free vertical scales across panels) comparing top-coded positive earnings ($1,000s) across \"Observed positive\", \"Deterministic imputation\", and \"Stochastic imputation\". Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: stochastic-and-multiple-imputation-for-survey-earnings-11-answer
+#| echo: true
+#| fig-alt: "Three-panel histogram with free y-axis scales comparing top-coded annual earnings ($0k to $100k) for observed positive earners (n = 988), deterministic regression imputations (n = 241), and stochastic regression imputations (n = 241). Deterministic imputations mound tightly in the $20k-$75k middle range with zero cases at $100k, whereas stochastic imputations span the full $0k-$100k range including a top-coded bar."
+set.seed(1)
+imp_plot_df <- sis |>
+  mutate(
+    pred_sqrt = predict(fit_imp, newdata = pick(everything())),
+    det_pos = pmin(pmax(pred_sqrt, 0)^2, 100),
+    stoch_pos = pmin(pmax(pred_sqrt + rnorm(n(), 0, sigma(fit_imp)), 0)^2, 100)
+  )
+
+comp_long <- bind_rows(
+  imp_plot_df |>
+    filter(!is.na(earnings_top), earnings_top > 0) |>
+    transmute(panel = "Observed positive", earnings_k = earnings_top),
+  imp_plot_df |>
+    filter(is.na(earnings_top)) |>
+    transmute(panel = "Deterministic imputation", earnings_k = det_pos),
+  imp_plot_df |>
+    filter(is.na(earnings_top)) |>
+    transmute(panel = "Stochastic imputation", earnings_k = stoch_pos)
+)
+
+ggplot(comp_long, aes(x = earnings_k)) +
+  geom_histogram(bins = 20) +
+  facet_wrap(~ panel, scales = "free_y")
+```
+
+###
+
+Side-by-side histograms expose the variance collapse immediately: `"Deterministic imputation"` piles almost every missing worker into a bell-shaped mound between `\$15k` and `\$75k` with an empty upper tail, whereas `"Stochastic imputation"` spreads imputations across low earners and recreates a top-coded bar at `\$100k`.
+
+### Exercise 12
+
+Polish that three-panel histogram into a publication-ready figure. Order the panels `"Observed Positive (n = 988)"`, `"Deterministic Imputation (n = 241)"`, and `"Stochastic Imputation (n = 241)"`, align `20` white-bordered histogram bars starting at `0`, overlay a dashed vertical line at each panel's mean, format the x-axis with dollar-thousand labels (`\$0k` to `\$100k`), apply a minimal theme, and add a declarative title, a takeaway subtitle citing the `SD` values (`\$21.5k` deterministic vs. `\$29.2k` stochastic vs. `\$33.4k` observed), readable axis labels, and a source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: stochastic-and-multiple-imputation-for-survey-earnings-12
+#| echo: false
+learnr2::question(
+  "Polish that three-panel histogram into a publication-ready figure. Order the panels \"Observed Positive (n = 988)\", \"Deterministic Imputation (n = 241)\", and \"Stochastic Imputation (n = 241)\", align 20 white-bordered histogram bars starting at 0, overlay a dashed vertical line at each panel's mean, format the x-axis with dollar-thousand labels ($0k to $100k), apply a minimal theme, and add a declarative title, a takeaway subtitle citing the SD values ($21.5k deterministic vs. $29.2k stochastic vs. $33.4k observed), readable axis labels, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: stochastic-and-multiple-imputation-for-survey-earnings-12-answer
+#| echo: true
+#| fig-alt: "Three-panel histogram comparing annual earnings (top-coded at $100k) across 988 observed working NYC respondents, 241 deterministic regression imputations, and 241 stochastic regression imputations, with dashed red vertical lines at each panel's mean ($47.9k, $43.1k, and $47.2k). Deterministic imputation compresses the distribution into the middle (SD $21.5k, 0% at $100k), whereas stochastic residual draws restore realistic tail spread (SD $29.2k vs. $33.4k observed)."
+panel_lvls <- c(
+  "Observed Positive (n = 988)",
+  "Deterministic Imputation (n = 241)",
+  "Stochastic Imputation (n = 241)"
+)
+
+comp_pol <- bind_rows(
+  imp_plot_df |>
+    filter(!is.na(earnings_top), earnings_top > 0) |>
+    transmute(panel = factor(panel_lvls[1], levels = panel_lvls), earnings_k = earnings_top),
+  imp_plot_df |>
+    filter(is.na(earnings_top)) |>
+    transmute(panel = factor(panel_lvls[2], levels = panel_lvls), earnings_k = det_pos),
+  imp_plot_df |>
+    filter(is.na(earnings_top)) |>
+    transmute(panel = factor(panel_lvls[3], levels = panel_lvls), earnings_k = stoch_pos)
+)
+
+means_pol <- comp_pol |>
+  summarize(mean_k = mean(earnings_k), .by = panel)
+
+ggplot(comp_pol, aes(x = earnings_k)) +
+  geom_histogram(bins = 20, fill = "#2b6cb0", color = "white", boundary = 0) +
+  geom_vline(data = means_pol, aes(xintercept = mean_k), linetype = "dashed", color = "#c53030", linewidth = 0.8) +
+  facet_wrap(~ panel, scales = "free_y") +
+  scale_x_continuous(labels = label_dollar(suffix = "k")) +
+  theme_minimal() +
+  labs(
+    title = "Observed vs. Imputed Annual Earnings Among Working NYC Adults",
+    subtitle = "Deterministic predictions crush spread (SD = $21.5k, 0% at $100k cap),\nwhereas stochastic residuals restore realistic dispersion (SD = $29.2k vs. $33.4k observed)",
+    x = "Top-Coded Annual Earnings",
+    y = "Number of Respondents",
+    caption = "Source: 1999 New York City Social Indicators Survey (1,229 working adults; dashed lines mark group means)"
+  )
+```
+
+###
+
+When multiple survey variables are missing simultaneously—or when administrative cutoff dates censor ongoing durations such as pending court appeals—analysts extend univariate stochastic imputation to iterative chained regressions across variables or explicit censoring likelihoods. Whatever the complexity, plotting observed and imputed distributions side by side remains the essential diagnostic against silent distortion.
+
+## Summary
+
+This tutorial covered Chapter 17: Poststratification and Missing-Data Imputation from [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/) by [Andrew Gelman](https://sites.stat.columbia.edu/gelman/), Jennifer Hill, and Aki Vehtari. You have learned how to generalize regression predictions from skewed samples to target populations through poststratification and how to replace missing survey responses using deterministic and stochastic regression imputation.
+
+For further reading on multilevel regression and poststratification and practical multiple imputation, see Wei Wang, David Rothschild, Sharad Goel, and Andrew Gelman's [*Forecasting Elections with Non-Representative Polls*](https://sites.stat.columbia.edu/gelman/research/published/forecasting-with-nonrepresentative-polls.pdf) in the *International Journal of Forecasting* and Stef van Buuren's [*Flexible Imputation of Missing Data*](https://stefvanbuuren.name/fimd/).
+
+### Exercise 1
+
+Render one last time. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://github.com/your-github-username/poststratification-missing/blob/main/analysis.qmd`.
+
+###
+
+Your finished Quarto report pairs multilevel regression and poststratification—correcting a skewed `58.4%` municipal survey sample down to `50.4%` (`48.1%` population truth) while cutting `16`-cell `RMSE` to `0.119`—with stochastic and multiple regression imputation across `1,501` New York City households.
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd Paste the URL of your published page.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://your-github-username.github.io/poststratification-missing/`.
+
+###
+
+Adding stochastic residuals (`SD = \$29.2k` vs. `\$21.5k` deterministic) and combining `5` multiple imputations via Rubin's variance formula (`+10.7%` SE adjustment on `white`) preserves both distributional tails and honest inferential uncertainty whenever survey respondents omit sensitive items.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "poststratification-missing")
+```

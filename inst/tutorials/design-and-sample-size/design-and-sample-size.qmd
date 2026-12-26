@@ -1,0 +1,1403 @@
+---
+title: "Design and Sample Size Decisions"
+subtitle: "Statistical power, the winner's curse, pre-test precision gains, and fake-data design simulation."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 16
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(tidyverse)
+library(rstanarm)
+library(broom)
+library(broom.mixed)
+library(patchwork)
+library(scales)
+
+dir.create("data", showWarnings = FALSE)
+elec_src <- system.file("tutorials", "overview", "data", "electric.csv", package = "gelman.regression")
+if (!nzchar(elec_src)) elec_src <- "../overview/data/electric.csv"
+file.copy(elec_src, "data/electric.csv", overwrite = TRUE)
+electric <- read_csv("data/electric.csv", show_col_types = FALSE)
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers Chapter 16: Design and Sample Size Decisions from [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/) by [Andrew Gelman](https://sites.stat.columbia.edu/gelman/), Jennifer Hill, and Aki Vehtari. You will learn how to size surveys and experiments for target precision, why low-power significance filtering produces severe sign and magnitude errors, and how baseline pre-test covariates and fake-data simulation guide study design.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `design-and-sample-size`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"Design and Sample Size Decisions"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named design-and-sample-size. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"Design and Sample Size Decisions\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+Study design shifts focus from fitting models on finished datasets to quantifying what precision an empirical study can deliver before fieldwork starts. Treating design as an exercise in targeting standard errors avoids the trap of treating $p < 0.05$ as a binary lottery ticket.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads **[tidyverse](https://www.tidyverse.org/)**, **[rstanarm](https://mc-stan.org/rstanarm/)**, **[broom](https://broom.tidymodels.org/)**, **[broom.mixed](https://bbolker.github.io/broom.mixed/)**, **[patchwork](https://patchwork.data-imaginist.com/)**, and **[scales](https://scales.r-lib.org/)**, with `#| message: false` so startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads tidyverse, rstanarm, broom, broom.mixed, patchwork, and scales, with #| message: false so startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(tidyverse)
+library(rstanarm)
+library(broom)
+library(broom.mixed)
+library(patchwork)
+library(scales)
+```
+
+###
+
+Attaching **tidyverse** loads **[readr](https://readr.tidyverse.org/)**, **[dplyr](https://dplyr.tidyverse.org/)**, **[tidyr](https://tidyr.tidyverse.org/)**, **[purrr](https://purrr.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)** for iterating across simulated designs and plotting power curves, while **patchwork** and **scales** assemble multi-panel graphics with readable percentage and multiplier axes. Alongside classical regressions tidied with **broom**, **rstanarm** and **broom.mixed** fit and summarize Bayesian regressions on simulated classroom experiments.
+
+### Exercise 3
+
+Create a `data` directory at the top level of the `design-and-sample-size` repo.
+
+In the bash Terminal, run `ls`. CP/CR.
+
+```{r}
+#| label: introduction-3
+#| echo: false
+learnr2::question(
+  "Create a data directory at the top level of the design-and-sample-size repo. In the bash Terminal, run ls. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+design-and-sample-size $ ls
+analysis.html  analysis.qmd  data
+```
+
+###
+
+Because standard errors shrink with $\sqrt{n}$, doubling a treatment effect $\theta$ through stronger dosing or more responsive participants accomplishes as much as quadrupling sample size $n$. Conversely, published pilot studies routinely test high-contrast settings and pass through significance filters, meaning follow-up field trials should anticipate smaller true effects than published headlines report.
+
+## Statistical power and the winner's curse
+
+Classical sample-size planning asks how large $n$ must be either to bound a standard error or to give an $80\%$ chance that a $95\%$ interval excludes zero, which requires the true effect to sit $1.96 + 0.84 = 2.80$ standard errors from the null benchmark. When noise swamps plausible effect sizes, conditioning on $|\hat{\theta}| > 1.96 \cdot \text{SE}$ creates a winner's curse filled with Type S (wrong-sign) and Type M (exaggerated-magnitude) errors.
+
+### Exercise 1
+
+Add a new working chunk to `analysis.qmd` that calculates conservative required sample sizes `n_required` (rounded up to the next whole integer via the formula $(\text{multiplier} \times \text{se\_factor} / \text{target})^2$) across five binary-proportion survey designs:
+1. `"Single prop: SE <= 0.05"` (`se_factor = 0.5`, `multiplier = 1.00`, `target = 0.05`).
+2. `"Single prop: 50% power (0.60 vs 0.50)"` (`se_factor = 0.5`, `multiplier = 1.96`, `target = 0.10`).
+3. `"Single prop: 80% power (0.60 vs 0.50)"` (`se_factor = 0.5`, `multiplier = 2.80`, `target = 0.10`).
+4. `"Two props (50/50): 80% power"` (`se_factor = 0.5 * sqrt(1 / 0.5 + 1 / 0.5)`, `multiplier = 2.80`, `target = 0.10`).
+5. `"Two props (20/80): 80% power"` (`se_factor = 0.5 * sqrt(1 / 0.2 + 1 / 0.8)`, `multiplier = 2.80`, `target = 0.10`).
+
+Print all five rows. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: statistical-power-and-the-winners-curse-1
+#| echo: false
+learnr2::question(
+  "Add a new working chunk to analysis.qmd that calculates conservative required sample sizes n_required (rounded up to the next whole integer via (multiplier * se_factor / target)^2) across five binary-proportion survey designs: 1) \"Single prop: SE <= 0.05\" (se_factor = 0.5, multiplier = 1.00, target = 0.05), 2) \"Single prop: 50% power (0.60 vs 0.50)\" (se_factor = 0.5, multiplier = 1.96, target = 0.10), 3) \"Single prop: 80% power (0.60 vs 0.50)\" (se_factor = 0.5, multiplier = 2.80, target = 0.10), 4) \"Two props (50/50): 80% power\" (se_factor = 0.5 * sqrt(1 / 0.5 + 1 / 0.5), multiplier = 2.80, target = 0.10), and 5) \"Two props (20/80): 80% power\" (se_factor = 0.5 * sqrt(1 / 0.2 + 1 / 0.8), multiplier = 2.80, target = 0.10). Print all five rows. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: statistical-power-and-the-winners-curse-1-answer
+#| echo: true
+tibble(
+  design = c(
+    "Single prop: SE <= 0.05",
+    "Single prop: 50% power (0.60 vs 0.50)",
+    "Single prop: 80% power (0.60 vs 0.50)",
+    "Two props (50/50): 80% power",
+    "Two props (20/80): 80% power"
+  ),
+  se_factor = c(
+    0.5,
+    0.5,
+    0.5,
+    0.5 * sqrt(1 / 0.5 + 1 / 0.5),
+    0.5 * sqrt(1 / 0.2 + 1 / 0.8)
+  ),
+  multiplier = c(1.00, 1.96, 2.80, 2.80, 2.80),
+  target = c(0.05, 0.10, 0.10, 0.10, 0.10)
+) |>
+  mutate(n_required = ceiling((multiplier * se_factor / target)^2))
+```
+
+###
+
+Setting $0.60 - 0.50 = 1.96 \cdot \text{SE}$ (`n_required = 97`, or `96` before rounding $1.96^2 \cdot 25 = 96.04$) centers the sampling distribution right on the $1.96 \cdot \text{SE}$ threshold and delivers only $50\%$ power, whereas $80\%$ power demands `2.80` standard errors (`n_required = 196`). Comparing two groups doubles variance per arm so a balanced $10$-point gap needs `784` respondents (`392` per group), and an unbalanced $20/80$ epidemiological cohort inflates `se_factor` from `1.00` to `1.25`, requiring `1,225` participants (`245` exposed and `980` unexposed).
+
+### Exercise 2
+
+Verify how sample size and true effect magnitude interact in a single-proportion poll testing $p > 0.50$. Replace the code in that chunk to cross `p_true = c(0.56, 0.60, 0.65)` with `n = c(96, 196)`, computing conservative standard error `se_cons = 0.5 / sqrt(n)`, signal-to-noise ratio `z_signal = (p_true - 0.50) / se_cons`, and two-sided $95\%$-interval `power` under a normal sampling distribution, rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: statistical-power-and-the-winners-curse-2
+#| echo: false
+learnr2::question(
+  "Verify how sample size and true effect magnitude interact in a single-proportion poll testing p > 0.50. Replace the code in that chunk to cross p_true = c(0.56, 0.60, 0.65) with n = c(96, 196), computing conservative standard error se_cons = 0.5 / sqrt(n), signal-to-noise ratio z_signal = (p_true - 0.50) / se_cons, and two-sided 95%-interval power under a normal sampling distribution, rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: statistical-power-and-the-winners-curse-2-answer
+#| echo: true
+expand_grid(
+  p_true = c(0.56, 0.60, 0.65),
+  n = c(96, 196)
+) |>
+  mutate(
+    se_cons = 0.5 / sqrt(n),
+    z_signal = (p_true - 0.50) / se_cons,
+    power = 1 - pnorm(1.96 - z_signal) + pnorm(-1.96 - z_signal),
+    across(c(se_cons, z_signal, power), ~ round(.x, 3))
+  )
+```
+
+###
+
+Moving from `n = 96` (`se_cons = 0.051`) to `n = 196` (`se_cons = 0.036`) lifts `z_signal` from `1.96` to `2.80` at `p_true = 0.60`, raising power from `0.500` to `0.800`. Yet if true support is `0.56` instead of `0.60`, even `196` respondents achieve only `z_signal = 1.68` and `0.390` power, leaving a $61\%$ chance that the $95\%$ interval still straddles `0.50`.
+
+### Exercise 3
+
+Extend two-group $80\%$-power sample-size calculations to continuous outcomes with equal or unequal within-group standard deviations (`se_unit = sqrt(2 * (sd_ctrl^2 + sd_treat^2))`) and small-sample Student-$t$ degrees of freedom. Replace the code in that chunk to compare four balanced two-arm designs—`"Child growth (SD 1.0 & 1.0, delta = 0.5)"` (normal `80%` power), `"Zinc diarrhea (SD 1.5 & 0.7, delta = 0.5)"` (normal `80%` power), `"Small pilot, t_10 (SD 1.0, delta = 1.2)"` ($df = 10$), and `"Small pilot, normal (SD 1.0, delta = 1.2)"`—printing `study`, `multiplier`, `se_unit`, balanced `n_total = 2 * n_per_arm`, and `n_per_arm` with `multiplier` and `se_unit` rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: statistical-power-and-the-winners-curse-3
+#| echo: false
+learnr2::question(
+  "Extend two-group 80%-power sample-size calculations to continuous outcomes with equal or unequal within-group standard deviations (se_unit = sqrt(2 * (sd_ctrl^2 + sd_treat^2))) and small-sample Student-t degrees of freedom. Replace the code in that chunk to compare four balanced two-arm designs---\"Child growth (SD 1.0 & 1.0, delta = 0.5)\" (normal 80% power), \"Zinc diarrhea (SD 1.5 & 0.7, delta = 0.5)\" (normal 80% power), \"Small pilot, t_10 (SD 1.0, delta = 1.2)\" (df = 10), and \"Small pilot, normal (SD 1.0, delta = 1.2)\"---printing study, multiplier, se_unit, balanced n_total = 2 * n_per_arm, and n_per_arm with multiplier and se_unit rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: statistical-power-and-the-winners-curse-3-answer
+#| echo: true
+tibble(
+  study = c(
+    "Child growth (SD 1.0 & 1.0, delta = 0.5)",
+    "Zinc diarrhea (SD 1.5 & 0.7, delta = 0.5)",
+    "Small pilot, t_10 (SD 1.0, delta = 1.2)",
+    "Small pilot, normal (SD 1.0, delta = 1.2)"
+  ),
+  sd_ctrl = c(1.0, 1.5, 1.0, 1.0),
+  sd_treat = c(1.0, 0.7, 1.0, 1.0),
+  delta = c(0.5, 0.5, 1.2, 1.2),
+  multiplier = c(
+    qnorm(0.975) + qnorm(0.80),
+    qnorm(0.975) + qnorm(0.80),
+    qt(0.975, df = 10) + qt(0.80, df = 10),
+    qnorm(0.975) + qnorm(0.80)
+  )
+) |>
+  mutate(
+    se_unit = sqrt(2 * (sd_ctrl^2 + sd_treat^2)),
+    n_per_arm = ceiling(((multiplier * se_unit / delta)^2) / 2),
+    n_total = 2 * n_per_arm,
+    across(c(multiplier, se_unit), ~ round(.x, 2))
+  ) |>
+  select(study, multiplier, se_unit, n_total, n_per_arm)
+```
+
+###
+
+Detecting a `0.5`-SD child-growth gain takes `126` children (`63` per arm), while the childhood zinc trial (`sd_ctrl = 1.5` and `sd_treat = 0.7` annual diarrhea episodes, deduced from group SEs and sample sizes in prior clinical reports) has `se_unit = 2.34` and requires `174` children (`87` per arm). When degrees of freedom drop to `10`, uncertainty in estimating $\sigma$ widens the $80\%$-power multiplier from `2.80` to `3.11` and raises `n_total` from `22` to `28`.
+
+### Exercise 4
+
+Simulate the winner's curse in a severely noisy experiment where the true effect is `2.0` percentage points and the estimation standard error is `8.1` percentage points. Replace the code in that chunk (setting `set.seed(1)`) to draw `20,000` normal estimates (`mean = 2.0`, `sd = 8.1`), flag significant results where $|\hat{\theta}| > 1.96 \times 8.1$, and summarize `power`, `mean_all`, `mean_abs_sig`, `type_m_ratio` (`mean_abs_sig / 2.0`), and `type_s_prob` (the fraction of significant estimates below zero), rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: statistical-power-and-the-winners-curse-4
+#| echo: false
+learnr2::question(
+  "Simulate the winner's curse in a severely noisy experiment where the true effect is 2.0 percentage points and the estimation standard error is 8.1 percentage points. Replace the code in that chunk (setting set.seed(1)) to draw 20,000 normal estimates (mean = 2.0, sd = 8.1), flag significant results where |est| > 1.96 * 8.1, and summarize power, mean_all, mean_abs_sig, type_m_ratio (mean_abs_sig / 2.0), and type_s_prob (the fraction of significant estimates below zero), rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: statistical-power-and-the-winners-curse-4-answer
+#| echo: true
+set.seed(1)
+tibble(est = rnorm(20000, mean = 2.0, sd = 8.1)) |>
+  mutate(is_sig = abs(est) > 1.96 * 8.1) |>
+  summarize(
+    power = mean(is_sig),
+    mean_all = mean(est),
+    mean_abs_sig = mean(abs(est[is_sig])),
+    type_m_ratio = mean(abs(est[is_sig])) / 2.0,
+    type_s_prob = mean(est[is_sig] < 0)
+  ) |>
+  mutate(across(everything(), ~ round(.x, 3)))
+```
+
+###
+
+Across all `20,000` replications, the estimator is unbiased (`mean_all = 1.96`), yet only `5.8%` (`power = 0.058`) clear the `15.88`-point significance hurdle. Whenever such an underpowered study appears to succeed, `mean_abs_sig` averages `19.1` percentage points (`type_m_ratio = 9.56` times the true `2.0`-point effect) and `24.7%` (`type_s_prob = 0.247`) point in the opposite direction.
+
+### Exercise 5
+
+Perform a post-data design analysis for a survey comparing daughter birth shares between top-attractiveness parents and other parents (`SE = 3.0` percentage points, published difference `+8.0` points). Replace the code in that chunk (setting `set.seed(1)` with `20,000` shared standard-normal draws) to evaluate candidate true differences `theta = c(0.0, 0.2, 0.5, 1.0, 2.0)` percentage points, reporting `theta`, `power`, `mean_abs_sig`, `type_s_prob` (`NA` when `theta == 0`), and `type_m_ratio` (`NA` when `theta == 0`), rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: statistical-power-and-the-winners-curse-5
+#| echo: false
+learnr2::question(
+  "Perform a post-data design analysis for a survey comparing daughter birth shares between top-attractiveness parents and other parents (SE = 3.0 percentage points, published difference +8.0 points). Replace the code in that chunk (setting set.seed(1) with 20,000 shared standard-normal draws) to evaluate candidate true differences theta = c(0.0, 0.2, 0.5, 1.0, 2.0) percentage points, reporting theta, power, mean_abs_sig, type_s_prob (NA when theta == 0), and type_m_ratio (NA when theta == 0), rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: statistical-power-and-the-winners-curse-5-answer
+#| echo: true
+set.seed(1)
+z_draws <- rnorm(20000)
+
+tibble(theta = c(0.0, 0.2, 0.5, 1.0, 2.0)) |>
+  mutate(
+    est = map(theta, ~ .x + 3.0 * z_draws),
+    power = map_dbl(est, ~ mean(abs(.x) > 1.96 * 3.0)),
+    mean_abs_sig = map_dbl(est, ~ mean(abs(.x[abs(.x) > 1.96 * 3.0]))),
+    type_s_prob = map2_dbl(
+      est, theta,
+      ~ if (.y == 0) NA_real_ else mean(.x[abs(.x) > 1.96 * 3.0] < 0)
+    ),
+    type_m_ratio = if_else(theta == 0, NA_real_, mean_abs_sig / theta),
+    across(c(power, mean_abs_sig, type_s_prob, type_m_ratio), ~ round(.x, 3))
+  ) |>
+  select(-est)
+```
+
+###
+
+Vital-statistics records constrain biological sex-ratio shifts across demographic groups well below `0.5` percentage points, where a `3.0`-point survey SE yields just `5.2%` to `5.5%` power (`0.052` at `theta = 0.2` and `0.055` at `theta = 0.5`). Any estimate clearing `1.96 * 3.0 = 5.88` points averages `7.01` to `7.03` points—inflating a `0.2`-point truth `35.1` times (`type_s_prob = 0.412`) and a `0.5`-point truth `14.1` times (`type_s_prob = 0.312`).
+
+### Exercise 6
+
+Quantify why subgroup interactions are far noisier than main effects in a balanced experiment sized for $80\%$ main-effect power (`true_z = 2.8`). Because a difference-in-differences $(\bar{y}_{T,1} - \bar{y}_{C,1}) - (\bar{y}_{T,0} - \bar{y}_{C,0})$ has standard error $4\sigma/\sqrt{n}$—twice the main-effect standard error $2\sigma/\sqrt{n}$—replace the code in that chunk (setting `set.seed(1)` with `20,000` standard-normal draws) to compare `"Main effect (theta)"` (`true_z = 2.8`, `n_mult = 1`), `"Interaction = main effect"` (`true_z = 1.4`, `n_mult = 4`), and `"Interaction = half main effect"` (`true_z = 0.7`, `n_mult = 16`), reporting `power`, `type_m`, and `type_s` rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: statistical-power-and-the-winners-curse-6
+#| echo: false
+learnr2::question(
+  "Quantify why subgroup interactions are far noisier than main effects in a balanced experiment sized for 80% main-effect power (true_z = 2.8). Replace the code in that chunk (setting set.seed(1) with 20,000 standard-normal draws) to compare \"Main effect (theta)\" (true_z = 2.8, n_mult = 1), \"Interaction = main effect\" (true_z = 1.4, n_mult = 4), and \"Interaction = half main effect\" (true_z = 0.7, n_mult = 16), reporting power, type_m, and type_s rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: statistical-power-and-the-winners-curse-6-answer
+#| echo: true
+set.seed(1)
+z_int <- rnorm(20000)
+
+tibble(
+  estimand = c(
+    "Main effect (theta)",
+    "Interaction = main effect",
+    "Interaction = half main effect"
+  ),
+  true_z = c(2.8, 1.4, 0.7),
+  n_mult = c(1, 4, 16)
+) |>
+  mutate(
+    est_z = map(true_z, ~ .x + z_int),
+    power = map_dbl(est_z, ~ mean(abs(.x) > 1.96)),
+    type_m = map2_dbl(est_z, true_z, ~ mean(abs(.x[abs(.x) > 1.96])) / .y),
+    type_s = map_dbl(est_z, ~ mean(.x[abs(.x) > 1.96] < 0)),
+    across(c(power, type_m, type_s), ~ round(.x, 3))
+  ) |>
+  select(-est_z)
+```
+
+###
+
+In a study properly powered at `80.0%` (`type_m = 1.12`) for the overall treatment effect, an interaction of identical magnitude drops to `28.3%` power (`type_m = 1.86`) and needs `4` times as many participants to match main-effect precision. Realistic subgroup differences half as large as the main effect sit at `11.0%` power (`type_m = 3.47`, `type_s = 0.036`) and demand `16` times the sample size, turning post-hoc subgroup hunting into a noise generator.
+
+### Exercise 7
+
+Check how regression parameterization alters main-effect and interaction standard errors on identical data. Replace the code in that chunk (setting `set.seed(1)`) to generate `1,000` independent binary indicators `b1` and `b2` (`0` or `1` with equal probability) and pure-noise outcomes `y_noise` (`mean = 0`, `sd = 10`), fit ordinary least-squares `y ~ x1 * x2` under `"Centered (-0.5, 0.5)"`, `"Uncentered (0, 1)"`, and `"Scaled (-1, 1)"` codings, and pivot the standard errors of `(Intercept)`, `x1`, `x2`, and `x1:x2` into columns rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: statistical-power-and-the-winners-curse-7
+#| echo: false
+learnr2::question(
+  "Check how regression parameterization alters main-effect and interaction standard errors on identical data. Replace the code in that chunk (setting set.seed(1)) to generate 1,000 independent binary indicators b1 and b2 (0 or 1 with equal probability) and pure-noise outcomes y_noise (mean = 0, sd = 10), fit ordinary least-squares y ~ x1 * x2 under \"Centered (-0.5, 0.5)\", \"Uncentered (0, 1)\", and \"Scaled (-1, 1)\" codings, and pivot the standard errors of (Intercept), x1, x2, and x1:x2 into columns rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: statistical-power-and-the-winners-curse-7-answer
+#| echo: true
+set.seed(1)
+n_sim <- 1000
+b1 <- sample(c(0, 1), n_sim, replace = TRUE)
+b2 <- sample(c(0, 1), n_sim, replace = TRUE)
+y_noise <- rnorm(n_sim, mean = 0, sd = 10)
+
+fit_coding <- function(levels_vec, label) {
+  df <- tibble(
+    y = y_noise,
+    x1 = ifelse(b1 == 1, levels_vec[2], levels_vec[1]),
+    x2 = ifelse(b2 == 1, levels_vec[2], levels_vec[1])
+  )
+  tidy(lm(y ~ x1 * x2, data = df)) |>
+    transmute(coding = label, term, std.error)
+}
+
+bind_rows(
+  fit_coding(c(-0.5, 0.5), "Centered (-0.5, 0.5)"),
+  fit_coding(c(0, 1), "Uncentered (0, 1)"),
+  fit_coding(c(-1, 1), "Scaled (-1, 1)")
+) |>
+  pivot_wider(names_from = term, values_from = std.error) |>
+  mutate(across(where(is.numeric), ~ round(.x, 2)))
+```
+
+###
+
+Under `"Centered (-0.5, 0.5)"`, `x1` and `x2` measure population-averaged differences (`SE = 0.66`, matching $2\sigma/\sqrt{1000} = 0.63$) and `x1:x2` has twice that uncertainty (`SE = 1.32`). Switching to `"Uncentered (0, 1)"` leaves `x1:x2` at `1.32` but inflates `x1` and `x2` by $\sqrt{2}$ to `0.93` because each slope is evaluated only at the `0` edge of the other factor, while `"Scaled (-1, 1)"` stretches predictor units twofold and divides `x1:x2` standard errors by `4` (`0.33`) without adding any information.
+
+### Exercise 8
+
+Evaluate a get-out-the-vote turnout experiment hoping to detect a realistic `+2.0` percentage-point boost when baseline turnout sits near `50%` (so two-group `se = 100 / sqrt(n_total)` percentage points). Replace the code in that chunk (setting `set.seed(1)` with `20,000` normal draws) to test `n_total = c(100, 500, 1000, 2000, 5000, 19600)`, printing `n_total`, `se`, `power`, `type_s_prob`, and `type_m_ratio` rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: statistical-power-and-the-winners-curse-8
+#| echo: false
+learnr2::question(
+  "Evaluate a get-out-the-vote turnout experiment hoping to detect a realistic +2.0 percentage-point boost when baseline turnout sits near 50% (so two-group se = 100 / sqrt(n_total) percentage points). Replace the code in that chunk (setting set.seed(1) with 20,000 normal draws) to test n_total = c(100, 500, 1000, 2000, 5000, 19600), printing n_total, se, power, type_s_prob, and type_m_ratio rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: statistical-power-and-the-winners-curse-8-answer
+#| echo: true
+set.seed(1)
+z_turnout <- rnorm(20000)
+
+tibble(n_total = c(100, 500, 1000, 2000, 5000, 19600)) |>
+  mutate(
+    se = 100 / sqrt(n_total),
+    est = map(se, ~ 2.0 + .x * z_turnout),
+    power = map2_dbl(est, se, ~ mean(abs(.x) > 1.96 * .y)),
+    type_s_prob = map2_dbl(est, se, ~ mean(.x[abs(.x) > 1.96 * .y] < 0)),
+    type_m_ratio = map2_dbl(est, se, ~ mean(abs(.x[abs(.x) > 1.96 * .y])) / 2.0)
+  ) |>
+  select(n_total, se, power, type_s_prob, type_m_ratio) |>
+  mutate(across(-n_total, ~ round(.x, 3)))
+```
+
+###
+
+A `500`-voter follow-up survey (`se = 4.47` points) has just `7.4%` power (`0.074`), an `11.1%` wrong-sign risk (`0.111`), and a `5.35`-fold exaggeration ratio if significant. Reaching `80.0%` power (`se = 0.714`, `type_m_ratio = 1.12`, `type_s_prob = 0`) for a `2.0`-point binary-turnout lift requires `19,600` voters (`9,800` per arm).
+
+### Exercise 9
+
+Build a smooth lookup curve mapping true signal-to-noise ratio `snr` from `0.2` to `3.6` in steps of `0.1` to `power`, `type_m_ratio`, and `type_s_prob` across `20,000` `set.seed(1)` normal draws, and print the six benchmark rows where `snr` equals `0.2`, `0.5`, `1.0`, `1.4`, `2.0`, and `2.8` rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: statistical-power-and-the-winners-curse-9
+#| echo: false
+learnr2::question(
+  "Build a smooth lookup curve mapping true signal-to-noise ratio snr from 0.2 to 3.6 in steps of 0.1 to power, type_m_ratio, and type_s_prob across 20,000 set.seed(1) normal draws, and print the six benchmark rows where snr equals 0.2, 0.5, 1.0, 1.4, 2.0, and 2.8 rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: statistical-power-and-the-winners-curse-9-answer
+#| echo: true
+set.seed(1)
+z_grid <- rnorm(20000)
+
+snr_curves <- tibble(snr = round(seq(0.2, 3.6, by = 0.1), 1)) |>
+  mutate(
+    est_z = map(snr, ~ .x + z_grid),
+    power = map_dbl(est_z, ~ mean(abs(.x) > 1.96)),
+    type_m_ratio = map2_dbl(est_z, snr, ~ mean(abs(.x[abs(.x) > 1.96])) / .y),
+    type_s_prob = map_dbl(est_z, ~ mean(.x[abs(.x) > 1.96] < 0))
+  ) |>
+  select(-est_z)
+
+snr_curves |>
+  filter(snr %in% c(0.2, 0.5, 1.0, 1.4, 2.0, 2.8)) |>
+  mutate(across(c(power, type_m_ratio, type_s_prob), ~ round(.x, 3)))
+```
+
+###
+
+Every two-sided $95\%$-interval design falls along this single universal curve: at `snr = 0.2` (`power = 0.056`), significant findings overstate true magnitudes `11.8` times with `28.5%` wrong signs, whereas `snr = 1.0` (`power = 0.170`) still exaggerates `2.50` times. Only once `snr` climbs past `2.0` (`power = 0.510`, `type_m_ratio = 1.39`) toward `2.8` (`power = 0.800`, `type_m_ratio = 1.12`) does significance filtering stop distorting published magnitudes.
+
+### Exercise 10
+
+Replace the table display in that chunk with a rough two-panel line chart (`type_m_ratio` and `type_s_prob` on independent y-scales against `power`) across `snr` from `0.2` to `3.6` in steps of `0.1` (`set.seed(1)`). Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: statistical-power-and-the-winners-curse-10
+#| echo: false
+learnr2::question(
+  "Replace the table display in that chunk with a rough two-panel line chart (type_m_ratio and type_s_prob on independent y-scales against power) across snr from 0.2 to 3.6 in steps of 0.1 (set.seed(1)). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: statistical-power-and-the-winners-curse-10-answer
+#| echo: true
+#| fig-alt: "Two-panel line chart of Type M exaggeration ratio and Type S wrong-sign probability plotted against true statistical power from 5.6% to 95%. Both curves plunge steeply as power rises from 6% toward 30% and flatten near 1x exaggeration and 0% sign errors above 50% power."
+set.seed(1)
+z_grid <- rnorm(20000)
+
+snr_curves <- tibble(snr = seq(0.2, 3.6, by = 0.1)) |>
+  mutate(
+    est_z = map(snr, ~ .x + z_grid),
+    power = map_dbl(est_z, ~ mean(abs(.x) > 1.96)),
+    type_m_ratio = map2_dbl(est_z, snr, ~ mean(abs(.x[abs(.x) > 1.96])) / .y),
+    type_s_prob = map_dbl(est_z, ~ mean(.x[abs(.x) > 1.96] < 0))
+  ) |>
+  select(-est_z)
+
+snr_curves |>
+  pivot_longer(c(type_m_ratio, type_s_prob), names_to = "metric", values_to = "value") |>
+  ggplot(aes(x = power, y = value)) +
+  geom_line() +
+  facet_wrap(~ metric, scales = "free_y")
+```
+
+###
+
+Both error curves bend sharply below $30\%$ power: a study with $6\%$ to $10\%$ power does not merely fail $90\%$ of the time, it guarantees misleadingly inflated or reversed estimates in the rare instances when $p < 0.05$ occurs.
+
+### Exercise 11
+
+Polish that two-panel winner's-curse chart into a publication-ready graphic by combining two separate **ggplot2** panels side by side with **patchwork**. Format x-axes with percentage labels, format the left y-axis with `"x"` multiplier suffixes (`1x`, `5x`, `10x`) alongside a dotted horizontal benchmark at `1x`, format the right y-axis with percentage labels, mark `28.3%` power (equal-sized interaction) and `80.0%` power (`2.8 * SE` main-effect target) with dashed vertical reference lines, apply a minimal theme, and add an overall title, takeaway subtitle citing exact `5.6%` vs `80.0%` power benchmarks, and source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: statistical-power-and-the-winners-curse-11
+#| echo: false
+learnr2::question(
+  "Polish that two-panel winner's-curse chart into a publication-ready graphic by combining two separate ggplot2 panels side by side with patchwork. Format x-axes with percentage labels, format the left y-axis with \"x\" multiplier suffixes alongside a dotted horizontal benchmark at 1x, format the right y-axis with percentage labels, mark 28.3% power (equal-sized interaction) and 80.0% power (2.8 * SE main-effect target) with dashed vertical reference lines, apply a minimal theme, and add an overall title, takeaway subtitle citing exact 5.6% vs 80.0% power benchmarks, and source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: statistical-power-and-the-winners-curse-11-answer
+#| echo: true
+#| fig-alt: "Side-by-side two-panel line chart showing Type M magnitude exaggeration ratio (left, from 11.8x down to 1.0x) and Type S wrong-sign probability (right, from 28.5% down to 0%) across statistical power from 5.6% to 95%, with dashed vertical markers at 28.3% and 80.0% power. Exaggeration falls from 11.8x at 5.6% power to 1.86x at 28.3% power and 1.12x at 80.0% power while wrong-sign errors drop from 28.5% to 0%."
+set.seed(1)
+z_grid <- rnorm(20000)
+
+snr_curves <- tibble(snr = seq(0.2, 3.6, by = 0.1)) |>
+  mutate(
+    est_z = map(snr, ~ .x + z_grid),
+    power = map_dbl(est_z, ~ mean(abs(.x) > 1.96)),
+    type_m_ratio = map2_dbl(est_z, snr, ~ mean(abs(.x[abs(.x) > 1.96])) / .y),
+    type_s_prob = map_dbl(est_z, ~ mean(.x[abs(.x) > 1.96] < 0))
+  ) |>
+  select(-est_z)
+
+p_m <- ggplot(snr_curves, aes(x = power, y = type_m_ratio)) +
+  geom_vline(xintercept = c(0.283, 0.80), linetype = "dashed", color = "gray50") +
+  geom_hline(yintercept = 1, linetype = "dotted", color = "gray40") +
+  geom_line(color = "#c53030", linewidth = 0.9) +
+  scale_x_continuous(labels = label_percent()) +
+  scale_y_continuous(labels = label_number(suffix = "x")) +
+  theme_minimal() +
+  labs(
+    title = "Type M (Magnitude Exaggeration)",
+    x = "True Statistical Power",
+    y = "Average Exaggeration Ratio"
+  )
+
+p_s <- ggplot(snr_curves, aes(x = power, y = type_s_prob)) +
+  geom_vline(xintercept = c(0.283, 0.80), linetype = "dashed", color = "gray50") +
+  geom_line(color = "#2b6cb0", linewidth = 0.9) +
+  scale_x_continuous(labels = label_percent()) +
+  scale_y_continuous(labels = label_percent()) +
+  theme_minimal() +
+  labs(
+    title = "Type S (Wrong-Sign Probability)",
+    x = "True Statistical Power",
+    y = "Wrong-Sign Share Among Significant Hits"
+  )
+
+(p_m + p_s) +
+  plot_annotation(
+    title = "Magnitude Exaggeration and Sign Errors Under the 95% Significance Filter",
+    subtitle = "At 5.6% power, significant hits exaggerate true effects 11.8x with 28.5% wrong signs.\nAt 80.0% power (right dashed line), exaggeration drops to 1.12x and wrong-sign risk vanishes.",
+    caption = "Source: Monte Carlo normal design simulation (20,000 replications per signal-to-noise step, seed = 1)"
+  )
+```
+
+###
+
+Reporting all intervals transparently—and regularizing noisy estimates with domain priors instead of filtering on $p < 0.05$—prevents low-power studies from flooding scientific literature with `5x` to `35x` overestimates.
+
+### Exercise 12
+
+Commit `analysis.qmd` with the message below, and push.
+
+```default
+Quantify statistical power and the winners curse
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: statistical-power-and-the-winners-curse-12
+#| echo: false
+learnr2::question(
+  "Commit analysis.qmd with the message below, and push. Quantify statistical power and the winners curse In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+design-and-sample-size $ git log --oneline -3
+9c4e2a1 (HEAD -> main, origin/main) Quantify statistical power and the winners curse
+3b18d04 Initial commit
+```
+
+###
+
+Enlarging raw sample size $n$ is not the only way to shrink standard errors. Measuring a strongly predictive pre-treatment baseline $x$ reduces residual variation from $\sigma_y$ to $\sigma_y \sqrt{1 - r^2}$, multiplying effective sample size without recruiting a single extra classroom or clinic.
+
+## Pre-test adjustment and fake-data design simulation
+
+Closed-form power formulas handle simple two-group comparisons cleanly, whereas fake-data simulation evaluates any experimental design, covariate adjustment, or non-random assignment mechanism before data collection begins. Using `192` elementary classrooms from *The Electric Company* reading experiment across Grades `1`–`4`, this section measures how baseline `pre_test` scores slash residual standard deviations $\sigma$ and required classroom counts, then verifies precision and bias properties via fake-data simulation.
+
+### Exercise 1
+
+Download `electric.csv` from `https://github.com/learnr2-tutorials/gelman.regression/raw/refs/heads/main/inst/tutorials/overview/data/electric.csv` into your `data/` directory.
+
+In the bash Terminal, run `ls data`. CP/CR.
+
+```{r}
+#| label: pre-test-adjustment-and-fake-data-design-simulation-1
+#| echo: false
+learnr2::question(
+  "Download electric.csv from https://github.com/learnr2-tutorials/gelman.regression/raw/refs/heads/main/inst/tutorials/overview/data/electric.csv into your data/ directory. In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+design-and-sample-size $ ls data
+electric.csv
+```
+
+###
+
+Conducted by the Children's Television Workshop in Fresno and Youngstown, `electric.csv` records classroom-average reading scores before (`pre_test`) and after (`post_test`) watching *The Electric Company* (`treatment = 1`) versus control instruction (`treatment = 0`) across `96` matched classroom pairs (`192` classrooms total) in Grades `1` through `4`.
+
+### Exercise 2
+
+Add a new chunk to `analysis.qmd` that reads `data/electric.csv` without column-type messages and summarizes within each `grade` (`1` to `4`): `n_classes`, `n_per_arm` (treated classroom count), `mean_pre`, `sd_pre`, `mean_post`, `sd_post`, and Pearson correlation `cor_pre_post` between `pre_test` and `post_test`, rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: pre-test-adjustment-and-fake-data-design-simulation-2
+#| echo: false
+learnr2::question(
+  "Add a new chunk to analysis.qmd that reads data/electric.csv without column-type messages and summarizes within each grade (1 to 4): n_classes, n_per_arm (treated classroom count), mean_pre, sd_pre, mean_post, sd_post, and Pearson correlation cor_pre_post between pre_test and post_test, rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: pre-test-adjustment-and-fake-data-design-simulation-2-answer
+#| echo: true
+read_csv("data/electric.csv", show_col_types = FALSE) |>
+  summarize(
+    n_classes = n(),
+    n_per_arm = sum(treatment == 1),
+    mean_pre = mean(pre_test),
+    sd_pre = sd(pre_test),
+    mean_post = mean(post_test),
+    sd_post = sd(post_test),
+    cor_pre_post = cor(pre_test, post_test),
+    .by = grade
+  ) |>
+  arrange(grade) |>
+  mutate(across(c(mean_pre, sd_pre, mean_post, sd_post, cor_pre_post), ~ round(.x, 2)))
+```
+
+###
+
+Every grade is exactly balanced (`21`, `34`, `20`, and `21` classrooms per arm), and classroom `pre_test` correlates remarkably strongly with end-of-year `post_test`: $r = 0.79$ in Grade `1` (where a short baseline subtest had `mean_pre = 15.6`), climbing to $r = 0.87$ in Grade `2`, $r = 0.94$ in Grade `3`, and $r = 0.93$ in Grade `4`.
+
+### Exercise 3
+
+Compare unadjusted (`post_test ~ treatment`) and baseline-adjusted (`post_test ~ treatment + pre_test`) linear regressions inside each `grade`. Replace the code in that chunk to print `grade`, `est_unadj`, `se_unadj`, `sigma_unadj`, `est_adj`, `se_adj`, `sigma_adj`, and `sigma_ratio` (`sigma_adj / sigma_unadj`), rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: pre-test-adjustment-and-fake-data-design-simulation-3
+#| echo: false
+learnr2::question(
+  "Compare unadjusted (post_test ~ treatment) and baseline-adjusted (post_test ~ treatment + pre_test) linear regressions inside each grade. Replace the code in that chunk to print grade, est_unadj, se_unadj, sigma_unadj, est_adj, se_adj, sigma_adj, and sigma_ratio (sigma_adj / sigma_unadj), rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: pre-test-adjustment-and-fake-data-design-simulation-3-answer
+#| echo: true
+read_csv("data/electric.csv", show_col_types = FALSE) |>
+  nest(data = -grade) |>
+  mutate(
+    fit_unadj = map(data, ~ lm(post_test ~ treatment, data = .x)),
+    fit_adj = map(data, ~ lm(post_test ~ treatment + pre_test, data = .x)),
+    est_unadj = map_dbl(fit_unadj, ~ coef(.x)[["treatment"]]),
+    se_unadj = map_dbl(fit_unadj, ~ coef(summary(.x))["treatment", "Std. Error"]),
+    sigma_unadj = map_dbl(fit_unadj, sigma),
+    est_adj = map_dbl(fit_adj, ~ coef(.x)[["treatment"]]),
+    se_adj = map_dbl(fit_adj, ~ coef(summary(.x))["treatment", "Std. Error"]),
+    sigma_adj = map_dbl(fit_adj, sigma),
+    sigma_ratio = sigma_adj / sigma_unadj
+  ) |>
+  select(grade, est_unadj, se_unadj, sigma_unadj, est_adj, se_adj, sigma_adj, sigma_ratio) |>
+  arrange(grade) |>
+  mutate(across(-grade, ~ round(.x, 2)))
+```
+
+###
+
+Adjusting for baseline `pre_test` cuts residual standard deviation $\sigma$ nearly in half in Grade `1` (`15.0` to `8.46`, `sigma_ratio = 0.56`) and Grade `2` (`11.1` to `5.48`, `sigma_ratio = 0.49`, shrinking `se` from `2.70` to `1.36`), and slashes $\sigma$ to roughly one-third in Grade `3` (`7.44` to `2.44`, `se` `2.35` to `0.78`) and Grade `4` (`5.95` to `2.18`, `se` `1.84` to `0.69`). Notice also in Grade `2` how baseline adjustment corrects chance pre-test imbalance, pulling the noisy `8.36`-point unadjusted difference down to `4.27` points.
+
+### Exercise 4
+
+Translate those within-grade residual standard deviations into balanced total classroom sample sizes required to achieve a treatment-effect standard error no larger than `1.5` post-test points (`(2 * sigma / 1.5)^2`, rounded up to the next even integer so treatment and control arms have equal size). Replace the code in that chunk to display `grade`, `sigma_unadj`, `sigma_adj`, `n_unadj`, `n_adj`, `classes_saved` (`n_unadj - n_adj`), and `size_ratio` (`n_unadj / n_adj`), with non-integer columns rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: pre-test-adjustment-and-fake-data-design-simulation-4
+#| echo: false
+learnr2::question(
+  "Translate those within-grade residual standard deviations into balanced total classroom sample sizes required to achieve a treatment-effect standard error no larger than 1.5 post-test points ((2 * sigma / 1.5)^2, rounded up to the next even integer so treatment and control arms have equal size). Replace the code in that chunk to display grade, sigma_unadj, sigma_adj, n_unadj, n_adj, classes_saved (n_unadj - n_adj), and size_ratio (n_unadj / n_adj), with non-integer columns rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: pre-test-adjustment-and-fake-data-design-simulation-4-answer
+#| echo: true
+read_csv("data/electric.csv", show_col_types = FALSE) |>
+  nest(data = -grade) |>
+  mutate(
+    sigma_unadj = map_dbl(data, ~ sigma(lm(post_test ~ treatment, data = .x))),
+    sigma_adj = map_dbl(data, ~ sigma(lm(post_test ~ treatment + pre_test, data = .x))),
+    n_unadj = 2 * ceiling(((2 * sigma_unadj / 1.5)^2) / 2),
+    n_adj = 2 * ceiling(((2 * sigma_adj / 1.5)^2) / 2),
+    classes_saved = n_unadj - n_adj,
+    size_ratio = n_unadj / n_adj
+  ) |>
+  select(-data) |>
+  arrange(grade) |>
+  mutate(across(c(sigma_unadj, sigma_adj, size_ratio), ~ round(.x, 2)))
+```
+
+###
+
+Because sample size scales with $\sigma^2$, halving $\sigma$ cuts classroom requirements fourfold and dividing $\sigma$ by three cuts them nearly ninefold. Hitting `SE <= 1.5` points drops from `400` to `128` classrooms in Grade `1` (`272` saved), `220` to `54` in Grade `2` (`4.07x` smaller), `100` to `12` in Grade `3` (`8.33x` smaller), and `64` to `10` in Grade `4` (`6.40x` smaller).
+
+### Exercise 5
+
+Compare three ways of analyzing a planned Grade `2` replication targeting $80\%$ power (`(5.6 * resid_sd / 4.5)^2`, rounded up to the next even integer) to detect a `4.5`-point reading gain: `"Post-test only"` (`post_test ~ treatment`), `"Gain scores (post - pre)"` (`post_test - pre_test ~ treatment`), and `"Pre-test adjusted"` (`post_test ~ treatment + pre_test`). Replace the code in that chunk to print `strategy`, `est_g2`, `se_g2`, `resid_sd`, and `n_80_power`, rounding continuous columns to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: pre-test-adjustment-and-fake-data-design-simulation-5
+#| echo: false
+learnr2::question(
+  "Compare three ways of analyzing a planned Grade 2 replication targeting 80% power ((5.6 * resid_sd / 4.5)^2, rounded up to the next even integer) to detect a 4.5-point reading gain: \"Post-test only\" (post_test ~ treatment), \"Gain scores (post - pre)\" (post_test - pre_test ~ treatment), and \"Pre-test adjusted\" (post_test ~ treatment + pre_test). Replace the code in that chunk to print strategy, est_g2, se_g2, resid_sd, and n_80_power, rounding continuous columns to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: pre-test-adjustment-and-fake-data-design-simulation-5-answer
+#| echo: true
+g2 <- read_csv("data/electric.csv", show_col_types = FALSE) |>
+  filter(grade == 2)
+
+tibble(
+  strategy = c(
+    "Post-test only",
+    "Gain scores (post - pre)",
+    "Pre-test adjusted"
+  ),
+  fit = list(
+    lm(post_test ~ treatment, data = g2),
+    lm(I(post_test - pre_test) ~ treatment, data = g2),
+    lm(post_test ~ treatment + pre_test, data = g2)
+  )
+) |>
+  mutate(
+    est_g2 = map_dbl(fit, ~ coef(.x)[["treatment"]]),
+    se_g2 = map_dbl(fit, ~ coef(summary(.x))["treatment", "Std. Error"]),
+    resid_sd = map_dbl(fit, sigma),
+    n_80_power = 2 * ceiling(((5.6 * resid_sd / 4.5)^2) / 2)
+  ) |>
+  select(-fit) |>
+  mutate(across(c(est_g2, se_g2, resid_sd), ~ round(.x, 2)))
+```
+
+###
+
+Simple gain scores (`post_test - pre_test`) hard-code a slope of `1.0` on `pre_test`, slashing required Grade `2` classrooms from `192` (`resid_sd = 11.1`) down to `58` (`resid_sd = 6.02`). Estimating the unrestricted `pre_test` slope via regression (`0.78` in Grade `2`) trims `resid_sd` further to `5.48` and lowers the $80\%$-power requirement to `48` classrooms (`24` per arm).
+
+### Exercise 6
+
+Change that data chunk so it stores `electric` silently (`electric <- read_csv("data/electric.csv", show_col_types = FALSE)`), then add a new working chunk below it that simulates one `68`-classroom Grade `2` randomized experiment (`set.seed(1)`): draw `ability` (`mean = 73`, `sd = 10.8`), `pre_test = ability + noise` (`sd = 6.2`), `post_ctrl = 29 + 0.90 * ability + noise` (`sd = 3.2`), shuffled balanced `treatment` (`34` zeros, `34` ones), and `post_test = post_ctrl + 4.5 * treatment`. Fit Bayesian models `fit_sim_unadj` (`post_test ~ treatment`) and `fit_sim_adj` (`post_test ~ treatment + pre_test`) with **rstanarm** (`2` chains, `1,000` iterations, `refresh = 0`, `seed = 1`) and print a two-row comparison of `treatment` (`model`, `estimate`, `std.error`, `conf.low`, `conf.high` at $95\%$, and `resid_sd`) rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: pre-test-adjustment-and-fake-data-design-simulation-6
+#| echo: false
+learnr2::question(
+  "Change that data chunk so it stores electric silently, then add a new working chunk below it that simulates one 68-classroom Grade 2 randomized experiment (set.seed(1)): draw ability (mean = 73, sd = 10.8), pre_test = ability + noise (sd = 6.2), post_ctrl = 29 + 0.90 * ability + noise (sd = 3.2), shuffled balanced treatment (34 zeros, 34 ones), and post_test = post_ctrl + 4.5 * treatment. Fit Bayesian models fit_sim_unadj (post_test ~ treatment) and fit_sim_adj (post_test ~ treatment + pre_test) with rstanarm (2 chains, 1,000 iterations, refresh = 0, seed = 1) and print a two-row comparison of treatment (model, estimate, std.error, conf.low, conf.high at 95%, and resid_sd) rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: pre-test-adjustment-and-fake-data-design-simulation-6-answer
+#| echo: true
+set.seed(1)
+n_g2 <- 68
+ability <- rnorm(n_g2, mean = 73, sd = 10.8)
+pre_sim <- ability + rnorm(n_g2, mean = 0, sd = 6.2)
+post_ctrl <- 29 + 0.90 * ability + rnorm(n_g2, mean = 0, sd = 3.2)
+z_sim <- sample(rep(c(0, 1), each = n_g2 / 2))
+fake_g2 <- tibble(
+  pre_test = pre_sim,
+  treatment = z_sim,
+  post_test = post_ctrl + 4.5 * z_sim
+)
+
+fit_sim_unadj <- stan_glm(
+  post_test ~ treatment,
+  data = fake_g2,
+  chains = 2,
+  iter = 1000,
+  refresh = 0,
+  seed = 1
+)
+
+fit_sim_adj <- stan_glm(
+  post_test ~ treatment + pre_test,
+  data = fake_g2,
+  chains = 2,
+  iter = 1000,
+  refresh = 0,
+  seed = 1
+)
+
+bind_rows(
+  tidy(fit_sim_unadj, conf.int = TRUE, conf.level = 0.95) |> mutate(model = "Unadjusted"),
+  tidy(fit_sim_adj, conf.int = TRUE, conf.level = 0.95) |> mutate(model = "Pre-test adjusted")
+) |>
+  filter(term == "treatment") |>
+  mutate(resid_sd = c(sigma(fit_sim_unadj), sigma(fit_sim_adj))) |>
+  select(model, estimate, std.error, conf.low, conf.high, resid_sd) |>
+  mutate(across(where(is.numeric), ~ round(.x, 2)))
+```
+
+###
+
+Even though the true effect is exactly `4.50` points, this single simulated sample happens to produce an unadjusted estimate of `8.66` (`std.error = 2.19`, `95%` interval `[4.35, 13.10]`), proving why design evaluation must inspect `std.error` (`2.19` vs `1.28`) rather than celebrating one lucky point estimate. Conditioning on `pre_test` cuts `resid_sd` from `9.10` to `5.53` and narrows the $95\%$ posterior interval from `8.75` points wide (`[4.35, 13.10]`) down to `5.21` points (`[3.14, 8.35]`).
+
+### Exercise 7
+
+Test why a baseline covariate improves precision only when it correlates with potential outcomes. Replace the code in that working chunk (setting `set.seed(1)`) to run `100` simulated `40`-classroom randomized trials (`true effect = 4.5`) using the same Grade `2` data-generating process alongside an independent noise covariate `x_noise` (`mean = 73`, `sd = 12.5`), summarizing `mean_est`, `mean_se`, `emp_sd`, and `sim_power` ($p < 0.05$ share) across `"Unadjusted (y ~ z)"`, `"Uncorrelated pre-test (r = 0)"`, and `"Correlated pre-test (r = 0.87)"` rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: pre-test-adjustment-and-fake-data-design-simulation-7
+#| echo: false
+learnr2::question(
+  "Test why a baseline covariate improves precision only when it correlates with potential outcomes. Replace the code in that working chunk (setting set.seed(1)) to run 100 simulated 40-classroom randomized trials (true effect = 4.5) using the same Grade 2 data-generating process alongside an independent noise covariate x_noise (mean = 73, sd = 12.5), summarizing mean_est, mean_se, emp_sd, and sim_power (p < 0.05 share) across \"Unadjusted (y ~ z)\", \"Uncorrelated pre-test (r = 0)\", and \"Correlated pre-test (r = 0.87)\" rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: pre-test-adjustment-and-fake-data-design-simulation-7-answer
+#| echo: true
+set.seed(1)
+sim_cov_step <- function(rep_id, n = 40) {
+  ab <- rnorm(n, 73, 10.8)
+  x_corr <- ab + rnorm(n, 0, 6.2)
+  x_noise <- rnorm(n, 73, 12.5)
+  z <- sample(rep(c(0, 1), each = n / 2))
+  y <- 29 + 0.90 * ab + rnorm(n, 0, 3.2) + 4.5 * z
+  m0 <- coef(summary(lm(y ~ z)))["z", ]
+  m1 <- coef(summary(lm(y ~ z + x_noise)))["z", ]
+  m2 <- coef(summary(lm(y ~ z + x_corr)))["z", ]
+  tibble(
+    spec = c(
+      "Unadjusted (y ~ z)",
+      "Uncorrelated pre-test (r = 0)",
+      "Correlated pre-test (r = 0.87)"
+    ),
+    est = c(m0[["Estimate"]], m1[["Estimate"]], m2[["Estimate"]]),
+    se = c(m0[["Std. Error"]], m1[["Std. Error"]], m2[["Std. Error"]]),
+    pval = c(m0[["Pr(>|t|)"]], m1[["Pr(>|t|)"]], m2[["Pr(>|t|)"]])
+  )
+}
+
+map(1:100, sim_cov_step) |>
+  list_rbind() |>
+  summarize(
+    mean_est = mean(est),
+    mean_se = mean(se),
+    emp_sd = sd(est),
+    sim_power = mean(pval < 0.05),
+    .by = spec
+  ) |>
+  mutate(across(where(is.numeric), ~ round(.x, 2)))
+```
+
+###
+
+Adding an unrelated pre-treatment score ($r = 0$) buys zero precision—actually nudging `mean_se` from `3.23` up to `3.26` and lowering `sim_power` from `0.27` to `0.25` by spending one residual degree of freedom on noise. When `pre_test` shares latent classroom ability ($r = 0.87$), `mean_se` drops from `3.23` to `1.86` (matching `emp_sd = 1.80`) and power jumps from `27%` to `69%` at `40` classrooms.
+
+### Exercise 8
+
+Use fake-data simulation to evaluate bias and interval coverage when benevolent school principals assign lower-scoring classrooms to treatment more often via $\Pr(z_i = 1) = \text{logit}^{-1}(-(x_i - 73) / 8)$. Replace the code in that working chunk (setting `set.seed(1)`) to simulate `100` `68`-classroom studies (`true effect = 4.5`) under both `"Randomized"` and `"Need-based selection"` assignment, comparing `"Unadjusted"` (`y ~ z`) and `"Pre-test adjusted"` (`y ~ z + x`) models on `mean_est`, `bias` (`est - 4.5`), `mean_se`, and `coverage_95`, rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: pre-test-adjustment-and-fake-data-design-simulation-8
+#| echo: false
+learnr2::question(
+  "Use fake-data simulation to evaluate bias and interval coverage when benevolent school principals assign lower-scoring classrooms to treatment more often with logistic probability 1 / (1 + exp((x_i - 73) / 8)). Replace the code in that working chunk (setting set.seed(1)) to simulate 100 68-classroom studies (true effect = 4.5) under both \"Randomized\" and \"Need-based selection\" assignment, comparing \"Unadjusted\" (y ~ z) and \"Pre-test adjusted\" (y ~ z + x) models on mean_est, bias (est - 4.5), mean_se, and coverage_95, rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: pre-test-adjustment-and-fake-data-design-simulation-8-answer
+#| echo: true
+set.seed(1)
+sim_sel_step <- function(rep_id, n = 68) {
+  ab <- rnorm(n, 73, 10.8)
+  x <- ab + rnorm(n, 0, 6.2)
+  z_rand <- sample(rep(c(0, 1), each = n / 2))
+  z_sel <- rbinom(n, size = 1, prob = plogis(-(x - 73) / 8))
+  y0 <- 29 + 0.90 * ab + rnorm(n, 0, 3.2)
+  df_r <- tibble(y = y0 + 4.5 * z_rand, z = z_rand, x = x)
+  df_s <- tibble(y = y0 + 4.5 * z_sel, z = z_sel, x = x)
+
+  extract_z <- function(fit, assign_lbl, mod_lbl) {
+    cs <- coef(summary(fit))["z", ]
+    crit <- qt(0.975, df = df.residual(fit))
+    tibble(
+      assignment = assign_lbl,
+      model = mod_lbl,
+      est = cs[["Estimate"]],
+      se = cs[["Std. Error"]],
+      covered = abs(cs[["Estimate"]] - 4.5) <= crit * cs[["Std. Error"]]
+    )
+  }
+
+  bind_rows(
+    extract_z(lm(y ~ z, data = df_r), "Randomized", "Unadjusted"),
+    extract_z(lm(y ~ z + x, data = df_r), "Randomized", "Pre-test adjusted"),
+    extract_z(lm(y ~ z, data = df_s), "Need-based selection", "Unadjusted"),
+    extract_z(lm(y ~ z + x, data = df_s), "Need-based selection", "Pre-test adjusted")
+  )
+}
+
+map(1:100, sim_sel_step) |>
+  list_rbind() |>
+  summarize(
+    mean_est = mean(est),
+    bias = mean(est - 4.5),
+    mean_se = mean(se),
+    coverage_95 = mean(covered),
+    .by = c(assignment, model)
+  ) |>
+  mutate(across(where(is.numeric), ~ round(.x, 2)))
+```
+
+###
+
+Under `"Need-based selection"`, unadjusted comparisons confound weaker baseline classrooms with the program, averaging `-4.45` (`bias = -8.95` points) and collapsing $95\%$ interval coverage to `0.03`. Conditioning directly on the assignment variable `x` (`y ~ z + x`) restores near-unbiased estimation (`mean_est = 4.75`, `coverage_95 = 0.93`), though `mean_se` rises slightly from `1.43` to `1.71` because `z` and `x` now partially collineate.
+
+### Exercise 9
+
+Verify analytical two-group power formulas against repeated fake-data experiments across `n_classes = c(20, 48, 80, 140, 200)` (`100` simulated Grade `2` studies per sample size at `set.seed(1)`, true effect `4.5`). Replace the code in that working chunk to print `n_classes`, `design` (`"Post-Test Only"` vs `"Pre-Test Adjusted"`), `mean_se`, `sim_power`, and normal-approximation `formula_power` (using population `sigma = 10.23` unadjusted and `5.79` adjusted implied by the simulation model), rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: pre-test-adjustment-and-fake-data-design-simulation-9
+#| echo: false
+learnr2::question(
+  "Verify analytical two-group power formulas against repeated fake-data experiments across n_classes = c(20, 48, 80, 140, 200) (100 simulated Grade 2 studies per sample size at set.seed(1), true effect 4.5). Replace the code in that working chunk to print n_classes, design (\"Post-Test Only\" vs \"Pre-Test Adjusted\"), mean_se, sim_power, and normal-approximation formula_power (using population sigma = 10.23 unadjusted and 5.79 adjusted implied by the simulation model), rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: pre-test-adjustment-and-fake-data-design-simulation-9-answer
+#| echo: true
+set.seed(1)
+sim_g2_power <- function(n) {
+  map(1:100, function(i) {
+    ab <- rnorm(n, 73, 10.8)
+    x <- ab + rnorm(n, 0, 6.2)
+    z <- sample(rep(c(0, 1), each = n / 2))
+    y <- 29 + 0.90 * ab + rnorm(n, 0, 3.2) + 4.5 * z
+    c1 <- coef(summary(lm(y ~ z)))["z", ]
+    c2 <- coef(summary(lm(y ~ z + x)))["z", ]
+    tibble(
+      n_classes = n,
+      design = c("Post-Test Only", "Pre-Test Adjusted"),
+      se = c(c1[["Std. Error"]], c2[["Std. Error"]]),
+      pval = c(c1[["Pr(>|t|)"]], c2[["Pr(>|t|)"]])
+    )
+  }) |>
+    list_rbind()
+}
+
+map(c(20, 48, 80, 140, 200), sim_g2_power) |>
+  list_rbind() |>
+  summarize(
+    mean_se = mean(se),
+    sim_power = mean(pval < 0.05),
+    .by = c(n_classes, design)
+  ) |>
+  mutate(
+    sigma_g2 = if_else(design == "Post-Test Only", 10.23, 5.79),
+    formula_power = 1 - pnorm(1.96 - 4.5 / (2 * sigma_g2 / sqrt(n_classes))) +
+      pnorm(-1.96 - 4.5 / (2 * sigma_g2 / sqrt(n_classes))),
+    across(c(mean_se, sim_power, formula_power), ~ round(.x, 3))
+  ) |>
+  select(-sigma_g2)
+```
+
+###
+
+Simulated power tracks analytical normal predictions closely across the grid (slightly lower at `n_classes = 20`, `0.370` vs `0.412`, where `t_17` critical values exceed `1.96`). At `48` classrooms, `"Pre-Test Adjusted"` already reaches `78.0%` power (`mean_se = 1.670`), matching what `"Post-Test Only"` needs `140` classrooms (`78.0%` power, `mean_se = 1.740`) to attain.
+
+### Exercise 10
+
+Construct multi-grade design curves `grade_curves` combining empirical within-grade residual standard deviations from `electric` (`"Post-Test Only (Unadjusted)"` and `"Pre-Test Adjusted Regression"` across Grades `1`–`4`) with `n_classes` from `16` to `240` in steps of `8`, computing `expected_se = 2 * resid_sd / sqrt(n_classes)` and `power_delta45` for detecting a `4.5`-point reading gain. Print the `8` rows at `n_classes == 56` rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: pre-test-adjustment-and-fake-data-design-simulation-10
+#| echo: false
+learnr2::question(
+  "Construct multi-grade design curves grade_curves combining empirical within-grade residual standard deviations from electric (\"Post-Test Only (Unadjusted)\" and \"Pre-Test Adjusted Regression\" across Grades 1-4) with n_classes from 16 to 240 in steps of 8, computing expected_se = 2 * resid_sd / sqrt(n_classes) and power_delta45 for detecting a 4.5-point reading gain. Print the 8 rows at n_classes == 56 rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: pre-test-adjustment-and-fake-data-design-simulation-10-answer
+#| echo: true
+grade_sigmas <- electric |>
+  nest(data = -grade) |>
+  mutate(
+    `Post-Test Only (Unadjusted)` = map_dbl(data, ~ sigma(lm(post_test ~ treatment, data = .x))),
+    `Pre-Test Adjusted Regression` = map_dbl(data, ~ sigma(lm(post_test ~ treatment + pre_test, data = .x)))
+  ) |>
+  select(-data) |>
+  pivot_longer(-grade, names_to = "design", values_to = "resid_sd")
+
+grade_curves <- expand_grid(
+  grade_sigmas,
+  n_classes = seq(16, 240, by = 8)
+) |>
+  mutate(
+    grade_label = paste("Grade", grade),
+    expected_se = 2 * resid_sd / sqrt(n_classes),
+    power_delta45 = 1 - pnorm(1.96 - 4.5 / expected_se) + pnorm(-1.96 - 4.5 / expected_se)
+  )
+
+grade_curves |>
+  filter(n_classes == 56) |>
+  select(grade, design, resid_sd, expected_se, power_delta45) |>
+  arrange(grade, design) |>
+  mutate(across(c(resid_sd, expected_se, power_delta45), ~ round(.x, 3)))
+```
+
+###
+
+With `56` balanced classrooms (`28` per arm), baseline `pre_test` adjustment more than doubles power in Grade `1` (`0.203` to `0.512`) and Grade `2` (`0.328` to `0.867`), while pushing Grade `3` (`0.620` to `1.000`) and Grade `4` (`0.808` to `1.000`) to near-certain detection (`expected_se` under `0.66` points).
+
+### Exercise 11
+
+Replace the `n_classes == 56` table at the bottom of that chunk with a rough four-panel line chart (`grade_label` facets) plotting `power_delta45` against `n_classes` colored by `design`, with a dashed horizontal line at `0.80`. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: pre-test-adjustment-and-fake-data-design-simulation-11
+#| echo: false
+learnr2::question(
+  "Replace the n_classes == 56 table at the bottom of that chunk with a rough four-panel line chart (grade_label facets) plotting power_delta45 against n_classes colored by design, with a dashed horizontal line at 0.80. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: pre-test-adjustment-and-fake-data-design-simulation-11-answer
+#| echo: true
+#| fig-alt: "Four-panel line chart across Grades 1 to 4 plotting statistical power to detect a 4.5-point reading gain against total classrooms (16 to 240) for Post-Test Only versus Pre-Test Adjusted Regression, with a dashed horizontal threshold at 0.80. In every grade, the Pre-Test Adjusted curve climbs far above the Post-Test Only curve and crosses 0.80 at a fraction of the classroom count."
+grade_sigmas <- electric |>
+  nest(data = -grade) |>
+  mutate(
+    `Post-Test Only (Unadjusted)` = map_dbl(data, ~ sigma(lm(post_test ~ treatment, data = .x))),
+    `Pre-Test Adjusted Regression` = map_dbl(data, ~ sigma(lm(post_test ~ treatment + pre_test, data = .x)))
+  ) |>
+  select(-data) |>
+  pivot_longer(-grade, names_to = "design", values_to = "resid_sd")
+
+grade_curves <- expand_grid(
+  grade_sigmas,
+  n_classes = seq(16, 240, by = 8)
+) |>
+  mutate(
+    grade_label = paste("Grade", grade),
+    expected_se = 2 * resid_sd / sqrt(n_classes),
+    power_delta45 = 1 - pnorm(1.96 - 4.5 / expected_se) + pnorm(-1.96 - 4.5 / expected_se)
+  )
+
+ggplot(grade_curves, aes(x = n_classes, y = power_delta45, color = design)) +
+  geom_line() +
+  geom_hline(yintercept = 0.80, linetype = "dashed") +
+  facet_wrap(~ grade_label)
+```
+
+###
+
+Across all four elementary grades, collecting a pre-treatment test transforms experimental efficiency: Grade `1` needs over `110` adjusted classrooms (versus `350` unadjusted) because its `pre_test` scale was coarse, whereas Grades `3` and `4` sit near `100%` power even at `16` adjusted classrooms.
+
+### Exercise 12
+
+Polish that four-panel power comparison into a publication-ready graphic. Format the y-axis from `0%` to `100%` with percentage tick labels, mark the `80%` threshold with a dashed horizontal line, place the legend at the top without a title using distinct blue and red curves, set x-axis breaks every `40` classrooms, apply a minimal theme, and add a declarative title, takeaway subtitle citing exact `56`-classroom (`32.8%` to `86.7%`) and `80%`-power (`192` to `48` classrooms) Grade `2` benchmarks, human-readable axis titles, and a source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: pre-test-adjustment-and-fake-data-design-simulation-12
+#| echo: false
+learnr2::question(
+  "Polish that four-panel power comparison into a publication-ready graphic. Format the y-axis from 0% to 100% with percentage tick labels, mark the 80% threshold with a dashed horizontal line, place the legend at the top without a title using distinct blue and red curves, set x-axis breaks every 40 classrooms, apply a minimal theme, and add a declarative title, takeaway subtitle citing exact 56-classroom (32.8% to 86.7%) and 80%-power (192 to 48 classrooms) Grade 2 benchmarks, human-readable axis titles, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: pre-test-adjustment-and-fake-data-design-simulation-12-answer
+#| echo: true
+#| fig-alt: "Four-panel line chart comparing statistical power (0% to 100%) to detect a 4.5-point reading gain across total sample sizes of 16 to 240 classrooms in Grades 1 through 4 for Post-Test Only (red) versus Pre-Test Adjusted Regression (blue). Pre-test adjustment lifts Grade 2 power at 56 classrooms from 32.8% to 86.7% and cuts the 80%-power threshold (dashed line) from 192 to 48 classrooms."
+grade_sigmas <- electric |>
+  nest(data = -grade) |>
+  mutate(
+    `Post-Test Only (Unadjusted)` = map_dbl(data, ~ sigma(lm(post_test ~ treatment, data = .x))),
+    `Pre-Test Adjusted Regression` = map_dbl(data, ~ sigma(lm(post_test ~ treatment + pre_test, data = .x)))
+  ) |>
+  select(-data) |>
+  pivot_longer(-grade, names_to = "design", values_to = "resid_sd")
+
+grade_curves <- expand_grid(
+  grade_sigmas,
+  n_classes = seq(16, 240, by = 8)
+) |>
+  mutate(
+    grade_label = paste("Grade", grade),
+    expected_se = 2 * resid_sd / sqrt(n_classes),
+    power_delta45 = 1 - pnorm(1.96 - 4.5 / expected_se) + pnorm(-1.96 - 4.5 / expected_se)
+  )
+
+ggplot(grade_curves, aes(x = n_classes, y = power_delta45, color = design)) +
+  geom_hline(yintercept = 0.80, linetype = "dashed", color = "gray45") +
+  geom_line(linewidth = 0.9) +
+  facet_wrap(~ grade_label) +
+  scale_x_continuous(breaks = seq(40, 240, by = 40)) +
+  scale_y_continuous(labels = label_percent(), limits = c(0, 1)) +
+  scale_color_manual(
+    values = c(
+      "Post-Test Only (Unadjusted)" = "#c53030",
+      "Pre-Test Adjusted Regression" = "#2b6cb0"
+    )
+  ) +
+  theme_minimal() +
+  theme(legend.position = "top") +
+  labs(
+    title = "Statistical Power to Detect a 4.5-Point Reading Gain Across Grades 1-4",
+    subtitle = "At 56 classrooms, pre-test adjustment lifts Grade 2 power from 32.8% to 86.7%\nand cuts the 80%-power requirement from 192 to 48 classrooms",
+    x = "Total Classrooms (Split Equally Between Treatment and Control)",
+    y = "Probability of Detecting a 4.5-Point Effect",
+    color = NULL,
+    caption = "Source: Children's Television Workshop Electric Company classroom experiment (192 classrooms)"
+  )
+```
+
+###
+
+Investing design effort into reliable baseline measurements ($r = 0.87$ to $0.94$ in Grades `2`–`4`) saves `75%` to `90%` of classroom recruitment costs while simultaneously protecting causal estimates if field assignment deviates from pure randomization.
+
+## Summary
+
+This tutorial covered Chapter 16: Design and Sample Size Decisions from [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/) by [Andrew Gelman](https://sites.stat.columbia.edu/gelman/), Jennifer Hill, and Aki Vehtari. You have learned how to size surveys and experiments for target precision, why low-power significance filtering produces severe sign and magnitude errors, and how baseline pre-test covariates and fake-data simulation guide study design.
+
+For further reading on prospective and retrospective design analysis, see Andrew Gelman and John Carlin's [*Beyond Power Calculations: Assessing Type S (Sign) and Type M (Magnitude) Errors*](https://sites.stat.columbia.edu/gelman/research/published/retropower20.pdf) in *Perspectives on Psychological Science* and Katherine Button et al.'s [*Power Failure: Why Small Sample Size Undermines the Reliability of Neuroscience*](https://doi.org/10.1038/nrn3475) in *Nature Reviews Neuroscience*.
+
+### Exercise 1
+
+Render one last time. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://github.com/your-github-username/design-and-sample-size/blob/main/analysis.qmd`.
+
+###
+
+Your finished Quarto analysis pairs Monte Carlo winner's-curse curves (`11.8x` exaggeration and `28.5%` wrong signs at `5.6%` power versus `1.12x` exaggeration and `0%` wrong signs at `80.0%` power) with *Electric Company* classroom power curves showing how baseline `pre_test` adjustment cuts Grade `2` $80\%$-power sample sizes from `192` to `48` classrooms.
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd Paste the URL of your published page.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://your-github-username.github.io/design-and-sample-size/`.
+
+###
+
+Poststratification and missing-data imputation apply similar model-based adjustments when sample respondents differ systematically from target populations or leave survey items unanswered.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "design-and-sample-size")
+```

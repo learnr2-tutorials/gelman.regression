@@ -1,0 +1,1384 @@
+---
+title: "Causal Inference and Randomized Experiments"
+subtitle: "Potential outcomes, randomized block designs, and intention-to-treat estimation."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 18
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(tidyverse)
+library(rstanarm)
+library(broom)
+library(broom.mixed)
+library(scales)
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers Chapter 18: Causal Inference and Randomized Experiments from [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/) by [Andrew Gelman](https://sites.stat.columbia.edu/gelman/), Jennifer Hill, and Aki Vehtari. You will learn how potential outcomes define sample and population causal effects, how randomized block and matched-pair designs eliminate confounding and sharpen precision, and how intention-to-treat regression evaluates randomized encouragement experiments without post-treatment bias.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `randomized-experiments`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"Causal Inference and Randomized Experiments"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named randomized-experiments. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"Causal Inference and Randomized Experiments\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+Predictive regression asks how an outcome $y$ varies across observed predictors $x$, whereas causal inference compares what would happen to the same unit under alternative treatment states $z = 0$ and $z = 1$. Writing those states explicitly as potential outcomes $(y_i^0, y_i^1)$ clarifies both what a study estimates and what assumptions link observed group averages to true treatment effects.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads **[tidyverse](https://www.tidyverse.org/)**, **[rstanarm](https://mc-stan.org/rstanarm/)**, **[broom](https://broom.tidymodels.org/)**, **[broom.mixed](https://bbolker.github.io/broom.mixed/)**, and **[scales](https://scales.r-lib.org/)**, with `#| message: false` so startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads tidyverse, rstanarm, broom, broom.mixed, and scales, with #| message: false so startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(tidyverse)
+library(rstanarm)
+library(broom)
+library(broom.mixed)
+library(scales)
+```
+
+###
+
+Loading **tidyverse** attaches **[readr](https://readr.tidyverse.org/)**, **[dplyr](https://dplyr.tidyverse.org/)**, **[tidyr](https://tidyr.tidyverse.org/)**, **[purrr](https://purrr.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)** for simulating randomization distributions and plotting experimental results, while **broom**, **broom.mixed**, and **rstanarm** support classical and Bayesian treatment regressions. When later chapters move beyond randomized trials to observational studies, **[MatchIt](https://kosukeimai.github.io/MatchIt/)** and **[WeightIt](https://ngreifer.github.io/WeightIt/)** extend this toolkit with matching and propensity weighting.
+
+### Exercise 3
+
+Create a `data` directory at the top level of the `randomized-experiments` repo.
+
+In the bash Terminal, run `ls`. CP/CR.
+
+```{r}
+#| label: introduction-3
+#| echo: false
+learnr2::question(
+  "Create a data directory at the top level of the randomized-experiments repo. In the bash Terminal, run ls. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+randomized-experiments $ ls
+analysis.html  analysis.qmd  data
+```
+
+###
+
+Defining $y_i^0$ and $y_i^1$ at the *same* post-treatment moment exposes why informal before-after comparisons and unrandomized crossover periods rest on fragile assumptions. Lifestyle changes over a study year or lingering physiological carryover mean a person's baseline measurement $y_i^{\text{before}}$ rarely equals the concurrent untreated counterfactual $y_i^0$.
+
+## Potential outcomes and randomized designs
+
+Fake-data simulation makes causal inference concrete by letting us inspect both potential outcomes $(y_i^0, y_i^1)$ simultaneously before hiding the counterfactuals behind a treatment assignment rule. This section constructs a hypertension dietary-supplement population and a `16`-participant trial cohort to contrast conditional, sample, and population average treatment effects across self-selected, completely randomized, block-randomized, and matched-pair designs.
+
+### Exercise 1
+
+Add a new chunk to `analysis.qmd` (setting `set.seed(1)`) that simulates a `1,000`-adult target population `bp_pop` (`pop_id = 1:1000`, `female` indicator with probability `0.65`, `age` drawn uniformly from `40`, `50`, `60`, and `70`, untreated systolic blood pressure `y0` equal to `108 + 0.85 * age - 4 * female` plus `Normal(0, 2.0)` noise, fish-oil systolic blood pressure `y1` equal to `y0` minus `5` for women or minus `10` for men plus `Normal(0, 0.8)` noise, and `tau = y1 - y0`, with `y0`, `y1`, and `tau` rounded to `1` decimal place). In the same chunk, build `bp_study` by taking the first `4` participants (ordered by `y0` within each stratum) from `"Women 40"`, `"Men 50"`, `"Women 60"`, and `"Men 70"`, adding `id = 1:16`, `block`, and `pair_id` (`8` consecutive pairs of `2`), and printing all `16` rows of `bp_study` (`id`, `block`, `pair_id`, `female`, `age`, `y0`, `y1`, `tau`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: potential-outcomes-and-randomized-designs-1
+#| echo: false
+learnr2::question(
+  "Add a new chunk to analysis.qmd (setting set.seed(1)) that simulates a 1,000-adult target population bp_pop (pop_id = 1:1000, female indicator with probability 0.65, age drawn uniformly from 40, 50, 60, and 70, untreated systolic blood pressure y0 equal to 108 + 0.85 * age - 4 * female plus Normal(0, 2.0) noise, fish-oil systolic blood pressure y1 equal to y0 minus 5 for women or minus 10 for men plus Normal(0, 0.8) noise, and tau = y1 - y0, with y0, y1, and tau rounded to 1 decimal place). In the same chunk, build bp_study by taking the first 4 participants (ordered by y0 within each stratum) from \"Women 40\", \"Men 50\", \"Women 60\", and \"Men 70\", adding id = 1:16, block, and pair_id (8 consecutive pairs of 2), and printing all 16 rows of bp_study (id, block, pair_id, female, age, y0, y1, tau). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: potential-outcomes-and-randomized-designs-1-answer
+#| echo: true
+set.seed(1)
+bp_pop <- tibble(
+  pop_id = 1:1000,
+  female = rbinom(1000, size = 1, prob = 0.65),
+  age = sample(c(40, 50, 60, 70), size = 1000, replace = TRUE)
+) |>
+  mutate(
+    y0 = round(108 + 0.85 * age - 4 * female + rnorm(n(), 0, 2.0), 1),
+    y1 = round(y0 - if_else(female == 1, 5, 10) + rnorm(n(), 0, 0.8), 1),
+    tau = round(y1 - y0, 1)
+  )
+
+bp_study <- bind_rows(
+  bp_pop |> filter(female == 1, age == 40) |> slice(1:4) |> arrange(y0),
+  bp_pop |> filter(female == 0, age == 50) |> slice(1:4) |> arrange(y0),
+  bp_pop |> filter(female == 1, age == 60) |> slice(1:4) |> arrange(y0),
+  bp_pop |> filter(female == 0, age == 70) |> slice(1:4) |> arrange(y0)
+) |>
+  mutate(
+    id = row_number(),
+    block = paste0(if_else(female == 1, "Women ", "Men "), age),
+    pair_id = rep(1:8, each = 2),
+    .before = 1
+  ) |>
+  select(id, block, pair_id, female, age, y0, y1, tau)
+
+print(bp_study, n = 16)
+```
+
+###
+
+Across `bp_study`, untreated blood pressure `y0` climbs by roughly `33` mmHg from `40`-year-old women (`136`–`140` mmHg) to `70`-year-old men (`164`–`169` mmHg), while individual causal effects $\tau_i = y_i^1 - y_i^0$ span `-3.7` to `-11.4` mmHg. Indexing each participant's potential outcomes solely by their own assignment $(y_i^0, y_i^1)$ invokes the *stable unit treatment value assumption* (SUTVA), which rules out interference across participants and unmodeled variations in supplement dosage.
+
+### Exercise 2
+
+Remove the final print line from the bottom of that simulation chunk so `bp_pop` and `bp_study` stay stored silently, then add a new working chunk below it comparing five omniscient causal estimands in a two-column table (`estimand`, `effect_mmhg` rounded to `2` decimal places): the conditional average treatment effect (CATE) for women in `bp_study`, the CATE for men in `bp_study`, the `16`-person sample average treatment effect (`SATE`), the `1,000`-person population average treatment effect (`PATE`), and the sex-poststratified study estimate weighted by `bp_pop`'s female and male shares. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: potential-outcomes-and-randomized-designs-2
+#| echo: false
+learnr2::question(
+  "Remove the final print line from the bottom of that simulation chunk so bp_pop and bp_study stay stored silently, then add a new working chunk below it comparing five omniscient causal estimands in a two-column table (estimand, effect_mmhg rounded to 2 decimal places): the conditional average treatment effect (CATE) for women in bp_study, the CATE for men in bp_study, the 16-person sample average treatment effect (SATE), the 1,000-person population average treatment effect (PATE), and the sex-poststratified study estimate weighted by bp_pop's female and male shares. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: potential-outcomes-and-randomized-designs-2-answer
+#| echo: true
+cates <- bp_study |>
+  summarize(mean_tau = mean(tau), .by = female)
+
+pop_shares <- bp_pop |>
+  summarize(prop = n() / nrow(bp_pop), .by = female)
+
+poststrat_pate <- cates |>
+  left_join(pop_shares, by = "female") |>
+  summarize(est = sum(mean_tau * prop)) |>
+  pull(est)
+
+tibble(
+  estimand = c(
+    "Study CATE: Women (n = 8)",
+    "Study CATE: Men (n = 8)",
+    "Study SATE (50% women, n = 16)",
+    "Population PATE (65% women, N = 1,000)",
+    "Sex-poststratified study estimate"
+  ),
+  effect_mmhg = c(
+    cates$mean_tau[cates$female == 1],
+    cates$mean_tau[cates$female == 0],
+    mean(bp_study$tau),
+    mean(bp_pop$tau),
+    poststrat_pate
+  )
+) |>
+  mutate(effect_mmhg = round(effect_mmhg, 2))
+```
+
+###
+
+Because fish oil lowers systolic pressure nearly twice as strongly among men (`-10.1` mmHg) as among women (`-5.35` mmHg), the `50/50` study `SATE` (`-7.72` mmHg) sits `0.98` mmHg more negative than the `65%`-female target `PATE` (`-6.74` mmHg). Reweighting sample subgroup CATEs by population sex proportions shifts the estimate to `-7.01` mmHg, showing how poststratification links internal validity inside a trial sample to external validity in a broader population.
+
+### Exercise 3
+
+Now switch from omniscient simulation to what an investigator actually observes under confounded self-selection. Replace the code in the working chunk so participants aged `60` and older opt into fish oil (`z_self` equal to `1` for `age >= 60` and `0` otherwise), revealing only `y_obs = y0 * (1 - z_self) + y1 * z_self` while setting the unobserved counterfactual in `y0_obs` or `y1_obs` to `NA`, and print all `16` rows (`id`, `block`, `z_self`, `y0_obs`, `y1_obs`, `y_obs`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: potential-outcomes-and-randomized-designs-3
+#| echo: false
+learnr2::question(
+  "Now switch from omniscient simulation to what an investigator actually observes under confounded self-selection. Replace the code in the working chunk so participants aged 60 and older opt into fish oil (z_self equal to 1 for age >= 60 and 0 otherwise), revealing only y_obs = y0 * (1 - z_self) + y1 * z_self while setting the unobserved counterfactual in y0_obs or y1_obs to NA, and print all 16 rows (id, block, z_self, y0_obs, y1_obs, y_obs). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: potential-outcomes-and-randomized-designs-3-answer
+#| echo: true
+bp_study |>
+  mutate(
+    z_self = as.integer(age >= 60),
+    y0_obs = if_else(z_self == 0L, y0, NA_real_),
+    y1_obs = if_else(z_self == 1L, y1, NA_real_),
+    y_obs = if_else(z_self == 1L, y1, y0)
+  ) |>
+  select(id, block, z_self, y0_obs, y1_obs, y_obs) |>
+  print(n = 16)
+```
+
+###
+
+Every single row carries `NA` in half of its potential-outcome columns, illustrating the *fundamental problem of causal inference* that no individual treatment effect $\tau_i = y_i^1 - y_i^0$ can ever be directly observed. Worse, because older participants with higher baseline blood pressure chose supplements (`z_self = 1`), every observed treated value (`147`–`159` mmHg) exceeds nearly every untreated control value (`136`–`152` mmHg).
+
+### Exercise 4
+
+Quantify that self-selection confounding and contrast it against two single realizations of a completely randomized experiment (`8` treated and `8` control). Replace the code in the working chunk (`set.seed(1)`) to draw two random `8`-treated/`8`-control vectors (`z_cr1` and `z_cr2`) and build a three-row table (`"Self-selection (age >= 60)"`, `"Complete randomization (draw 1)"`, `"Complete randomization (draw 2)"`) reporting `mean_age_diff`, baseline `imbalance_y0`, observed `est_diff`, and `error_vs_sate` (`est_diff` minus the true `SATE`), rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: potential-outcomes-and-randomized-designs-4
+#| echo: false
+learnr2::question(
+  "Quantify that self-selection confounding and contrast it against two single realizations of a completely randomized experiment (8 treated and 8 control). Replace the code in the working chunk (set.seed(1)) to draw two random 8-treated/8-control vectors (z_cr1 and z_cr2) and build a three-row table (\"Self-selection (age >= 60)\", \"Complete randomization (draw 1)\", \"Complete randomization (draw 2)\") reporting mean_age_diff, baseline imbalance_y0, observed est_diff, and error_vs_sate (est_diff minus the true SATE), rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: potential-outcomes-and-randomized-designs-4-answer
+#| echo: true
+set.seed(1)
+z_cr1 <- sample(rep(c(0L, 1L), each = 8))
+z_cr2 <- sample(rep(c(0L, 1L), each = 8))
+true_sate <- mean(bp_study$tau)
+
+eval_assign <- function(label, z) {
+  y_obs <- if_else(z == 1L, bp_study$y1, bp_study$y0)
+  tibble(
+    assignment = label,
+    mean_age_diff = mean(bp_study$age[z == 1L]) - mean(bp_study$age[z == 0L]),
+    imbalance_y0 = mean(bp_study$y0[z == 1L]) - mean(bp_study$y0[z == 0L]),
+    est_diff = mean(y_obs[z == 1L]) - mean(y_obs[z == 0L]),
+    error_vs_sate = est_diff - true_sate
+  )
+}
+
+bind_rows(
+  eval_assign("Self-selection (age >= 60)", as.integer(bp_study$age >= 60)),
+  eval_assign("Complete randomization (draw 1)", z_cr1),
+  eval_assign("Complete randomization (draw 2)", z_cr2)
+) |>
+  mutate(across(where(is.numeric), ~ round(.x, 2)))
+```
+
+###
+
+Self-selection creates a `+20`-year age gap and `+16.8` mmHg baseline `y0` imbalance, flipping the true `-7.72` mmHg blood-pressure reduction into an apparent `+8.8` mmHg increase (`+16.5` mmHg error). Complete randomization satisfies *ignorability* ($z \perp y^0, y^1$) across repeated draws, yet finite-sample luck in `16` people still swings `est_diff` from `-3.95` mmHg in draw 1 (`+5` years older in treatment) to `-17.3` mmHg in draw 2 (`-12.5` years younger in treatment).
+
+### Exercise 5
+
+Suppose older participants ask for preferential access to fish oil, leading to a *randomized block experiment* that assigns `1` of `4` participants to treatment in each younger block (`age < 60`, probability `0.25`) and `3` of `4` in each older block (`age >= 60`, probability `0.75`). Replace the code in the working chunk (`set.seed(1)`) to draw one such within-block assignment `z_rb` and compare three estimators—`"Unadjusted difference in means"`, `"Block-size-weighted mean difference"`, and `"Block-indicator regression (y_obs ~ z_rb + block)"`—reporting `estimate` and `error_vs_sate` rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: potential-outcomes-and-randomized-designs-5
+#| echo: false
+learnr2::question(
+  "Suppose older participants ask for preferential access to fish oil, leading to a randomized block experiment that assigns 1 of 4 participants to treatment in each younger block (age < 60, probability 0.25) and 3 of 4 in each older block (age >= 60, probability 0.75). Replace the code in the working chunk (set.seed(1)) to draw one such within-block assignment z_rb and compare three estimators---\"Unadjusted difference in means\", \"Block-size-weighted mean difference\", and \"Block-indicator regression (y_obs ~ z_rb + block)\"---reporting estimate and error_vs_sate rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: potential-outcomes-and-randomized-designs-5-answer
+#| echo: true
+set.seed(1)
+rb_draw <- bp_study |>
+  mutate(
+    z_rb = if_else(
+      age < 60,
+      sample(c(1L, 0L, 0L, 0L)),
+      sample(c(1L, 1L, 1L, 0L))
+    ),
+    .by = block
+  ) |>
+  mutate(y_obs = if_else(z_rb == 1L, y1, y0))
+
+block_weighted <- rb_draw |>
+  summarize(
+    n_b = n(),
+    tau_b = mean(y_obs[z_rb == 1L]) - mean(y_obs[z_rb == 0L]),
+    .by = block
+  ) |>
+  summarize(est = sum(n_b * tau_b) / sum(n_b)) |>
+  pull(est)
+
+ols_unadj <- tidy(lm(y_obs ~ z_rb, data = rb_draw)) |> filter(term == "z_rb")
+ols_block <- tidy(lm(y_obs ~ z_rb + block, data = rb_draw)) |> filter(term == "z_rb")
+
+tibble(
+  method = c(
+    "Unadjusted difference in means",
+    "Block-size-weighted mean difference",
+    "Block-indicator regression (y_obs ~ z_rb + block)"
+  ),
+  estimate = c(ols_unadj$estimate, block_weighted, ols_block$estimate),
+  error_vs_sate = estimate - mean(bp_study$tau)
+) |>
+  mutate(across(where(is.numeric), ~ round(.x, 2)))
+```
+
+###
+
+Because treatment probabilities differ across age strata (`0.25` vs `0.75`), ignorability holds only *conditional* on block membership ($z \perp y^0, y^1 \mid \text{block}$), and the unadjusted mean difference (`+0.42` mmHg) misses `SATE` by `+8.15` mmHg. Averaging within-block treatment differences or controlling for `block` in linear regression restores valid causal comparisons (`-8.05` mmHg, just `-0.33` mmHg from `-7.72`).
+
+### Exercise 6
+
+Evaluate how pre-treatment covariate adjustment and matched-pair differencing shrink standard errors even when treatment assignment is already balanced (`50%` per pair). Replace the code in the working chunk (`set.seed(1)`) to randomize `1` treated and `1` control participant inside each of the `8` matched pairs (`pair_id`) and compare `estimate`, `std.error`, `conf.low`, and `conf.high` (`95%` confidence bounds, rounded to `2` decimal places) across three analyses of that single `16`-row dataset: unadjusted `y_obs ~ z_pair`, covariate-adjusted `y_obs ~ z_pair + age + female`, and the intercept-only model on the `8` within-pair treated-minus-control differences. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: potential-outcomes-and-randomized-designs-6
+#| echo: false
+learnr2::question(
+  "Evaluate how pre-treatment covariate adjustment and matched-pair differencing shrink standard errors even when treatment assignment is already balanced (50% per pair). Replace the code in the working chunk (set.seed(1)) to randomize 1 treated and 1 control participant inside each of the 8 matched pairs (pair_id) and compare estimate, std.error, conf.low, and conf.high (95% confidence bounds, rounded to 2 decimal places) across three analyses of that single 16-row dataset: unadjusted y_obs ~ z_pair, covariate-adjusted y_obs ~ z_pair + age + female, and the intercept-only model on the 8 within-pair treated-minus-control differences. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: potential-outcomes-and-randomized-designs-6-answer
+#| echo: true
+set.seed(1)
+mp_draw <- bp_study |>
+  mutate(z_pair = sample(c(0L, 1L)), .by = pair_id) |>
+  mutate(y_obs = if_else(z_pair == 1L, y1, y0))
+
+pair_diffs <- mp_draw |>
+  summarize(diff = y_obs[z_pair == 1L] - y_obs[z_pair == 0L], .by = pair_id)
+
+bind_rows(
+  tidy(lm(y_obs ~ z_pair, data = mp_draw), conf.int = TRUE) |>
+    filter(term == "z_pair") |>
+    mutate(analysis = "1. Unadjusted OLS (y_obs ~ z_pair)"),
+  tidy(lm(y_obs ~ z_pair + age + female, data = mp_draw), conf.int = TRUE) |>
+    filter(term == "z_pair") |>
+    mutate(analysis = "2. Covariate-adjusted OLS (+ age + female)"),
+  tidy(lm(diff ~ 1, data = pair_diffs), conf.int = TRUE) |>
+    mutate(analysis = "3. Matched-pair differences (8 pairs)")
+) |>
+  select(analysis, estimate, std.error, conf.low, conf.high) |>
+  mutate(across(where(is.numeric), ~ round(.x, 2)))
+```
+
+###
+
+Because `age` and `female` are perfectly balanced across `z_pair`, all three analyses produce the exact same `-6.76` mmHg point estimate, yet their uncertainty bounds differ dramatically. Unadjusted regression dumps `30`+ mmHg of predictable age-and-sex variation into the residual error (`SE = 5.28`, `95%` CI `[-18.1, 4.56]`), whereas adjusting for `age + female` (`SE = 1.26`) or differencing within matched pairs (`SE = 1.06`, `95%` CI `[-9.27, -4.25]`) cuts the standard error roughly fivefold.
+
+### Exercise 7
+
+Construct the *randomization distribution* for complete randomization (`8` of `16` assigned to treatment) by holding all `16` pairs of potential outcomes `(y0, y1)` in `bp_study` fixed and re-randomizing `z` `1,000` times (`set.seed(1)`). Replace the code in the working chunk to compare `"Unadjusted"` difference in means against `"Adjusted (+ age + female)"` linear regression across those `1,000` allocations, reporting `mean_est`, `bias` (`mean_est - true_sate`), `rand_sd`, and `prob_within_2` (share of estimates within `2` mmHg of `true_sate`), rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: potential-outcomes-and-randomized-designs-7
+#| echo: false
+learnr2::question(
+  "Construct the randomization distribution for complete randomization (8 of 16 assigned to treatment) by holding all 16 pairs of potential outcomes (y0, y1) in bp_study fixed and re-randomizing z 1,000 times (set.seed(1)). Replace the code in the working chunk to compare \"Unadjusted\" difference in means against \"Adjusted (+ age + female)\" linear regression across those 1,000 allocations, reporting mean_est, bias (mean_est - true_sate), rand_sd, and prob_within_2 (share of estimates within 2 mmHg of true_sate), rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: potential-outcomes-and-randomized-designs-7-answer
+#| echo: true
+set.seed(1)
+true_sate <- mean(bp_study$tau)
+
+map_dfr(1:1000, \(r) {
+  z <- sample(rep(c(0L, 1L), each = 8))
+  y_obs <- ifelse(z == 1L, bp_study$y1, bp_study$y0)
+  fit_adj <- lm.fit(cbind(1, z, bp_study$age, bp_study$female), y_obs)
+  tibble(
+    Unadjusted = mean(y_obs[z == 1L]) - mean(y_obs[z == 0L]),
+    `Adjusted (+ age + female)` = unname(fit_adj$coefficients["z"])
+  )
+}) |>
+  pivot_longer(everything(), names_to = "estimator", values_to = "est") |>
+  summarize(
+    mean_est = mean(est),
+    bias = mean(est) - true_sate,
+    rand_sd = sd(est),
+    prob_within_2 = mean(abs(est - true_sate) <= 2),
+    .by = estimator
+  ) |>
+  mutate(across(where(is.numeric), ~ round(.x, 3)))
+```
+
+###
+
+Unlike a classical sampling distribution that resamples people from an infinite population, a randomization distribution treats the `16` study participants as fixed and captures variation strictly from random treatment assignment. Both estimators center right on `-7.72` mmHg (`bias` of `-0.069` and `0.046` mmHg), yet controlling for pre-treatment `age` and `female` shrinks `rand_sd` from `5.17` down to `1.20` mmHg and triples `prob_within_2` from `29.1%` to `90.3%`.
+
+### Exercise 8
+
+Extend that `1,000`-draw randomization simulation (`set.seed(1)`) to compare four experimental design-and-estimator combinations side by side on `bp_study`: `"Complete Rand (Unadjusted)"`, `"Unequal Block Rand (Unadjusted)"` (`1/4` treated in younger blocks, `3/4` in older blocks), `"Unequal Block Rand (Block-Adjusted)"` (controlling for `block`), and `"Matched-Pairs Rand (Pair Diff)"` (`1/2` treated per `pair_id`). Report `mean_est`, `bias`, `rand_sd`, and root mean squared error `rmse` rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: potential-outcomes-and-randomized-designs-8
+#| echo: false
+learnr2::question(
+  "Extend that 1,000-draw randomization simulation (set.seed(1)) to compare four experimental design-and-estimator combinations side by side on bp_study: \"Complete Rand (Unadjusted)\", \"Unequal Block Rand (Unadjusted)\" (1/4 treated in younger blocks, 3/4 in older blocks), \"Unequal Block Rand (Block-Adjusted)\" (controlling for block), and \"Matched-Pairs Rand (Pair Diff)\" (1/2 treated per pair_id). Report mean_est, bias, rand_sd, and root mean squared error rmse rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: potential-outcomes-and-randomized-designs-8-answer
+#| echo: true
+set.seed(1)
+true_sate <- mean(bp_study$tau)
+block_mat <- model.matrix(~ block, data = bp_study)
+
+map_dfr(1:1000, \(r) {
+  z_cr <- sample(rep(c(0L, 1L), each = 8))
+  y_cr <- ifelse(z_cr == 1L, bp_study$y1, bp_study$y0)
+
+  z_rb <- c(
+    sample(c(1L, 0L, 0L, 0L)),
+    sample(c(1L, 0L, 0L, 0L)),
+    sample(c(1L, 1L, 1L, 0L)),
+    sample(c(1L, 1L, 1L, 0L))
+  )
+  y_rb <- ifelse(z_rb == 1L, bp_study$y1, bp_study$y0)
+  rb_adj <- unname(lm.fit(cbind(block_mat, z_rb = z_rb), y_rb)$coefficients["z_rb"])
+
+  z_mp <- as.vector(replicate(8, sample(c(0L, 1L))))
+  y_mp <- ifelse(z_mp == 1L, bp_study$y1, bp_study$y0)
+
+  tibble(
+    `Complete Rand (Unadjusted)` = mean(y_cr[z_cr == 1L]) - mean(y_cr[z_cr == 0L]),
+    `Unequal Block Rand (Unadjusted)` = mean(y_rb[z_rb == 1L]) - mean(y_rb[z_rb == 0L]),
+    `Unequal Block Rand (Block-Adjusted)` = rb_adj,
+    `Matched-Pairs Rand (Pair Diff)` = mean(y_mp[z_mp == 1L] - y_mp[z_mp == 0L])
+  )
+}) |>
+  pivot_longer(everything(), names_to = "design_estimator", values_to = "est") |>
+  summarize(
+    mean_est = mean(est),
+    bias = mean(est) - true_sate,
+    rand_sd = sd(est),
+    rmse = sqrt(mean((est - true_sate)^2)),
+    .by = design_estimator
+  ) |>
+  mutate(across(where(is.numeric), ~ round(.x, 2)))
+```
+
+###
+
+Ignoring unequal block probabilities yields a narrow `rand_sd` (`0.94` mmHg) centered in the wrong place (`+0.55` mmHg, `bias = +8.27`, `rmse = 8.32`), demonstrating why precision without design-consistent adjustment is misleading. Adjusting for `block` eliminates that bias completely (`bias = 0.01`, `rmse = 1.29` mmHg), while matched-pair randomization cuts `rmse` nearly eightfold relative to unadjusted complete randomization (`0.66` vs `5.08` mmHg).
+
+### Exercise 9
+
+Test how *differential outcome attrition* after randomization breaks even a matched-pair design. Replace the code in the working chunk (`set.seed(1)`) to simulate `1,000` matched-pair assignments comparing `"Complete follow-up (all 16 report)"` against `"Selective control dropout (y0 >= 160)"` (where untreated control participants with `y0 >= 160` mmHg miss the endline checkup with probability `0.75`, and complete-case group means are compared on the remaining participants), reporting `mean_n`, `mean_est`, `bias`, and `rmse` rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: potential-outcomes-and-randomized-designs-9
+#| echo: false
+learnr2::question(
+  "Test how differential outcome attrition after randomization breaks even a matched-pair design. Replace the code in the working chunk (set.seed(1)) to simulate 1,000 matched-pair assignments comparing \"Complete follow-up (all 16 report)\" against \"Selective control dropout (y0 >= 160)\" (where untreated control participants with y0 >= 160 mmHg miss the endline checkup with probability 0.75, and complete-case group means are compared on the remaining participants), reporting mean_n, mean_est, bias, and rmse rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: potential-outcomes-and-randomized-designs-9-answer
+#| echo: true
+set.seed(1)
+true_sate <- mean(bp_study$tau)
+
+attrit_sims <- map_dfr(1:1000, \(r) {
+  z_mp <- as.vector(replicate(8, sample(c(0L, 1L))))
+  y_mp <- ifelse(z_mp == 1L, bp_study$y1, bp_study$y0)
+  keep <- !((z_mp == 0L) & (bp_study$y0 >= 160) & (rbinom(16, 1, 0.75) == 1L))
+  tibble(
+    full_est = mean(y_mp[z_mp == 1L]) - mean(y_mp[z_mp == 0L]),
+    kept_n = sum(keep),
+    kept_est = mean(y_mp[keep & z_mp == 1L]) - mean(y_mp[keep & z_mp == 0L])
+  )
+})
+
+tibble(
+  outcome_reporting = c(
+    "Complete follow-up (all 16 report)",
+    "Selective control dropout (y0 >= 160)"
+  ),
+  mean_n = c(16, mean(attrit_sims$kept_n)),
+  mean_est = c(mean(attrit_sims$full_est), mean(attrit_sims$kept_est)),
+  bias = mean_est - true_sate,
+  rmse = c(
+    sqrt(mean((attrit_sims$full_est - true_sate)^2)),
+    sqrt(mean((attrit_sims$kept_est - true_sate)^2))
+  )
+) |>
+  mutate(across(where(is.numeric), ~ round(.x, 2)))
+```
+
+###
+
+Losing an average of just `1.5` observations (`mean_n = 14.5`) from the upper tail of the control arm pulls the observed control mean downward and attenuates the estimated blood-pressure effect from `-7.69` to `-4.18` mmHg (`bias = +3.54`, `rmse = 3.97`). Whereas missing *pre-treatment* covariates are independent of randomized assignment ($x \perp z$), post-randomization outcome dropout directly destroys baseline equivalence unless all randomized pairs or missing-data models restore balance.
+
+### Exercise 10
+
+Replace the code in the working chunk (`set.seed(1)`) to draw a rough four-panel histogram of the `1,000` simulated estimates from the four design-and-estimator combinations in Exercise 8, adding a dashed vertical line at `true_sate` (`-7.72` mmHg). Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: potential-outcomes-and-randomized-designs-10
+#| echo: false
+learnr2::question(
+  "Replace the code in the working chunk (set.seed(1)) to draw a rough four-panel histogram of the 1,000 simulated estimates from the four design-and-estimator combinations in Exercise 8, adding a dashed vertical line at true_sate (-7.72 mmHg). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: potential-outcomes-and-randomized-designs-10-answer
+#| echo: true
+#| fig-alt: "Four-panel histogram of 1,000 simulated treatment effect estimates across complete randomization, unadjusted and block-adjusted unequal-probability block randomization, and matched-pair randomization, with a dashed vertical line at -7.72 mmHg. Unadjusted block randomization sits far to the right near +0.55 mmHg, unadjusted complete randomization spreads widely across -20 to +7 mmHg, and block-adjusted and matched-pair histograms cluster tightly on the dashed truth."
+set.seed(1)
+true_sate <- mean(bp_study$tau)
+block_mat <- model.matrix(~ block, data = bp_study)
+
+design_sims <- map_dfr(1:1000, \(r) {
+  z_cr <- sample(rep(c(0L, 1L), each = 8))
+  y_cr <- ifelse(z_cr == 1L, bp_study$y1, bp_study$y0)
+
+  z_rb <- c(
+    sample(c(1L, 0L, 0L, 0L)),
+    sample(c(1L, 0L, 0L, 0L)),
+    sample(c(1L, 1L, 1L, 0L)),
+    sample(c(1L, 1L, 1L, 0L))
+  )
+  y_rb <- ifelse(z_rb == 1L, bp_study$y1, bp_study$y0)
+  rb_adj <- unname(lm.fit(cbind(block_mat, z_rb = z_rb), y_rb)$coefficients["z_rb"])
+
+  z_mp <- as.vector(replicate(8, sample(c(0L, 1L))))
+  y_mp <- ifelse(z_mp == 1L, bp_study$y1, bp_study$y0)
+
+  tibble(
+    `Complete Rand (Unadjusted)` = mean(y_cr[z_cr == 1L]) - mean(y_cr[z_cr == 0L]),
+    `Unequal Block Rand (Unadjusted)` = mean(y_rb[z_rb == 1L]) - mean(y_rb[z_rb == 0L]),
+    `Unequal Block Rand (Block-Adjusted)` = rb_adj,
+    `Matched-Pairs Rand (Pair Diff)` = mean(y_mp[z_mp == 1L] - y_mp[z_mp == 0L])
+  )
+}) |>
+  pivot_longer(everything(), names_to = "design_estimator", values_to = "est")
+
+ggplot(design_sims, aes(x = est)) +
+  geom_histogram(bins = 25) +
+  geom_vline(xintercept = true_sate, linetype = "dashed") +
+  facet_wrap(~ design_estimator)
+```
+
+###
+
+Placing all four randomization distributions on a shared horizontal axis separates *unbiasedness* (centering on the dashed `-7.72` mmHg line) from *efficiency* (narrow horizontal spread): unadjusted complete randomization is centered yet spans more than `25` mmHg, whereas unadjusted unequal-block randomization is narrow yet shifted `+8.27` mmHg off target.
+
+### Exercise 11
+
+Polish that four-panel randomization comparison into a publication-ready graphic. Order the facets `"Unequal Block Rand (Unadjusted)"`, `"Complete Rand (Unadjusted)"`, `"Unequal Block Rand (Block-Adjusted)"`, and `"Matched-Pairs Rand (Pair Diff)"`, overlay both the dashed true `SATE` line (`-7.72` mmHg) and each facet's solid randomization-mean line, format the x-axis with `" mmHg"` labels, apply `theme_minimal()`, and add a title, a takeaway subtitle citing the `+8.27` mmHg bias removal and `5.08` to `0.66` mmHg SD reduction, clear axis titles, and a source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: potential-outcomes-and-randomized-designs-11
+#| echo: false
+learnr2::question(
+  "Polish that four-panel randomization comparison into a publication-ready graphic. Order the facets \"Unequal Block Rand (Unadjusted)\", \"Complete Rand (Unadjusted)\", \"Unequal Block Rand (Block-Adjusted)\", and \"Matched-Pairs Rand (Pair Diff)\", overlay both the dashed true SATE line (-7.72 mmHg) and each facet's solid randomization-mean line, format the x-axis with \" mmHg\" labels, apply theme_minimal(), and add a title, a takeaway subtitle citing the +8.27 mmHg bias removal and 5.08 to 0.66 mmHg SD reduction, clear axis titles, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: potential-outcomes-and-randomized-designs-11-answer
+#| echo: true
+#| fig-alt: "Four-panel histogram comparing 1,000 randomization estimates across four designs and estimators in mmHg relative to the dashed -7.72 mmHg SATE benchmark. Block adjustment eliminates the +8.27 mmHg bias of unadjusted unequal-block randomization, while matched-pair randomization shrinks the randomization SD from 5.08 mmHg under complete randomization down to 0.66 mmHg."
+set.seed(1)
+true_sate <- mean(bp_study$tau)
+block_mat <- model.matrix(~ block, data = bp_study)
+
+panel_order <- c(
+  "Unequal Block Rand (Unadjusted)",
+  "Complete Rand (Unadjusted)",
+  "Unequal Block Rand (Block-Adjusted)",
+  "Matched-Pairs Rand (Pair Diff)"
+)
+
+design_plot_df <- map_dfr(1:1000, \(r) {
+  z_cr <- sample(rep(c(0L, 1L), each = 8))
+  y_cr <- ifelse(z_cr == 1L, bp_study$y1, bp_study$y0)
+
+  z_rb <- c(
+    sample(c(1L, 0L, 0L, 0L)),
+    sample(c(1L, 0L, 0L, 0L)),
+    sample(c(1L, 1L, 1L, 0L)),
+    sample(c(1L, 1L, 1L, 0L))
+  )
+  y_rb <- ifelse(z_rb == 1L, bp_study$y1, bp_study$y0)
+  rb_adj <- unname(lm.fit(cbind(block_mat, z_rb = z_rb), y_rb)$coefficients["z_rb"])
+
+  z_mp <- as.vector(replicate(8, sample(c(0L, 1L))))
+  y_mp <- ifelse(z_mp == 1L, bp_study$y1, bp_study$y0)
+
+  tibble(
+    `Complete Rand (Unadjusted)` = mean(y_cr[z_cr == 1L]) - mean(y_cr[z_cr == 0L]),
+    `Unequal Block Rand (Unadjusted)` = mean(y_rb[z_rb == 1L]) - mean(y_rb[z_rb == 0L]),
+    `Unequal Block Rand (Block-Adjusted)` = rb_adj,
+    `Matched-Pairs Rand (Pair Diff)` = mean(y_mp[z_mp == 1L] - y_mp[z_mp == 0L])
+  )
+}) |>
+  pivot_longer(everything(), names_to = "design_estimator", values_to = "est") |>
+  mutate(design_estimator = factor(design_estimator, levels = panel_order))
+
+design_means <- design_plot_df |>
+  summarize(mean_est = mean(est), .by = design_estimator)
+
+ggplot(design_plot_df, aes(x = est)) +
+  geom_histogram(bins = 28, fill = "#2b6cb0", color = "white", alpha = 0.85) +
+  geom_vline(xintercept = true_sate, linetype = "dashed", color = "#c53030", linewidth = 0.8) +
+  geom_vline(data = design_means, aes(xintercept = mean_est), color = "#1a365d", linewidth = 0.9) +
+  facet_wrap(~ design_estimator, ncol = 2) +
+  scale_x_continuous(labels = label_number(suffix = " mmHg")) +
+  theme_minimal() +
+  labs(
+    title = "Randomization Distributions Across Four Experimental Designs and Estimators",
+    subtitle = "Block adjustment eliminates +8.27 mmHg unequal-assignment bias, while matched pairs\nshrink randomization SD from 5.08 mmHg down to 0.66 mmHg around SATE = -7.72 mmHg",
+    x = "Estimated Sample Average Treatment Effect",
+    y = "Simulated Randomizations (of 1,000)",
+    caption = "Source: Simulated 16-participant blood-pressure cohort (1,000 re-randomizations, seed = 1)"
+  )
+```
+
+###
+
+Blocking and matching pay off whenever the grouping variables strongly predict potential outcomes, leaving minimal variation inside each stratum. By contrast, cluster-randomized trials—which assign entire clinics or schools together to prevent spillover or reduce administrative costs—typically widen standard errors and require group-level aggregation or multilevel models.
+
+### Exercise 12
+
+Commit `analysis.qmd` with the message below, and push.
+
+```default
+Compare randomization distributions across experimental designs
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: potential-outcomes-and-randomized-designs-12
+#| echo: false
+learnr2::question(
+  "Commit analysis.qmd with the message below, and push. Compare randomization distributions across experimental designs In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+randomized-experiments $ git log --oneline -3
+a81c4f9 (HEAD -> main, origin/main) Compare randomization distributions across experimental designs
+4e20b11 Initial commit
+```
+
+###
+
+Real human experiments add behavioral complications beyond statistical imbalance, including participant reactivity to observation ("Hawthorne" and expectancy effects), unblinded evaluator bias, and imperfect compliance with assigned treatments. Double-blind trials address expectancy in clinical medicine, whereas public policy and education studies frequently rely on randomized encouragement designs when exposure itself cannot be mandated.
+
+## Randomized encouragement in the Sesame Street study
+
+When Children's Television Workshop launched *Sesame Street*, Educational Testing Service researchers Gerry Bogatz and Samuel Ball could neither forbid control families from tuning in to a public broadcast nor force assigned preschoolers to watch. Instead, they randomized outreach *encouragement* across five study sites (`240` children), creating a classic block-randomized encouragement experiment for evaluating covariate balance, intention-to-treat (ITT) effects, and the danger of conditioning on post-treatment viewing.
+
+### Exercise 1
+
+Download `sesame.csv` from `https://github.com/learnr2-tutorials/gelman.regression/raw/refs/heads/main/inst/tutorials/randomized-experiments/data/sesame.csv` into your `data/` directory.
+
+In the bash Terminal, run `ls data`. CP/CR.
+
+```{r}
+#| label: randomized-encouragement-in-the-sesame-street-study-1
+#| echo: false
+learnr2::question(
+  "Download sesame.csv from https://github.com/learnr2-tutorials/gelman.regression/raw/refs/heads/main/inst/tutorials/randomized-experiments/data/sesame.csv into your data/ directory. In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+randomized-experiments $ ls data
+sesame.csv
+```
+
+###
+
+Exported from the *Regression and Other Stories* companion repository (`Sesame/data/sesame.csv`), `sesame.csv` records `240` children aged `34` to `69` months across five U.S. demographic sites, pairing pre-broadcast and post-broadcast literacy assessments with randomized encouragement (`encouraged`) and observed viewing frequency (`viewcat` and `regular`).
+
+### Exercise 2
+
+Add a new chunk to `analysis.qmd` that reads `data/sesame.csv` into `sesame` without column-type messages and prints `sesame` restricted to `id`, `site`, `age`, `encouraged`, `regular`, `viewcat`, `prelet`, `postlet`, and `peabody`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: randomized-encouragement-in-the-sesame-street-study-2
+#| echo: false
+learnr2::question(
+  "Add a new chunk to analysis.qmd that reads data/sesame.csv into sesame without column-type messages and prints sesame restricted to id, site, age, encouraged, regular, viewcat, prelet, postlet, and peabody. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: randomized-encouragement-in-the-sesame-street-study-2-answer
+#| echo: true
+sesame <- read_csv("data/sesame.csv", show_col_types = FALSE)
+sesame |>
+  select(id, site, age, encouraged, regular, viewcat, prelet, postlet, peabody)
+```
+
+###
+
+Each child took a `63`-item letter-recognition test before (`prelet`) and after (`postlet`) the broadcast season alongside a baseline Peabody Picture Vocabulary assessment (`peabody`), while post-treatment viewing was coded `regular = 0` for rarely/never watching (`viewcat = 1`) and `regular = 1` for watching at least once per week (`viewcat = 2`–`4`). Even in the first `10` rows (`site = 1`), unencouraged children like `id = 3` (`encouraged = 0`, `regular = 1`) watched regularly and jumped from `prelet = 14` to `postlet = 46`.
+
+### Exercise 3
+
+Remove the column-selection preview from that `sesame` chunk so `sesame` stays stored silently, then add a new working chunk below it that tests why a simple before-after comparison fails without a control group: summarize `sesame` by `encouraged` (`0` vs `1`), reporting `n`, `mean_prelet`, `mean_postlet`, `mean_gain` (`postlet - prelet`), and `se_gain`, rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: randomized-encouragement-in-the-sesame-street-study-3
+#| echo: false
+learnr2::question(
+  "Remove the column-selection preview from that sesame chunk so sesame stays stored silently, then add a new working chunk below it that tests why a simple before-after comparison fails without a control group: summarize sesame by encouraged (0 vs 1), reporting n, mean_prelet, mean_postlet, mean_gain (postlet - prelet), and se_gain, rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: randomized-encouragement-in-the-sesame-street-study-3-answer
+#| echo: true
+sesame |>
+  summarize(
+    n = n(),
+    mean_prelet = mean(prelet),
+    mean_postlet = mean(postlet),
+    mean_gain = mean(postlet - prelet),
+    se_gain = sd(postlet - prelet) / sqrt(n()),
+    .by = encouraged
+  ) |>
+  arrange(encouraged) |>
+  mutate(across(where(is.numeric) & !n & !encouraged, ~ round(.x, 2)))
+```
+
+###
+
+Even among the `88` unencouraged control children (`encouraged = 0`), average letter recognition climbed by `+7.88` points (`se_gain = 1.21`, from `17.0` to `24.9`) over the study year through ordinary cognitive maturation, preschool instruction, and unprompted viewing. A before-after study lacking a control arm would mistake the encouraged group's `+12.5`-point raw gain (`15.3` to `27.8`) for a `12.5`-point causal effect when nearly two-thirds of that gain happened without encouragement.
+
+### Exercise 4
+
+Inspect overall pre-treatment covariate balance across `encouraged` (`0` vs `1`) before modeling outcomes. Replace the code in the working chunk to summarize `n`, `mean_prelet`, `sd_prelet`, `mean_age` (in months), and `mean_peabody` by `encouraged`, rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: randomized-encouragement-in-the-sesame-street-study-4
+#| echo: false
+learnr2::question(
+  "Inspect overall pre-treatment covariate balance across encouraged (0 vs 1) before modeling outcomes. Replace the code in the working chunk to summarize n, mean_prelet, sd_prelet, mean_age (in months), and mean_peabody by encouraged, rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: randomized-encouragement-in-the-sesame-street-study-4-answer
+#| echo: true
+sesame |>
+  summarize(
+    n = n(),
+    mean_prelet = mean(prelet),
+    sd_prelet = sd(prelet),
+    mean_age = mean(age),
+    mean_peabody = mean(peabody),
+    .by = encouraged
+  ) |>
+  arrange(encouraged) |>
+  mutate(across(where(is.numeric) & !n & !encouraged, ~ round(.x, 2)))
+```
+
+###
+
+Pooled across all `240` children, `152` received encouragement (`63.3%`) while `88` served as controls, with closely aligned `mean_age` (`51.4` vs `51.7` months) and `mean_peabody` (`46.2` vs `47.0`). However, encouraged children started `1.7` points lower on `mean_prelet` (`15.3` vs `17.0`) with tighter spread (`sd_prelet = 7.54` vs `9.98`), hinting that randomization probabilities were not uniform across study sites.
+
+### Exercise 5
+
+Check whether encouragement rates and baseline literacy varied across the five study sites (`site = 1` through `5`). Replace the code in the working chunk to summarize `n`, `prop_encouraged`, `mean_prelet`, `mean_age`, `mean_peabody`, and `mean_postlet` by `site` (ordered `1` to `5`), rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: randomized-encouragement-in-the-sesame-street-study-5
+#| echo: false
+learnr2::question(
+  "Check whether encouragement rates and baseline literacy varied across the five study sites (site = 1 through 5). Replace the code in the working chunk to summarize n, prop_encouraged, mean_prelet, mean_age, mean_peabody, and mean_postlet by site (ordered 1 to 5), rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: randomized-encouragement-in-the-sesame-street-study-5-answer
+#| echo: true
+sesame |>
+  summarize(
+    n = n(),
+    prop_encouraged = mean(encouraged),
+    mean_prelet = mean(prelet),
+    mean_age = mean(age),
+    mean_peabody = mean(peabody),
+    mean_postlet = mean(postlet),
+    .by = site
+  ) |>
+  arrange(site) |>
+  mutate(across(where(is.numeric) & !n & !site, ~ round(.x, 2)))
+```
+
+###
+
+Encouragement proportions spanned from `0.47` in `site = 4` and `0.53` in `site = 1` up to `0.78` in both `site = 3` (`n = 64`) and `site = 5` (`n = 18`). Because `site = 3` combined the highest encouragement share (`0.78`) with the lowest baseline scores (`mean_prelet = 13.3`, `mean_peabody = 38.3`, `mean_postlet = 20.0`), `sesame` is an unequal-probability randomized block experiment where ignorability holds *conditional* on `site` ($z \perp y^0, y^1 \mid \text{site}$).
+
+### Exercise 6
+
+Evaluate pre-treatment covariate balance *within* each `site` block. Replace the code in the working chunk to compute encouraged-minus-control differences (`diff_prelet`, `diff_age`, `diff_peabody`) alongside `n_site` for `"Site 1"` through `"Site 5"`, appending a `"Weighted mean"` row weighted by `n_site` and rounding difference columns to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: randomized-encouragement-in-the-sesame-street-study-6
+#| echo: false
+learnr2::question(
+  "Evaluate pre-treatment covariate balance within each site block. Replace the code in the working chunk to compute encouraged-minus-control differences (diff_prelet, diff_age, diff_peabody) alongside n_site for \"Site 1\" through \"Site 5\", appending a \"Weighted mean\" row weighted by n_site and rounding difference columns to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: randomized-encouragement-in-the-sesame-street-study-6-answer
+#| echo: true
+within_site_bal <- sesame |>
+  summarize(
+    n_site = n(),
+    diff_prelet = mean(prelet[encouraged == 1]) - mean(prelet[encouraged == 0]),
+    diff_age = mean(age[encouraged == 1]) - mean(age[encouraged == 0]),
+    diff_peabody = mean(peabody[encouraged == 1]) - mean(peabody[encouraged == 0]),
+    .by = site
+  ) |>
+  arrange(site)
+
+weighted_row <- within_site_bal |>
+  summarize(
+    site = "Weighted mean",
+    diff_prelet = weighted.mean(diff_prelet, n_site),
+    diff_age = weighted.mean(diff_age, n_site),
+    diff_peabody = weighted.mean(diff_peabody, n_site),
+    n_site = sum(n_site)
+  ) |>
+  select(site, n_site, diff_prelet, diff_age, diff_peabody)
+
+bind_rows(mutate(within_site_bal, site = paste("Site", site)), weighted_row) |>
+  mutate(across(starts_with("diff_"), ~ round(.x, 2)))
+```
+
+###
+
+Conditioning on `site` leaves minuscule `n_site`-weighted average differences on `age` (`-0.21` months) and `peabody` (`-0.45` points), confirming clean within-block randomization. Even so, finite-sample chance inside `Site 1` (`diff_prelet = -3.00`), `Site 3` (`-1.43`), and `Site 4` (`-1.44`) leaves a `-1.48`-point average baseline `prelet` disadvantage among encouraged toddlers that regression adjustment for `prelet + factor(site)` directly corrects.
+
+### Exercise 7
+
+Check whether randomized encouragement actually shifted post-treatment viewing (`regular`). Replace the code in the working chunk to compute `n_site`, `control_reg` (share with `regular == 1` when `encouraged == 0`), `encouraged_reg` (share when `encouraged == 1`), and `lift_reg` (`encouraged_reg - control_reg`) for `"Site 1"` through `"Site 5"` plus `"All 5 sites"`, rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: randomized-encouragement-in-the-sesame-street-study-7
+#| echo: false
+learnr2::question(
+  "Check whether randomized encouragement actually shifted post-treatment viewing (regular). Replace the code in the working chunk to compute n_site, control_reg (share with regular == 1 when encouraged == 0), encouraged_reg (share when encouraged == 1), and lift_reg (encouraged_reg - control_reg) for \"Site 1\" through \"Site 5\" plus \"All 5 sites\", rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: randomized-encouragement-in-the-sesame-street-study-7-answer
+#| echo: true
+sesame |>
+  summarize(
+    n_site = n(),
+    control_reg = mean(regular[encouraged == 0]),
+    encouraged_reg = mean(regular[encouraged == 1]),
+    lift_reg = encouraged_reg - control_reg,
+    .by = site
+  ) |>
+  arrange(site) |>
+  mutate(site = paste("Site", site)) |>
+  bind_rows(
+    sesame |>
+      summarize(
+        site = "All 5 sites",
+        n_site = n(),
+        control_reg = mean(regular[encouraged == 0]),
+        encouraged_reg = mean(regular[encouraged == 1]),
+        lift_reg = encouraged_reg - control_reg
+      )
+  ) |>
+  mutate(across(c(control_reg, encouraged_reg, lift_reg), ~ round(.x, 3)))
+```
+
+###
+
+Across all `240` children, outreach boosted regular *Sesame Street* viewing by `+36.2` percentage points (`0.545` in control up to `0.908` when encouraged), with especially dramatic jumps in `Site 4` (`0.174` to `0.800`) and `Site 5` (`0.000` to `0.857`). Because `54.5%` of control children tuned in without encouragement and `9.2%` of encouraged children still rarely watched, comparing outcomes by randomized `encouraged` estimates the *intention-to-treat* (ITT) effect of outreach assignment rather than the effect of viewing itself.
+
+### Exercise 8
+
+Estimate and compare four classical least-squares ITT specifications for `postlet` on `sesame`: `"1. Unadjusted (postlet ~ encouraged)"`, `"2. Site-blocked (+ factor(site))"`, `"3. Block + pretest (+ prelet + factor(site))"`, and `"4. Full pre-treatment (+ age + peabody)"`. Display `model`, the `encouraged` `estimate`, `std.error`, `conf.low`, and `conf.high` (`95%` confidence bounds), rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: randomized-encouragement-in-the-sesame-street-study-8
+#| echo: false
+learnr2::question(
+  "Estimate and compare four classical least-squares ITT specifications for postlet on sesame: \"1. Unadjusted (postlet ~ encouraged)\", \"2. Site-blocked (+ factor(site))\", \"3. Block + pretest (+ prelet + factor(site))\", and \"4. Full pre-treatment (+ age + peabody)\". Display model, the encouraged estimate, std.error, conf.low, and conf.high (95% confidence bounds), rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: randomized-encouragement-in-the-sesame-street-study-8-answer
+#| echo: true
+itt_specs <- list(
+  "1. Unadjusted (postlet ~ encouraged)" = lm(postlet ~ encouraged, data = sesame),
+  "2. Site-blocked (+ factor(site))" = lm(postlet ~ encouraged + factor(site), data = sesame),
+  "3. Block + pretest (+ prelet + factor(site))" = lm(postlet ~ encouraged + prelet + factor(site), data = sesame),
+  "4. Full pre-treatment (+ age + peabody)" = lm(postlet ~ encouraged + prelet + age + peabody + factor(site), data = sesame)
+)
+
+imap_dfr(itt_specs, \(fit, nm) {
+  tidy(fit, conf.int = TRUE) |>
+    filter(term == "encouraged") |>
+    transmute(model = nm, estimate, std.error, conf.low, conf.high)
+}) |>
+  mutate(across(where(is.numeric), ~ round(.x, 2)))
+```
+
+###
+
+Unadjusted comparison understates the encouragement effect at `+2.88` points (`SE = 1.79`, `95%` CI `[-0.64, 6.39]`) because low-scoring `Site 3` received `78%` encouragement and encouraged toddlers started `-1.48` points lower on `prelet` within sites. Adjusting for `prelet + factor(site)` lifts the ITT estimate to `+4.61` points and cuts `SE` by `25%` down to `1.34` (`95%` CI `[1.96, 7.25]`), while adding `age + peabody` leaves the estimate virtually unchanged (`+4.63`, `SE = 1.32`).
+
+### Exercise 9
+
+Fit Bayesian block-and-pretest ITT regressions for both letter recognition (`postlet ~ encouraged + prelet + factor(site)`) and `54`-item number skills (`postnumb ~ encouraged + prenumb + factor(site)`) using **rstanarm** (`2` chains, `1,000` iterations, `refresh = 0`, `seed = 1`). Summarize the posterior draws of `encouraged` for each outcome with `median`, `mad_sd`, `q025`, `q975` (rounded to `2` decimal places), and `prob_positive` (`Pr(encouraged > 0)`, rounded to `3` decimal places). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: randomized-encouragement-in-the-sesame-street-study-9
+#| echo: false
+learnr2::question(
+  "Fit Bayesian block-and-pretest ITT regressions for both letter recognition (postlet ~ encouraged + prelet + factor(site)) and 54-item number skills (postnumb ~ encouraged + prenumb + factor(site)) using rstanarm (2 chains, 1,000 iterations, refresh = 0, seed = 1). Summarize the posterior draws of encouraged for each outcome with median, mad_sd, q025, q975 (rounded to 2 decimal places), and prob_positive (Pr(encouraged > 0), rounded to 3 decimal places). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: randomized-encouragement-in-the-sesame-street-study-9-answer
+#| echo: true
+fit_let_bayes <- stan_glm(
+  postlet ~ encouraged + prelet + factor(site),
+  data = sesame,
+  chains = 2,
+  iter = 1000,
+  refresh = 0,
+  seed = 1
+)
+
+fit_numb_bayes <- stan_glm(
+  postnumb ~ encouraged + prenumb + factor(site),
+  data = sesame,
+  chains = 2,
+  iter = 1000,
+  refresh = 0,
+  seed = 1
+)
+
+sum_bayes_itt <- function(fit, label) {
+  draws <- as.matrix(fit)[, "encouraged"]
+  tibble(
+    outcome = label,
+    median = round(median(draws), 2),
+    mad_sd = round(mad(draws), 2),
+    q025 = round(quantile(draws, 0.025), 2),
+    q975 = round(quantile(draws, 0.975), 2),
+    prob_positive = round(mean(draws > 0), 3)
+  )
+}
+
+bind_rows(
+  sum_bayes_itt(fit_let_bayes, "Letter recognition (postlet, 0-63)"),
+  sum_bayes_itt(fit_numb_bayes, "Number skills (postnumb, 0-54)")
+)
+```
+
+###
+
+Weakly informative default priors in **rstanarm** closely reproduce least squares on `240` observations, giving a posterior median ITT gain of `+4.55` points on `postlet` (`mad_sd = 1.3`, `95%` credible interval `[1.91, 7.26]`, `prob_positive = 1.000`). On `postnumb`, encouragement shows a smaller and more uncertain `+1.65`-point posterior median (`mad_sd = 1.2`, `95%` interval `[-0.73, 3.98]`, `prob_positive = 0.904`).
+
+### Exercise 10
+
+Demonstrate why conditioning on *post-treatment* viewing (`regular`) directly breaks randomization. Replace the code in the working chunk so it prints two tables rounded to `2` decimal places. First, display `n`, `mean_prelet`, `mean_peabody`, and `mean_postlet` across all four `(regular, encouraged)` combinations. Second, display the `encouraged` `estimate`, `std.error`, `conf.low`, and `conf.high` across `"Valid ITT (prelet + factor(site))"`, `"Post-treatment control (+ regular)"`, and `"Post-treatment subset (regular == 1)"`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: randomized-encouragement-in-the-sesame-street-study-10
+#| echo: false
+learnr2::question(
+  "Demonstrate why conditioning on post-treatment viewing (regular) directly breaks randomization. Replace the code in the working chunk so it prints two tables rounded to 2 decimal places. First, display n, mean_prelet, mean_peabody, and mean_postlet across all four (regular, encouraged) combinations. Second, display the encouraged estimate, std.error, conf.low, and conf.high across \"Valid ITT (prelet + factor(site))\", \"Post-treatment control (+ regular)\", and \"Post-treatment subset (regular == 1)\". Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: randomized-encouragement-in-the-sesame-street-study-10-answer
+#| echo: true
+sesame |>
+  summarize(
+    n = n(),
+    mean_prelet = mean(prelet),
+    mean_peabody = mean(peabody),
+    mean_postlet = mean(postlet),
+    .by = c(regular, encouraged)
+  ) |>
+  arrange(regular, encouraged) |>
+  mutate(across(starts_with("mean_"), ~ round(.x, 2)))
+
+bind_rows(
+  tidy(lm(postlet ~ encouraged + prelet + factor(site), data = sesame), conf.int = TRUE) |>
+    filter(term == "encouraged") |>
+    mutate(specification = "Valid ITT (prelet + factor(site))"),
+  tidy(lm(postlet ~ encouraged + regular + prelet + factor(site), data = sesame), conf.int = TRUE) |>
+    filter(term == "encouraged") |>
+    mutate(specification = "Post-treatment control (+ regular)"),
+  tidy(lm(postlet ~ encouraged + prelet + factor(site), data = filter(sesame, regular == 1)), conf.int = TRUE) |>
+    filter(term == "encouraged") |>
+    mutate(specification = "Post-treatment subset (regular == 1)")
+) |>
+  select(specification, estimate, std.error, conf.low, conf.high) |>
+  mutate(across(where(is.numeric), ~ round(.x, 2)))
+```
+
+###
+
+Among regular viewers (`regular = 1`), the `48` unencouraged children are self-selected households with much higher baseline preparation (`mean_prelet = 19.5`, `mean_peabody = 51.6`, `mean_postlet = 31.6`) than the `138` encouraged regular viewers (`mean_prelet = 15.3`, `mean_peabody = 47.0`, `mean_postlet = 28.9`), who blend those high-baseline families with newly induced lower-scoring toddlers. Controlling for or subsetting on post-treatment `regular` therefore compares non-equivalent strata, destroying randomization balance and collapsing the valid `+4.61` ITT gain down to `+1.43` (`95%` CI `[-1.34, 4.21]`) and `+1.71` (`[-1.71, 5.13]`).
+
+### Exercise 11
+
+Replace the code in the working chunk to make a rough five-panel scatterplot of `postlet` against `prelet` faceted by study site (`"Site 1"` through `"Site 5"`), coloring points and block-adjusted ITT regression lines (`postlet ~ encouraged + prelet + factor(site)`) by encouragement arm (`"Encouraged"` vs `"Control"`) alongside a dashed `45`-degree `y = x` no-change line. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: randomized-encouragement-in-the-sesame-street-study-11
+#| echo: false
+learnr2::question(
+  "Replace the code in the working chunk to make a rough five-panel scatterplot of postlet against prelet faceted by study site (\"Site 1\" through \"Site 5\"), coloring points and block-adjusted ITT regression lines (postlet ~ encouraged + prelet + factor(site)) by encouragement arm (\"Encouraged\" vs \"Control\") alongside a dashed 45-degree y = x no-change line. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: randomized-encouragement-in-the-sesame-street-study-11-answer
+#| echo: true
+#| fig-alt: "Five-panel scatterplot of post-test versus pre-test letter scores across Sites 1 to 5, colored by Encouraged and Control arms with parallel block-adjusted regression lines and a dashed 45-degree y = x diagonal. Nearly all children in both arms sit above the dashed diagonal, and the Encouraged line runs parallel above the Control line in every site."
+fit_itt_let <- lm(postlet ~ encouraged + prelet + factor(site), data = sesame)
+
+sesame |>
+  mutate(
+    arm = if_else(encouraged == 1, "Encouraged", "Control"),
+    site_label = paste("Site", site),
+    fitted_postlet = fitted(fit_itt_let)
+  ) |>
+  ggplot(aes(x = prelet, y = postlet, color = arm)) +
+  geom_abline(intercept = 0, slope = 1, linetype = "dashed") +
+  geom_point(alpha = 0.7) +
+  geom_line(aes(y = fitted_postlet)) +
+  facet_wrap(~ site_label)
+```
+
+###
+
+Plotting `postlet` against `prelet` beside the `y = x` diagonal puts two Chapter 18 lessons in one frame: almost every Control point sits well above `y = x` due to natural developmental gains, while the Encouraged regression line sits consistently higher than the Control line inside every single site block.
+
+### Exercise 12
+
+Polish that five-panel *Sesame Street* ITT scatterplot into a publication-ready graphic. Order the legend `"Encouraged"` then `"Control"`, arrange the five site panels in `3` columns with `" pts"` tick labels on both axes, plot semi-transparent points and parallel block-adjusted ITT lines above the dashed `y = x` reference line, apply `theme_minimal()`, and add a declarative title, a takeaway subtitle citing the `+4.61`-point (`95%` CI `[1.96, 7.25]`) block-adjusted ITT lift, clear axis and legend titles, and a source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: randomized-encouragement-in-the-sesame-street-study-12
+#| echo: false
+learnr2::question(
+  "Polish that five-panel Sesame Street ITT scatterplot into a publication-ready graphic. Order the legend \"Encouraged\" then \"Control\", arrange the five site panels in 3 columns with \" pts\" tick labels on both axes, plot semi-transparent points and parallel block-adjusted ITT lines above the dashed y = x reference line, apply theme_minimal(), and add a declarative title, a takeaway subtitle citing the +4.61-point (95% CI [1.96, 7.25]) block-adjusted ITT lift, clear axis and legend titles, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: randomized-encouragement-in-the-sesame-street-study-12-answer
+#| echo: true
+#| fig-alt: "Five-panel scatterplot of post-test versus pre-test letter recognition scores (0-63 pts) across Sites 1 to 5 for 240 children by Encouraged and Control assignment arms, overlaid with parallel block-adjusted ITT lines and a dashed y = x diagonal. Randomized encouragement lifts post-test letter recognition by +4.61 points (95% CI [1.96, 7.25]) above natural year-long gains across all five site blocks."
+fit_itt_let <- lm(postlet ~ encouraged + prelet + factor(site), data = sesame)
+
+sesame |>
+  mutate(
+    arm = factor(
+      if_else(encouraged == 1, "Encouraged", "Control"),
+      levels = c("Encouraged", "Control")
+    ),
+    site_label = paste("Site", site),
+    fitted_postlet = fitted(fit_itt_let)
+  ) |>
+  ggplot(aes(x = prelet, y = postlet, color = arm)) +
+  geom_abline(intercept = 0, slope = 1, linetype = "dashed", color = "gray45") +
+  geom_point(alpha = 0.65, size = 1.8) +
+  geom_line(aes(y = fitted_postlet), linewidth = 0.9) +
+  facet_wrap(~ site_label, ncol = 3) +
+  scale_x_continuous(labels = label_number(suffix = " pts")) +
+  scale_y_continuous(labels = label_number(suffix = " pts")) +
+  theme_minimal() +
+  labs(
+    title = "Post-Test Versus Pre-Test Letter Scores by Encouragement Arm and Study Site",
+    subtitle = "Encouragement lifts post-test letter recognition by +4.61 points (95% CI [1.96, 7.25])\nabove natural year-long gains across all five randomized site blocks",
+    x = "Baseline Pre-Test Letter Recognition Score (0-63 Scale)",
+    y = "Endline Post-Test Letter Recognition Score",
+    color = "Assignment Arm",
+    caption = "Source: Bogatz and Ball Sesame Street Randomized Encouragement Study (n = 240 children)"
+  )
+```
+
+###
+
+Respecting the randomized encouragement design—adjusting for pre-treatment `prelet` and `site` blocks while refusing to condition on post-treatment `regular` viewing—isolates a credible `+4.61`-point literacy gain from outreach. Because `54.5%` of control families already tuned in and `9.2%` of encouraged families never watched regularly, that `+4.61`-point intention-to-treat lift averages substantial gains among newly induced viewers with zero outreach effect among families whose viewing habits were unchanged.
+
+## Summary
+
+This tutorial covered Chapter 18: Causal Inference and Randomized Experiments from [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/) by [Andrew Gelman](https://sites.stat.columbia.edu/gelman/), Jennifer Hill, and Aki Vehtari. You have learned how potential outcomes define sample and population causal effects, how randomized block and matched-pair designs eliminate confounding and sharpen precision, and how intention-to-treat regression evaluates randomized encouragement experiments without post-treatment bias.
+
+For further reading on potential outcomes, experimental blocking, and causal design, see Guido Imbens and Donald Rubin's [*Causal Inference for Statistics, Social, and Biomedical Sciences*](https://doi.org/10.1017/CBO9781139025751) and Miguel Hernán and James Robins's [*Causal Inference: What If*](https://miguelhernan.org/whatifbook).
+
+### Exercise 1
+
+Render one last time. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://github.com/your-github-username/randomized-experiments/blob/main/analysis.qmd`.
+
+###
+
+Your finished Quarto analysis pairs `1,000`-draw randomization distributions—showing how block adjustment removes `+8.27` mmHg unequal-probability bias and matched pairs shrink randomization SD from `5.08` down to `0.66` mmHg—with five-site *Sesame Street* regressions isolating a `+4.61`-point (`95%` CI `[1.96, 7.25]`) intention-to-treat literacy gain.
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd Paste the URL of your published page.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://your-github-username.github.io/randomized-experiments/`.
+
+###
+
+The next tutorial, "Causal Inference Using Regression on the Treatment Variable," extends randomized-experiment estimation with pre-treatment covariates, heterogeneous treatment interactions, and regression pitfalls when adjusting for post-treatment variables.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "randomized-experiments")
+```

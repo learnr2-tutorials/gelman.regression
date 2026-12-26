@@ -1,0 +1,1375 @@
+---
+title: "Assumptions, Diagnostics, and Model Evaluation"
+subtitle: "Checking regression assumptions, residual plots, posterior predictive replications, explained variance, and leave-one-out cross-validation."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 11
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(tidyverse)
+library(rstanarm)
+library(loo)
+library(broom)
+library(patchwork)
+library(scales)
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers Chapter 11: Assumptions, Diagnostics, and Model Evaluation from [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/) by Andrew Gelman, Jennifer Hill & Aki Vehtari. You will learn how to evaluate regression assumptions in order of substantive importance, diagnose misfit through residual plots and posterior predictive simulations, and compare candidate models using explained variance and Pareto-smoothed leave-one-out cross-validation.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `assumptions-and-diagnostics`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"Assumptions, Diagnostics, and Model Evaluation"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named assumptions-and-diagnostics. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"Assumptions, Diagnostics, and Model Evaluation\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+Regression assumptions do not carry equal weight. Substantive validity and conditional representativeness sit at the top of the hierarchy, followed by additivity and linearity, error independence, equal error variance, and—least consequential for estimating a regression line—normality of errors.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads **[tidyverse](https://www.tidyverse.org/)**, **[rstanarm](https://mc-stan.org/rstanarm/)**, **[loo](https://mc-stan.org/loo/)**, **[broom](https://broom.tidymodels.org/)**, **[patchwork](https://patchwork.data-imaginist.com/)**, and **[scales](https://scales.r-lib.org/)**, with `#| message: false` so startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads tidyverse, rstanarm, loo, broom, patchwork, and scales, with #| message: false so startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(tidyverse)
+library(rstanarm)
+library(loo)
+library(broom)
+library(patchwork)
+library(scales)
+```
+
+###
+
+Loading **tidyverse** attaches **[dplyr](https://dplyr.tidyverse.org/)**, **[tidyr](https://tidyr.tidyverse.org/)**, **[purrr](https://purrr.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)** alongside **broom**, **patchwork**, and **scales** for tidying model summaries and composing multi-panel diagnostic figures. Pairing **rstanarm** with **loo** supplies both the `kidiq` mother-child survey dataset and fast Bayesian predictive checks and leave-one-out cross-validation.
+
+## Checking regression assumptions and posterior predictive replications
+
+Many introductory courses treat normal quantile-quantile residual plots as the primary test of a linear model, even though non-normal errors barely affect slope estimates while invalid measurements, outcome-based sample selection, or omitted interactions can wreck substantive conclusions. Using `kidiq` from **rstanarm** alongside targeted fake-data checks, this section works down the six regression assumptions in order of importance, demonstrates why residuals belong against fitted values rather than observed outcomes, and compares observed child test scores to posterior predictive replications.
+
+### Exercise 1
+
+Start a new chunk in `analysis.qmd` that converts `kidiq` from **rstanarm** into a tibble and prints it. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: checking-assumptions-and-posterior-replications-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk in analysis.qmd that converts kidiq from rstanarm into a tibble and prints it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: checking-assumptions-and-posterior-replications-1-answer
+#| echo: true
+as_tibble(kidiq)
+```
+
+###
+
+Validity—the single most important regression assumption—requires that recorded variables match the substantive phenomenon of interest and include relevant inputs for the target population. Here `kid_score` records Peabody Picture Vocabulary Test scores at ages three and four across `434` children in the National Longitudinal Survey of Youth, capturing early receptive vocabulary rather than overall cognitive potential or adult achievement.
+
+### Exercise 2
+
+Summarize `kidiq` by maternal high school completion (`mom_hs`), reporting child count `n`, mean and standard deviation of `kid_score` (`mean_score`, `sd_score`), mean and standard deviation of `mom_iq` (`mean_iq`, `sd_iq`), and mean maternal age at birth (`mean_age`), ordered by `mom_hs`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: checking-assumptions-and-posterior-replications-2
+#| echo: false
+learnr2::question(
+  "Summarize kidiq by maternal high school completion (mom_hs), reporting child count n, mean and standard deviation of kid_score (mean_score, sd_score), mean and standard deviation of mom_iq (mean_iq, sd_iq), and mean maternal age at birth (mean_age), ordered by mom_hs. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: checking-assumptions-and-posterior-replications-2-answer
+#| echo: true
+as_tibble(kidiq) |>
+  summarize(
+    n = n(),
+    mean_score = mean(kid_score),
+    sd_score = sd(kid_score),
+    mean_iq = mean(mom_iq),
+    sd_iq = sd(mom_iq),
+    mean_age = mean(mom_age),
+    .by = mom_hs
+  ) |>
+  arrange(mom_hs)
+```
+
+###
+
+Across all `434` families, `mom_iq` is standardized to mean `100.0` and standard deviation `15.0`, yet the `341` high school graduates (`mom_hs == 1`) average `102.4` on `mom_iq` with children averaging `89.3` points (`sd_score = 19.0`), compared with `91.9` and `77.5` points (`sd_score = 22.6`) among the `93` mothers without a diploma. Even in observational comparisons, slopes describe between-family differences rather than the causal effect of an intervention on a single child.
+
+### Exercise 3
+
+Test the second assumption—conditional representativeness of the outcome given the predictors—using a controlled simulation built on `kidiq` covariates. Replace the code in the working chunk to set `set.seed(1)`, generate `sim_score = 26 + 6 * mom_hs + 0.56 * mom_iq` plus normal noise with mean `0` and standard deviation `18.1`, fit linear regressions of `sim_score` on `mom_hs` and `mom_iq` across the full sample (`n = 434`), a predictor-restricted sample (`mom_iq < 100`), and an outcome-restricted sample (`sim_score < 90`), and display `sample_rule`, `estimate`, `std.error`, `conf.low`, and `conf.high` for the `mom_iq` slope. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: checking-assumptions-and-posterior-replications-3
+#| echo: false
+learnr2::question(
+  "Test the second assumption—conditional representativeness of the outcome given the predictors—using a controlled simulation built on kidiq covariates. Replace the code in the working chunk to set set.seed(1), generate sim_score = 26 + 6 * mom_hs + 0.56 * mom_iq plus normal noise with mean 0 and standard deviation 18.1, fit linear regressions of sim_score on mom_hs and mom_iq across the full sample (n = 434), a predictor-restricted sample (mom_iq < 100), and an outcome-restricted sample (sim_score < 90), and display sample_rule, estimate, std.error, conf.low, and conf.high for the mom_iq slope. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: checking-assumptions-and-posterior-replications-3-answer
+#| echo: true
+set.seed(1)
+rep_sim <- as_tibble(kidiq) |>
+  mutate(sim_score = 26 + 6 * mom_hs + 0.56 * mom_iq + rnorm(n(), mean = 0, sd = 18.1))
+
+bind_rows(
+  `Full sample (n = 434)` = tidy(lm(sim_score ~ mom_hs + mom_iq, data = rep_sim), conf.int = TRUE),
+  `Select on x (mom_iq < 100)` = tidy(lm(sim_score ~ mom_hs + mom_iq, data = filter(rep_sim, mom_iq < 100)), conf.int = TRUE),
+  `Select on y (sim_score < 90)` = tidy(lm(sim_score ~ mom_hs + mom_iq, data = filter(rep_sim, sim_score < 90)), conf.int = TRUE),
+  .id = "sample_rule"
+) |>
+  filter(term == "mom_iq") |>
+  select(sample_rule, estimate, std.error, conf.low, conf.high)
+```
+
+###
+
+Oversampling or restricting predictor values (`mom_iq < 100`) leaves the conditional distribution of $y$ given $X$ intact, recovering `0.538` (`95%` CI `[0.192, 0.884]`) right beside the true `0.56` slope and full-sample `0.559`. Selecting on the outcome (`sim_score < 90`), by contrast, cuts the slope in half to `0.275` (`95%` CI `[0.157, 0.392]`, excluding `0.56`) because high-`mom_iq` children only enter a low-score sample when they draw sharply negative errors.
+
+### Exercise 4
+
+Examine the third assumption—additivity and linearity—on the observed `kidiq` data. Fit both the additive linear regression (`kid_score` on `mom_hs` and `mom_iq`) and the interaction regression (`kid_score` on `mom_hs`, `mom_iq`, and their interaction) and display a combined table with `model`, `term`, `estimate`, `std.error`, `conf.low`, and `conf.high`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: checking-assumptions-and-posterior-replications-4
+#| echo: false
+learnr2::question(
+  "Examine the third assumption—additivity and linearity—on the observed kidiq data. Fit both the additive linear regression (kid_score on mom_hs and mom_iq) and the interaction regression (kid_score on mom_hs, mom_iq, and their interaction) and display a combined table with model, term, estimate, std.error, conf.low, and conf.high. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: checking-assumptions-and-posterior-replications-4-answer
+#| echo: true
+bind_rows(
+  Additive = tidy(lm(kid_score ~ mom_hs + mom_iq, data = kidiq), conf.int = TRUE),
+  Interaction = tidy(lm(kid_score ~ mom_hs * mom_iq, data = kidiq), conf.int = TRUE),
+  .id = "model"
+) |>
+  select(model, term, estimate, std.error, conf.low, conf.high)
+```
+
+###
+
+The additive specification forces parallel lines with slope `0.564` points per maternal IQ unit (`95%` CI `[0.445, 0.683]`) separated by `5.95` points for maternal high school completion. Allowing separate slopes yields `0.969` among mothers without a diploma versus `0.969 - 0.484 = 0.485` among high school graduates (`mom_hs:mom_iq = -0.484`, `95%` CI `[-0.803, -0.165]`), relaxing additivity when relationships vary across groups.
+
+### Exercise 5
+
+Investigate a classic diagnostic trap when inspecting residuals $r_i = y_i - \hat{y}_i$ from the additive model of `kid_score` on `mom_hs` and `mom_iq`. Compute the fitted values and residuals for all `434` children and display a two-row table comparing `"Fitted values"` versus `"Observed kid_score"` as the horizontal axis, reporting `correlation` and linear `slope` of residuals against each variable rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: checking-assumptions-and-posterior-replications-5
+#| echo: false
+learnr2::question(
+  "Investigate a classic diagnostic trap when inspecting residuals r_i = y_i - y_hat_i from the additive model of kid_score on mom_hs and mom_iq. Compute the fitted values and residuals for all 434 children and display a two-row table comparing \"Fitted values\" versus \"Observed kid_score\" as the horizontal axis, reporting correlation and linear slope of residuals against each variable rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: checking-assumptions-and-posterior-replications-5-answer
+#| echo: true
+fit_add_lm <- lm(kid_score ~ mom_hs + mom_iq, data = kidiq)
+aug_kid <- as_tibble(kidiq) |>
+  mutate(
+    fitted = fitted(fit_add_lm),
+    resid = kid_score - fitted
+  )
+
+tibble(
+  horizontal_axis = c("Fitted values", "Observed kid_score"),
+  correlation = round(c(cor(aug_kid$fitted, aug_kid$resid), cor(aug_kid$kid_score, aug_kid$resid)), 3),
+  slope = round(c(
+    coef(lm(resid ~ fitted, data = aug_kid))[[2]],
+    coef(lm(resid ~ kid_score, data = aug_kid))[[2]]
+  ), 3)
+)
+```
+
+###
+
+Against fitted values $\hat{y}$, least-squares residuals have correlation `0.000` and slope `0.000` by algebraic orthogonality, whereas against observed `kid_score` the exact same residuals correlate at `0.886` with an upward slope of `0.786`. Because $y_i = \hat{y}_i + r_i$, errors are assumed independent of predictors $X$ and fitted values $\hat{y}$ rather than independent of $y$, where $\text{Cor}(r, y) = \sqrt{1 - R^2}$ is positive whenever noise exists.
+
+### Exercise 6
+
+Confirm via fake-data simulation that this steep upward pattern of residuals against observed outcomes appears even when the additive normal model is `100%` true. Set `set.seed(1)`, simulate `score_fake = 26 + 6 * mom_hs + 0.56 * mom_iq` plus normal noise with standard deviation `18.1` on `kidiq`, fit the additive regression to `score_fake`, and report `horizontal_axis`, `correlation`, and `slope` (`3` decimal places) of fake residuals against `"Fake fitted values"` versus `"Fake observed scores"`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: checking-assumptions-and-posterior-replications-6
+#| echo: false
+learnr2::question(
+  "Confirm via fake-data simulation that this steep upward pattern of residuals against observed outcomes appears even when the additive normal model is 100% true. Set set.seed(1), simulate score_fake = 26 + 6 * mom_hs + 0.56 * mom_iq plus normal noise with standard deviation 18.1 on kidiq, fit the additive regression to score_fake, and report horizontal_axis, correlation, and slope (3 decimal places) of fake residuals against \"Fake fitted values\" versus \"Fake observed scores\". Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: checking-assumptions-and-posterior-replications-6-answer
+#| echo: true
+set.seed(1)
+fake_kid <- as_tibble(kidiq) |>
+  mutate(score_fake = 26 + 6 * mom_hs + 0.56 * mom_iq + rnorm(n(), mean = 0, sd = 18.1))
+fit_fake_lm <- lm(score_fake ~ mom_hs + mom_iq, data = fake_kid)
+fake_kid <- fake_kid |>
+  mutate(
+    fitted_fake = fitted(fit_fake_lm),
+    resid_fake = score_fake - fitted_fake
+  )
+
+tibble(
+  horizontal_axis = c("Fake fitted values", "Fake observed scores"),
+  correlation = round(c(cor(fake_kid$fitted_fake, fake_kid$resid_fake), cor(fake_kid$score_fake, fake_kid$resid_fake)), 3),
+  slope = round(c(
+    coef(lm(resid_fake ~ fitted_fake, data = fake_kid))[[2]],
+    coef(lm(resid_fake ~ score_fake, data = fake_kid))[[2]]
+  ), 3)
+)
+```
+
+###
+
+Even on simulated scores generated from an exact additive Gaussian line, residuals correlate at `0.888` (`slope = 0.789`) with observed outcomes while staying flat (`0.000`) against fitted values. Testing diagnostic plots on simulated data where the model is known to be right prevents mistaking mathematical tautologies for model failure.
+
+### Exercise 7
+
+Check the fourth and fifth assumptions—independence and equal variance of errors (homoscedasticity)—across the range of predicted scores in real `kidiq`. Fit the additive model of `kid_score` on `mom_hs` and `mom_iq`, divide children into four equal-sized quartiles (`1` to `4`) of fitted values, and summarize `n`, `mean_fitted`, `mean_resid`, `sd_resid`, and `prop_within_1sd` (proportion of residuals whose absolute value does not exceed overall residual standard deviation $\hat{\sigma} = 18.14$) ordered by quartile. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: checking-assumptions-and-posterior-replications-7
+#| echo: false
+learnr2::question(
+  "Check the fourth and fifth assumptions—independence and equal variance of errors (homoscedasticity)—across the range of predicted scores in real kidiq. Fit the additive model of kid_score on mom_hs and mom_iq, divide children into four equal-sized quartiles (1 to 4) of fitted values, and summarize n, mean_fitted, mean_resid, sd_resid, and prop_within_1sd (proportion of residuals whose absolute value does not exceed overall residual standard deviation sigma_hat = 18.14) ordered by quartile. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: checking-assumptions-and-posterior-replications-7-answer
+#| echo: true
+fit_add_lm <- lm(kid_score ~ mom_hs + mom_iq, data = kidiq)
+sigma_add <- summary(fit_add_lm)$sigma
+
+as_tibble(kidiq) |>
+  mutate(
+    fitted = fitted(fit_add_lm),
+    resid = kid_score - fitted,
+    fitted_quartile = ntile(fitted, 4)
+  ) |>
+  summarize(
+    n = n(),
+    mean_fitted = mean(fitted),
+    mean_resid = mean(resid),
+    sd_resid = sd(resid),
+    prop_within_1sd = mean(abs(resid) <= sigma_add),
+    .by = fitted_quartile
+  ) |>
+  arrange(fitted_quartile)
+```
+
+###
+
+Residual spread narrows mildly from `sd_resid = 19.5` points in the lowest predicted quartile (`mean_fitted = 75.2`) to `15.7` points in the highest (`mean_fitted = 99.6`), where `82.4%` of children fall within `±18.1` points. Modest heteroscedasticity of that magnitude barely alters point estimates of $\beta$, whereas violated error independence—such as repeated annual unemployment rates or students clustered inside schools—demands time-series or multilevel models.
+
+### Exercise 8
+
+Examine the sixth assumption—normality of regression errors—and verify why non-normal raw outcomes $y$ do not imply non-normal errors. Set `set.seed(1)` to simulate `900` observations where discrete predictor `x` takes values `0`, `1`, and `2` (`300` each) and `y = 0.2 + 0.5 * x` plus normal errors with standard deviation `0.1`, then compare three series—`"Raw y (3-group mixture)"`, `"Residuals (3-group mixture)"`, and `"Residuals (kidiq additive)"`—on `sd`, `iqr_to_sd` (interquartile range divided by standard deviation, which equals `1.35` for a normal curve), `min_z`, and `max_z` (standardized extrema). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: checking-assumptions-and-posterior-replications-8
+#| echo: false
+learnr2::question(
+  "Examine the sixth assumption—normality of regression errors—and verify why non-normal raw outcomes y do not imply non-normal errors. Set set.seed(1) to simulate 900 observations where discrete predictor x takes values 0, 1, and 2 (300 each) and y = 0.2 + 0.5 * x plus normal errors with standard deviation 0.1, then compare three series—\"Raw y (3-group mixture)\", \"Residuals (3-group mixture)\", and \"Residuals (kidiq additive)\"—on sd, iqr_to_sd (interquartile range divided by standard deviation, which equals 1.35 for a normal curve), min_z, and max_z (standardized extrema). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: checking-assumptions-and-posterior-replications-8-answer
+#| echo: true
+set.seed(1)
+mix_df <- tibble(
+  x = rep(0:2, each = 300),
+  y = 0.2 + 0.5 * x + rnorm(900, mean = 0, sd = 0.1)
+) |>
+  mutate(resid = resid(lm(y ~ x)))
+
+kidiq_resid <- resid(lm(kid_score ~ mom_hs + mom_iq, data = kidiq))
+
+tibble(
+  series = c("Raw y (3-group mixture)", "Residuals (3-group mixture)", "Residuals (kidiq additive)"),
+  values = list(mix_df$y, mix_df$resid, kidiq_resid)
+) |>
+  mutate(
+    sd = map_dbl(values, sd),
+    iqr_to_sd = map_dbl(values, ~ IQR(.x) / sd(.x)),
+    min_z = map_dbl(values, ~ min((.x - mean(.x)) / sd(.x))),
+    max_z = map_dbl(values, ~ max((.x - mean(.x)) / sd(.x)))
+  ) |>
+  select(-values)
+```
+
+###
+
+Marginal `y` in the discrete-predictor simulation has three sharp peaks around `0.2`, `0.7`, and `1.2` (`iqr_to_sd = 2.03`), yet subtracting $\hat{y}$ leaves textbook Gaussian residuals (`sd = 0.103`, `iqr_to_sd = 1.35`). Regression assumes nothing about predictor distributions or marginal $y$, and `kidiq` residuals (`iqr_to_sd = 1.33`, `min_z = -2.92`, `max_z = 2.74`) only require distributional care when issuing individual prediction intervals rather than estimating mean lines.
+
+### Exercise 9
+
+Perform a Bayesian posterior predictive check comparing observed `kidiq` test scores against replicated datasets simulated from the fitted model. Fit a Bayesian linear regression of `kid_score` on `mom_hs` and `mom_iq` (`chains = 2`, `iter = 1000`, `refresh = 0`, `seed = 1`), set `set.seed(1)` to draw `1,000` replicated `434`-child datasets from the posterior predictive distribution, and display a five-row summary comparing `observed` against replicated `rep_median`, `rep_q05` (5th percentile), and `rep_q95` (95th percentile) for `mean`, `sd`, `q10` (10th percentile), `min`, and `max`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: checking-assumptions-and-posterior-replications-9
+#| echo: false
+learnr2::question(
+  "Perform a Bayesian posterior predictive check comparing observed kidiq test scores against replicated datasets simulated from the fitted model. Fit a Bayesian linear regression of kid_score on mom_hs and mom_iq (chains = 2, iter = 1000, refresh = 0, seed = 1), set set.seed(1) to draw 1,000 replicated 434-child datasets from the posterior predictive distribution, and display a five-row summary comparing observed against replicated rep_median, rep_q05 (5th percentile), and rep_q95 (95th percentile) for mean, sd, q10 (10th percentile), min, and max. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: checking-assumptions-and-posterior-replications-9-answer
+#| echo: true
+fit_kid <- stan_glm(
+  kid_score ~ mom_hs + mom_iq,
+  data = kidiq,
+  chains = 2, iter = 1000, refresh = 0, seed = 1
+)
+set.seed(1)
+y_rep <- posterior_predict(fit_kid)
+
+stat_fns <- list(
+  mean = mean,
+  sd = sd,
+  q10 = \(z) quantile(z, 0.10, names = FALSE),
+  min = min,
+  max = max
+)
+
+imap(stat_fns, \(fn, nm) {
+  rep_vals <- apply(y_rep, 1, fn)
+  tibble(
+    statistic = nm,
+    observed = fn(kidiq$kid_score),
+    rep_median = median(rep_vals),
+    rep_q05 = quantile(rep_vals, 0.05, names = FALSE),
+    rep_q95 = quantile(rep_vals, 0.95, names = FALSE)
+  )
+}) |>
+  list_rbind()
+```
+
+###
+
+Replicated `434`-child datasets bracket the observed `mean` (`86.8`), `sd` (`20.4`), `min` (`20` inside `[12.5, 37.3]`), and `max` (`144` inside `[137, 163]`), while slightly over-predicting the 10th percentile (`observed = 56.3` vs `[57.3, 63.9]`) due to mild left skew in lower vocabulary scores. When severe outliers violate normality—as in Simon Newcomb's `1882` speed-of-light measurements—the observed minimum falls far below every normal replication, signaling the need for a long-tailed error distribution.
+
+### Exercise 10
+
+Check whether subgroup residual patterns reveal the interaction that overall fitted-value plots average away. Compute residuals from the classical additive regression (`kid_score` on `mom_hs` and `mom_iq`) and summarize within each `mom_hs` group the child count `n`, `mean_resid` (`3` decimal places), linear slope of residuals on `mom_iq` (`resid_iq_slope`), and its standard error (`std_error`), ordered by `mom_hs`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: checking-assumptions-and-posterior-replications-10
+#| echo: false
+learnr2::question(
+  "Check whether subgroup residual patterns reveal the interaction that overall fitted-value plots average away. Compute residuals from the classical additive regression (kid_score on mom_hs and mom_iq) and summarize within each mom_hs group the child count n, mean_resid (3 decimal places), linear slope of residuals on mom_iq (resid_iq_slope), and its standard error (std_error), ordered by mom_hs. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: checking-assumptions-and-posterior-replications-10-answer
+#| echo: true
+fit_add_lm <- lm(kid_score ~ mom_hs + mom_iq, data = kidiq)
+
+as_tibble(kidiq) |>
+  mutate(resid = resid(fit_add_lm)) |>
+  summarize(
+    n = n(),
+    mean_resid = round(mean(resid), 3),
+    resid_iq_slope = coef(lm(resid ~ mom_iq))[[2]],
+    std_error = summary(lm(resid ~ mom_iq))$coefficients["mom_iq", "Std. Error"],
+    .by = mom_hs
+  ) |>
+  arrange(mom_hs)
+```
+
+###
+
+Including `mom_hs` forces `mean_resid = 0` inside both education groups, yet additive-model residuals climb by `+0.405` points per maternal IQ point (`std_error = 0.157`) when `mom_hs == 0` while drifting `-0.079` (`std_error = 0.065`) when `mom_hs == 1`. Plotting or regressing residuals against inputs separately by discrete group uncovers the exact `0.405 - (-0.079) = 0.484` slope gap of an omitted interaction.
+
+### Exercise 11
+
+Build a rough two-panel side-by-side diagnostic plot using **patchwork** for the additive regression of `kid_score` on `mom_hs` and `mom_iq`: on the left, plot residuals against fitted values with a dashed zero line and an unshaded linear trend line, and on the right, plot the same residuals against observed `kid_score` with a dashed zero line and an unshaded linear trend line. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: checking-assumptions-and-posterior-replications-11
+#| echo: false
+learnr2::question(
+  "Build a rough two-panel side-by-side diagnostic plot using patchwork for the additive regression of kid_score on mom_hs and mom_iq: on the left, plot residuals against fitted values with a dashed zero line and an unshaded linear trend line, and on the right, plot the same residuals against observed kid_score with a dashed zero line and an unshaded linear trend line. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: checking-assumptions-and-posterior-replications-11-answer
+#| echo: true
+#| fig-alt: "Two-panel scatterplot of additive regression residuals across 434 children: the left panel plots residuals from -53 to +50 against fitted values from 66 to 110 with a perfectly flat horizontal trend line at 0, while the right panel plots the same residuals against observed kid_score from 20 to 144 with a steep upward linear trend line."
+fit_add_lm <- lm(kid_score ~ mom_hs + mom_iq, data = kidiq)
+aug_kid <- as_tibble(kidiq) |>
+  mutate(fitted = fitted(fit_add_lm), resid = kid_score - fitted)
+
+(
+  ggplot(aug_kid, aes(x = fitted, y = resid)) +
+    geom_hline(yintercept = 0, linetype = "dashed") +
+    geom_point(alpha = 0.5) +
+    geom_smooth(method = "lm", formula = y ~ x, se = FALSE)
+) + (
+  ggplot(aug_kid, aes(x = kid_score, y = resid)) +
+    geom_hline(yintercept = 0, linetype = "dashed") +
+    geom_point(alpha = 0.5) +
+    geom_smooth(method = "lm", formula = y ~ x, se = FALSE)
+)
+```
+
+###
+
+Placing both scatterplots side by side makes the contrast unmistakable: identical vertical coordinates look well-centered across fitted scores (`66` to `110`) on the left yet form a steep diagonal cloud on the right simply because extreme observed scores (`20` or `144`) contain extreme positive or negative noise draws.
+
+### Exercise 12
+
+Polish that two-panel residual diagnostic figure for publication. Color points by maternal education (`"High School Graduate"` vs `"No High School Diploma"`), add a solid horizontal line at `0` and dotted reference lines at `±1` residual standard deviation (`±18.1` points), overlay black overall linear trend lines on both panels, format axes with `" pts"` suffixes, collect a single legend on top with `theme_minimal()`, and include a declarative title, a takeaway subtitle citing the `0.00` versus `0.79` slopes, clear axis titles, and a source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: checking-assumptions-and-posterior-replications-12
+#| echo: false
+learnr2::question(
+  "Polish that two-panel residual diagnostic figure for publication. Color points by maternal education (\"High School Graduate\" vs \"No High School Diploma\"), add a solid horizontal line at 0 and dotted reference lines at +/-1 residual standard deviation (+/-18.1 points), overlay black overall linear trend lines on both panels, format axes with \" pts\" suffixes, collect a single legend on top with theme_minimal(), and include a declarative title, a takeaway subtitle citing the 0.00 versus 0.79 slopes, clear axis titles, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: checking-assumptions-and-posterior-replications-12-answer
+#| echo: true
+#| fig-alt: "Two-panel scatterplot of child test-score residuals colored by maternal education (High School Graduate vs. No High School Diploma) with solid 0 lines and dotted +/-18.1 pt reference bounds. Residuals sit flat across fitted test scores on the left (slope = 0.00) yet tilt sharply upward against observed test scores on the right (slope = 0.79, r = 0.89)."
+fit_add_lm <- lm(kid_score ~ mom_hs + mom_iq, data = kidiq)
+sigma_add <- summary(fit_add_lm)$sigma
+
+aug_plot <- as_tibble(kidiq) |>
+  mutate(
+    fitted = fitted(fit_add_lm),
+    resid = kid_score - fitted,
+    schooling = if_else(mom_hs == 1, "High School Graduate", "No High School Diploma")
+  )
+
+(
+  ggplot(aug_plot, aes(x = fitted, y = resid, color = schooling)) +
+    geom_hline(yintercept = 0, color = "gray30") +
+    geom_hline(yintercept = c(-sigma_add, sigma_add), linetype = "dotted", color = "gray45") +
+    geom_point(alpha = 0.55, size = 1.6) +
+    geom_smooth(aes(group = 1), method = "lm", formula = y ~ x, se = FALSE, color = "black", linewidth = 0.8) +
+    scale_x_continuous(labels = label_number(suffix = " pts")) +
+    scale_y_continuous(labels = label_number(suffix = " pts")) +
+    labs(x = "Fitted Test Score", y = "Residual", color = NULL) +
+    theme_minimal()
+) + (
+  ggplot(aug_plot, aes(x = kid_score, y = resid, color = schooling)) +
+    geom_hline(yintercept = 0, color = "gray30") +
+    geom_hline(yintercept = c(-sigma_add, sigma_add), linetype = "dotted", color = "gray45") +
+    geom_point(alpha = 0.55, size = 1.6) +
+    geom_smooth(aes(group = 1), method = "lm", formula = y ~ x, se = FALSE, color = "black", linewidth = 0.8) +
+    scale_x_continuous(labels = label_number(suffix = " pts")) +
+    scale_y_continuous(labels = label_number(suffix = " pts")) +
+    labs(x = "Observed Test Score", y = NULL, color = NULL) +
+    theme_minimal()
+) +
+  plot_layout(guides = "collect") +
+  plot_annotation(
+    title = "Child Test-Score Residuals Against Fitted vs. Observed Scores",
+    subtitle = "Residuals sit flat across fitted values (slope = 0.00) yet tilt sharply against\nobserved scores (slope = 0.79, r = 0.89)",
+    caption = "Source: National Longitudinal Survey of Youth (434 mother-child pairs)",
+    theme = theme(legend.position = "top")
+  )
+```
+
+###
+
+Roughly two-thirds (`68%`) of the `434` children fall inside the dotted `±18.1`-point error band around zero on the left panel, confirming reasonable average calibration while underscoring how wide individual test-score variation remains around any demographic prediction line.
+
+### Exercise 13
+
+Commit `analysis.qmd` with the message below, and push.
+
+```default
+Check regression assumptions and residual diagnostics on kidiq
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: checking-assumptions-and-posterior-replications-13
+#| echo: false
+learnr2::question(
+  "Commit analysis.qmd with the message below, and push. Check regression assumptions and residual diagnostics on kidiq In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+assumptions-and-diagnostics $ git log --oneline -3
+a4c91e2 (HEAD -> main, origin/main) Check regression assumptions and residual diagnostics on kidiq
+7f30b18 Initial commit
+```
+
+###
+
+Checking residuals and posterior replications reveals where a model misfits the observed sample, yet adding parameters always shrinks in-sample residuals even when new predictors are pure noise. Evaluating whether extra predictors genuinely improve generalization requires separating explained variance from overfitting via cross-validation.
+
+## Evaluating and comparing models with R-squared and cross-validation
+
+Within-sample summaries of fit reward complexity indiscriminately because the same observations used to estimate $\beta$ are reused to score the predictions. Using `kidiq` alongside five simulated pure-noise predictors, this section examines residual standard deviation $\hat{\sigma}$, classical and Bayesian $R^2$, log predictive density, and Pareto-smoothed importance sampling leave-one-out cross-validation (**loo**) to compare baseline, noise-inflated, and interaction specifications.
+
+### Exercise 1
+
+Start a new chunk in `analysis.qmd` that fits the classical additive linear regression of `kid_score` on `mom_hs` and `mom_iq` and summarizes sample size `n`, raw outcome standard deviation `sd_y`, residual standard deviation `sigma_hat`, explained-variance ratio `r2_var` ($\text{Var}(\hat{y}) / \text{Var}(y)$), residual-variance formula `r2_resid` ($1 - \hat{\sigma}^2 / s_y^2$), and degrees-of-freedom adjusted $R^2$ (`adj_r2`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: evaluating-and-comparing-models-with-cross-validation-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk in analysis.qmd that fits the classical additive linear regression of kid_score on mom_hs and mom_iq and summarizes sample size n, raw outcome standard deviation sd_y, residual standard deviation sigma_hat, explained-variance ratio r2_var (Var(y_hat) / Var(y)), residual-variance formula r2_resid (1 - sigma_hat^2 / s_y^2), and degrees-of-freedom adjusted R-squared (adj_r2). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: evaluating-and-comparing-models-with-cross-validation-1-answer
+#| echo: true
+fit_m2_lm <- lm(kid_score ~ mom_hs + mom_iq, data = kidiq)
+
+tibble(
+  n = nrow(kidiq),
+  sd_y = sd(kidiq$kid_score),
+  sigma_hat = summary(fit_m2_lm)$sigma,
+  r2_var = var(fitted(fit_m2_lm)) / var(kidiq$kid_score),
+  r2_resid = 1 - summary(fit_m2_lm)$sigma^2 / var(kidiq$kid_score),
+  adj_r2 = summary(fit_m2_lm)$adj.r.squared
+)
+```
+
+###
+
+Knowing maternal schooling and IQ trims prediction uncertainty only modestly from `sd_y = 20.4` points to `sigma_hat = 18.1` points (`r2_var = 0.214`), which is substantively welcome news that two maternal variables leave `78.6%` of child vocabulary variation open. Because `sigma_hat` divides squared residuals by residual degrees of freedom `n - k = 431` rather than `n - 1 = 433`, `1 - sigma_hat^2 / s_y^2` equals `0.210`, matching `adj_r2` identically.
+
+### Exercise 2
+
+Demonstrate why $R^2$ can drop sharply on a narrower subsample even when $\hat{\sigma}$ barely changes. Fit classical single-predictor regressions of `kid_score` on `mom_iq` across `"All mothers (71 to 139 IQ)"` versus `"Middle range (85 to 115 IQ)"`, displaying `sample_scope`, `n`, `iq_slope`, `sd_y`, `sigma_hat`, and `r_squared`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: evaluating-and-comparing-models-with-cross-validation-2
+#| echo: false
+learnr2::question(
+  "Demonstrate why R-squared can drop sharply on a narrower subsample even when sigma_hat barely changes. Fit classical single-predictor regressions of kid_score on mom_iq across \"All mothers (71 to 139 IQ)\" versus \"Middle range (85 to 115 IQ)\", displaying sample_scope, n, iq_slope, sd_y, sigma_hat, and r_squared. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: evaluating-and-comparing-models-with-cross-validation-2-answer
+#| echo: true
+list(
+  `All mothers (71 to 139 IQ)` = as_tibble(kidiq),
+  `Middle range (85 to 115 IQ)` = filter(as_tibble(kidiq), mom_iq >= 85, mom_iq <= 115)
+) |>
+  imap(\(df, scope) {
+    m <- lm(kid_score ~ mom_iq, data = df)
+    tibble(
+      sample_scope = scope,
+      n = nrow(df),
+      iq_slope = coef(m)[["mom_iq"]],
+      sd_y = sd(df$kid_score),
+      sigma_hat = summary(m)$sigma,
+      r_squared = summary(m)$r.squared
+    )
+  }) |>
+  list_rbind()
+```
+
+###
+
+Point-level predictive accuracy `sigma_hat` holds steady at `18.3` versus `18.1` points across the `277` middle-IQ families, yet `r_squared` plunges five-fold from `0.201` (`20.1%`) down to `0.0404` (`4.0%`). Restricting predictor spread shrinks total outcome dispersion `sd_y` (`20.4` to `18.5`) in the denominator of $1 - \hat{\sigma}^2 / s_y^2$, making $\hat{\sigma}$ on the outcome's native point scale a stabler gauge of error magnitude than $R^2$ alone.
+
+### Exercise 3
+
+Test how classical within-sample fit responds to pure random noise versus a genuine interaction. Set `set.seed(1)` to append five independent standard normal columns (`noise_1` through `noise_5`) to `kidiq`, fit four classical linear models—`"HS only"`, `"Additive (HS + IQ)"`, `"Additive + 5 noise"`, and `"Interaction (HS * IQ)"`—and display `model`, regression coefficient count `k_coef`, `sigma`, `r_squared`, `adj_r_squared`, within-sample `log_score` (log-likelihood), and `aic`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: evaluating-and-comparing-models-with-cross-validation-3
+#| echo: false
+learnr2::question(
+  "Test how classical within-sample fit responds to pure random noise versus a genuine interaction. Set set.seed(1) to append five independent standard normal columns (noise_1 through noise_5) to kidiq, fit four classical linear models—\"HS only\", \"Additive (HS + IQ)\", \"Additive + 5 noise\", and \"Interaction (HS * IQ)\"—and display model, regression coefficient count k_coef, sigma, r_squared, adj_r_squared, within-sample log_score (log-likelihood), and aic. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: evaluating-and-comparing-models-with-cross-validation-3-answer
+#| echo: true
+set.seed(1)
+kidiq_noise <- as_tibble(kidiq) |>
+  mutate(
+    noise_1 = rnorm(n()),
+    noise_2 = rnorm(n()),
+    noise_3 = rnorm(n()),
+    noise_4 = rnorm(n()),
+    noise_5 = rnorm(n())
+  )
+
+lm_models <- list(
+  `HS only` = lm(kid_score ~ mom_hs, data = kidiq_noise),
+  `Additive (HS + IQ)` = lm(kid_score ~ mom_hs + mom_iq, data = kidiq_noise),
+  `Additive + 5 noise` = lm(kid_score ~ mom_hs + mom_iq + noise_1 + noise_2 + noise_3 + noise_4 + noise_5, data = kidiq_noise),
+  `Interaction (HS * IQ)` = lm(kid_score ~ mom_hs * mom_iq, data = kidiq_noise)
+)
+
+imap(lm_models, \(m, nm) {
+  g <- glance(m)
+  tibble(
+    model = nm,
+    k_coef = length(coef(m)),
+    sigma = g$sigma,
+    r_squared = g$r.squared,
+    adj_r_squared = g$adj.r.squared,
+    log_score = as.numeric(logLik(m)),
+    aic = AIC(m)
+  )
+}) |>
+  list_rbind()
+```
+
+###
+
+Appending five meaningless random columns pushes `r_squared` up from `0.214` to `0.224` and raises `log_score` by roughly `+2.8` points (`-1872` to `-1869`), matching the theoretical `+0.5` expected within-sample log-score inflation per noise predictor (`+2.5` for five). Akaike's information criterion (`aic = -2 * log_score + 2 * k_total`, where lower deviance is better) penalizes those five extra parameters, raising `aic` from `3752` to `3756` while rewarding `"Interaction (HS * IQ)"` at `3745`.
+
+### Exercise 4
+
+Compare within-sample residual error directly against exact leave-one-out (LOO) prediction error across those four classical models. Using the same `set.seed(1)` `kidiq_noise` dataset and four linear models, compute each observation's exact held-out residual $y_i - \hat{y}_{i, -i} = r_i / (1 - h_{ii})$ alongside its within-sample residual $r_i$, displaying `model`, root-mean-square `in_sample_sd`, held-out `loo_sd`, `in_sample_r2`, and `loo_r2` ($1 - \text{Var}(r_{\text{loo}}) / \text{Var}(y)$). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: evaluating-and-comparing-models-with-cross-validation-4
+#| echo: false
+learnr2::question(
+  "Compare within-sample residual error directly against exact leave-one-out (LOO) prediction error across those four classical models. Using the same set.seed(1) kidiq_noise dataset and four linear models, compute each observation's exact held-out residual y_i - y_hat_{i,-i} = r_i / (1 - h_ii) alongside its within-sample residual r_i, displaying model, root-mean-square in_sample_sd, held-out loo_sd, in_sample_r2, and loo_r2 (1 - Var(r_loo) / Var(y)). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: evaluating-and-comparing-models-with-cross-validation-4-answer
+#| echo: true
+set.seed(1)
+kidiq_noise <- as_tibble(kidiq) |>
+  mutate(
+    noise_1 = rnorm(n()),
+    noise_2 = rnorm(n()),
+    noise_3 = rnorm(n()),
+    noise_4 = rnorm(n()),
+    noise_5 = rnorm(n())
+  )
+
+lm_models <- list(
+  `HS only` = lm(kid_score ~ mom_hs, data = kidiq_noise),
+  `Additive (HS + IQ)` = lm(kid_score ~ mom_hs + mom_iq, data = kidiq_noise),
+  `Additive + 5 noise` = lm(kid_score ~ mom_hs + mom_iq + noise_1 + noise_2 + noise_3 + noise_4 + noise_5, data = kidiq_noise),
+  `Interaction (HS * IQ)` = lm(kid_score ~ mom_hs * mom_iq, data = kidiq_noise)
+)
+
+imap(lm_models, \(m, nm) {
+  r_in <- resid(m)
+  r_loo <- r_in / (1 - hatvalues(m))
+  tibble(
+    model = nm,
+    in_sample_sd = sqrt(mean(r_in^2)),
+    loo_sd = sqrt(mean(r_loo^2)),
+    in_sample_r2 = 1 - var(r_in) / var(kidiq_noise$kid_score),
+    loo_r2 = 1 - var(r_loo) / var(kidiq_noise$kid_score)
+  )
+}) |>
+  list_rbind()
+```
+
+###
+
+Refitting without child $i$ always pulls the fitted surface away from $y_i$, so `loo_sd` exceeds `in_sample_sd` for every model. Under cross-validation, `"Additive + 5 noise"` reverses from an apparent `+0.010` `in_sample_r2` gain (`0.224` vs `0.214`) into a `-0.008` `loo_r2` loss (`0.195` vs `0.203`), whereas `"Interaction (HS * IQ)"` lifts `loo_r2` to `0.216`.
+
+### Exercise 5
+
+Verify why Bayesian regression needs a predictive variance-decomposition definition of $R^2$ rather than classical $\text{Var}(\hat{y}) / \text{Var}(y)$. On the five-point dataset `x = -2:2` and `y = c(-1.1, -0.4, 0.1, 0.2, 1.2)`, compare the least-squares fit (`slope = 0.52`) against a Bayesian posterior mean line shrunk toward a strong prior slope of `1.0` (`Normal(1, 0.2^2)` with known noise scale `0.8`), reporting `fit_type`, `slope`, `sd_fitted`, `sd_y`, naive `classic_var_ratio` ($\text{Var}(\hat{y}) / \text{Var}(y)$), and `bayes_var_formula` ($\text{Var}(\hat{y}) / (\text{Var}(\hat{y}) + \sigma^2)$). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: evaluating-and-comparing-models-with-cross-validation-5
+#| echo: false
+learnr2::question(
+  "Verify why Bayesian regression needs a predictive variance-decomposition definition of R-squared rather than classical Var(y_hat) / Var(y). On the five-point dataset x = -2:2 and y = c(-1.1, -0.4, 0.1, 0.2, 1.2), compare the least-squares fit (slope = 0.52) against a Bayesian posterior mean line shrunk toward a strong prior slope of 1.0 (Normal(1, 0.2^2) with known noise scale 0.8), reporting fit_type, slope, sd_fitted, sd_y, naive classic_var_ratio (Var(y_hat) / Var(y)), and bayes_var_formula (Var(y_hat) / (Var(y_hat) + sigma^2)). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: evaluating-and-comparing-models-with-cross-validation-5-answer
+#| echo: true
+toy_df <- tibble(
+  x = -2:2,
+  y = c(-1.1, -0.4, 0.1, 0.2, 1.2)
+)
+m_toy <- lm(y ~ x, data = toy_df)
+b_post <- ((sum(toy_df$x^2) / 0.8^2) * coef(m_toy)[["x"]] + (1 / 0.2^2) * 1.0) /
+  ((sum(toy_df$x^2) / 0.8^2) + (1 / 0.2^2))
+
+tibble(
+  fit_type = c("Least squares", "Strong prior toward slope 1"),
+  slope = c(coef(m_toy)[["x"]], b_post),
+  sd_fitted = c(sd(fitted(m_toy)), sd(b_post * toy_df$x)),
+  sd_y = sd(toy_df$y),
+  classic_var_ratio = c(var(fitted(m_toy)) / var(toy_df$y), var(b_post * toy_df$x) / var(toy_df$y)),
+  bayes_var_formula = c(
+    var(fitted(m_toy)) / (var(fitted(m_toy)) + summary(m_toy)$sigma^2),
+    var(b_post * toy_df$x) / (var(b_post * toy_df$x) + 0.8^2)
+  )
+)
+```
+
+###
+
+When an informative prior pulls the slope to `0.815`, fitted predictions spread out more (`sd_fitted = 1.29`) than the five data points themselves (`sd_y = 0.846`), pushing naive `classic_var_ratio` to an impossible `2.32` (`232%` of variance explained). Defining $R^2_s = V(\hat{y}^s) / (V(\hat{y}^s) + \sigma_s^2)$ draw by draw guarantees values strictly between `0` and `1` (`0.722` here) while propagating full posterior uncertainty.
+
+### Exercise 6
+
+Fit the four candidate Bayesian regressions on `kidiq_noise` so we can evaluate both Bayesian $R^2$ and PSIS-LOO cross-validation. Replace the code in the working chunk to set `set.seed(1)`, create `kidiq_noise` with `noise_1` through `noise_5`, store `bayes_fits` containing `"HS only"`, `"Additive (HS + IQ)"`, `"Additive + 5 noise"`, and `"Interaction (HS * IQ)"` fitted via **rstanarm** (`chains = 2`, `iter = 1000`, `refresh = 0`, `seed = 1`), and print a four-row summary of `model`, total sampled `parameters` (including `sigma`), `sigma_median`, and `sigma_mad_sd`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: evaluating-and-comparing-models-with-cross-validation-6
+#| echo: false
+learnr2::question(
+  "Fit the four candidate Bayesian regressions on kidiq_noise so we can evaluate both Bayesian R-squared and PSIS-LOO cross-validation. Replace the code in the working chunk to set set.seed(1), create kidiq_noise with noise_1 through noise_5, store bayes_fits containing \"HS only\", \"Additive (HS + IQ)\", \"Additive + 5 noise\", and \"Interaction (HS * IQ)\" fitted via rstanarm (chains = 2, iter = 1000, refresh = 0, seed = 1), and print a four-row summary of model, total sampled parameters (including sigma), sigma_median, and sigma_mad_sd. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: evaluating-and-comparing-models-with-cross-validation-6-answer
+#| echo: true
+set.seed(1)
+kidiq_noise <- as_tibble(kidiq) |>
+  mutate(
+    noise_1 = rnorm(n()),
+    noise_2 = rnorm(n()),
+    noise_3 = rnorm(n()),
+    noise_4 = rnorm(n()),
+    noise_5 = rnorm(n())
+  )
+
+bayes_fits <- list(
+  `HS only` = stan_glm(kid_score ~ mom_hs, data = kidiq_noise, chains = 2, iter = 1000, refresh = 0, seed = 1),
+  `Additive (HS + IQ)` = stan_glm(kid_score ~ mom_hs + mom_iq, data = kidiq_noise, chains = 2, iter = 1000, refresh = 0, seed = 1),
+  `Additive + 5 noise` = stan_glm(
+    kid_score ~ mom_hs + mom_iq + noise_1 + noise_2 + noise_3 + noise_4 + noise_5,
+    data = kidiq_noise, chains = 2, iter = 1000, refresh = 0, seed = 1
+  ),
+  `Interaction (HS * IQ)` = stan_glm(kid_score ~ mom_hs * mom_iq, data = kidiq_noise, chains = 2, iter = 1000, refresh = 0, seed = 1)
+)
+
+imap(bayes_fits, \(f, nm) {
+  s_draws <- as_tibble(f)[["sigma"]]
+  tibble(
+    model = nm,
+    parameters = ncol(as_tibble(f)),
+    sigma_median = median(s_draws),
+    sigma_mad_sd = mad(s_draws)
+  )
+}) |>
+  list_rbind()
+```
+
+###
+
+Posterior median residual standard deviation drops sharply from `19.9` points (`sigma_mad_sd = 0.674`) in `"HS only"` (`3` parameters) to `18.1` points in `"Additive (HS + IQ)"` (`4` parameters). Expanding to `9` parameters with five random noise predictors leaves `sigma_median` stuck at `18.1`, whereas adding the single interaction parameter (`5` parameters) trims `sigma_median` slightly to `18.0`.
+
+### Exercise 7
+
+Keep that `bayes_fits` model-fitting chunk in `analysis.qmd` so all four fitted models stay in memory, and start a new working chunk below it that computes the posterior distribution of Bayesian $R^2$ for each model in `bayes_fits`, displaying `model`, posterior `r2_median`, `r2_sd`, `r2_q05` (5th percentile), and `r2_q95` (95th percentile). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: evaluating-and-comparing-models-with-cross-validation-7
+#| echo: false
+learnr2::question(
+  "Keep that bayes_fits model-fitting chunk in analysis.qmd so all four fitted models stay in memory, and start a new working chunk below it that computes the posterior distribution of Bayesian R-squared for each model in bayes_fits, displaying model, posterior r2_median, r2_sd, r2_q05 (5th percentile), and r2_q95 (95th percentile). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: evaluating-and-comparing-models-with-cross-validation-7-answer
+#| echo: true
+imap(bayes_fits, \(f, nm) {
+  r2_draws <- bayes_R2(f)
+  tibble(
+    model = nm,
+    r2_median = median(r2_draws),
+    r2_sd = sd(r2_draws),
+    r2_q05 = quantile(r2_draws, 0.05, names = FALSE),
+    r2_q95 = quantile(r2_draws, 0.95, names = FALSE)
+  )
+}) |>
+  list_rbind()
+```
+
+###
+
+Bayesian $R^2$ captures substantial finite-sample uncertainty around variance explained: `"Additive (HS + IQ)"` has posterior median `0.214` with a `90%` interval spanning `[0.163, 0.271]` (`r2_sd = 0.0324`), far above `"HS only"` (`0.0551`, `[0.0265, 0.0919]`). Notice that `"Additive + 5 noise"` still nudges `r2_median` up to `0.229` (`[0.175, 0.281]`), because posterior draws under weak priors partially chase random sample correlations unless evaluated out of sample.
+
+### Exercise 8
+
+Evaluate all four models in `bayes_fits` using Pareto-smoothed importance sampling leave-one-out cross-validation (**loo**) without refitting any model `434` times. Replace the code in that last chunk to compute LOO objects for `bayes_fits` and display `model`, `elpd_loo` (expected log pointwise predictive density), `se_elpd`, effective parameter count `p_loo`, information criterion `looic`, and `max_pareto_k` (largest Pareto $k$ tail diagnostic across all `434` observations). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: evaluating-and-comparing-models-with-cross-validation-8
+#| echo: false
+learnr2::question(
+  "Evaluate all four models in bayes_fits using Pareto-smoothed importance sampling leave-one-out cross-validation (loo) without refitting any model 434 times. Replace the code in that last chunk to compute LOO objects for bayes_fits and display model, elpd_loo (expected log pointwise predictive density), se_elpd, effective parameter count p_loo, information criterion looic, and max_pareto_k (largest Pareto k tail diagnostic across all 434 observations). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: evaluating-and-comparing-models-with-cross-validation-8-answer
+#| echo: true
+loo_list <- map(bayes_fits, loo)
+
+imap(loo_list, \(l, nm) {
+  est <- l$estimates
+  tibble(
+    model = nm,
+    elpd_loo = est["elpd_loo", "Estimate"],
+    se_elpd = est["elpd_loo", "SE"],
+    p_loo = est["p_loo", "Estimate"],
+    looic = est["looic", "Estimate"],
+    max_pareto_k = max(l$diagnostics$pareto_k)
+  )
+}) |>
+  list_rbind()
+```
+
+###
+
+Reweighting the `1,000` posterior draws by smoothed inverse likelihoods $1 / p(y_i \mid \theta^s)$ estimates `p_loo` at `2.94`, `4.04`, `8.68`, and `4.75`—closely matching the `3`, `4`, `9`, and `5` sampled parameters in each model. Every `max_pareto_k` sits safely below `0.33` (well under the `0.7` instability threshold that triggers `10`-fold cross-validation), confirming that no single child exercises extreme leverage over the posterior.
+
+### Exercise 9
+
+Measure the exact overfitting optimism between within-sample log predictive density (`lpd`) and cross-validated `elpd_loo` across the four models. Replace the code in that last chunk to compute each model's pointwise within-sample log predictive density sum, its gain relative to `"Additive (HS + IQ)"` (`in_sample_gain`), its LOO gain relative to `"Additive (HS + IQ)"` (`loo_gain`), and `optimism = in_sample_lpd - elpd_loo` alongside `p_loo`, ordered from highest to lowest `loo_gain`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: evaluating-and-comparing-models-with-cross-validation-9
+#| echo: false
+learnr2::question(
+  "Measure the exact overfitting optimism between within-sample log predictive density (lpd) and cross-validated elpd_loo across the four models. Replace the code in that last chunk to compute each model's pointwise within-sample log predictive density sum, its gain relative to \"Additive (HS + IQ)\" (in_sample_gain), its LOO gain relative to \"Additive (HS + IQ)\" (loo_gain), and optimism = in_sample_lpd - elpd_loo alongside p_loo, ordered from highest to lowest loo_gain. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: evaluating-and-comparing-models-with-cross-validation-9-answer
+#| echo: true
+loo_list <- map(bayes_fits, loo)
+lpd_vec <- map_dbl(bayes_fits, \(f) sum(log(colMeans(exp(log_lik(f))))))
+elpd_vec <- map_dbl(loo_list, \(l) l$estimates["elpd_loo", "Estimate"])
+
+tibble(
+  model = names(bayes_fits),
+  in_sample_gain = lpd_vec - lpd_vec[["Additive (HS + IQ)"]],
+  loo_gain = elpd_vec - elpd_vec[["Additive (HS + IQ)"]],
+  optimism = lpd_vec - elpd_vec,
+  p_loo = map_dbl(loo_list, \(l) l$estimates["p_loo", "Estimate"])
+) |>
+  arrange(desc(loo_gain))
+```
+
+###
+
+Adding five random noise predictors creates a `+2.50` `in_sample_gain` illusion while inflicting a `-2.14` out-of-sample `loo_gain` penalty—a `4.64`-point swing driven by `optimism` jumping from `4.04` to `8.68`. By definition, `p_loo` equals `in_sample_lpd - elpd_loo`, generalizing AIC's parameter penalty (`log_score - k`) to hierarchical and regularized Bayesian models.
+
+### Exercise 10
+
+Compare the models pairwise on pointwise LOO differences so shared child-to-child difficulty cancels out of the standard error. Replace the code in that last chunk to compare `"HS only"`, `"Additive + 5 noise"`, and `"Interaction (HS * IQ)"` directly against `"Additive (HS + IQ)"` using **loo**, displaying `comparison`, `elpd_diff_vs_additive`, and `se_diff`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: evaluating-and-comparing-models-with-cross-validation-10
+#| echo: false
+learnr2::question(
+  "Compare the models pairwise on pointwise LOO differences so shared child-to-child difficulty cancels out of the standard error. Replace the code in that last chunk to compare \"HS only\", \"Additive + 5 noise\", and \"Interaction (HS * IQ)\" directly against \"Additive (HS + IQ)\" using loo, displaying comparison, elpd_diff_vs_additive, and se_diff. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: evaluating-and-comparing-models-with-cross-validation-10-answer
+#| echo: true
+loo_list <- map(bayes_fits, loo)
+
+imap(
+  list(
+    `HS only vs Additive` = loo_list[["HS only"]],
+    `Additive + 5 noise vs Additive` = loo_list[["Additive + 5 noise"]],
+    `Interaction (HS * IQ) vs Additive` = loo_list[["Interaction (HS * IQ)"]]
+  ),
+  \(alt_loo, label) {
+    df_c <- as_tibble(loo_compare(list(base = loo_list[["Additive (HS + IQ)"]], alt = alt_loo)))
+    sign_mult <- if (df_c$model[[1]] == "alt") 1 else -1
+    tibble(
+      comparison = label,
+      elpd_diff_vs_additive = sign_mult * abs(df_c$elpd_diff[[2]]),
+      se_diff = df_c$se_diff[[2]]
+    )
+  }
+) |>
+  list_rbind()
+```
+
+###
+
+Pointwise pairing shrinks `se_diff` (`2.29` to `8.32`) well below the individual `14.2` `se_elpd` of each model because hard-to-predict children lower both models together. Applying the `|elpd_diff| > 4` benchmark shows that omitting `mom_iq` severely degrades predictions (`-38.6`, `se_diff = 8.32`), adding five noise columns hurts (`-2.14`, `se_diff = 2.29`), and adding `mom_hs:mom_iq` yields a modest `+3.65` (`se_diff = 2.79`) edge that warrants keeping both specifications in view rather than declaring a dramatic winner.
+
+### Exercise 11
+
+Build a rough horizontal dot-and-interval plot comparing `"In-Sample Log Score"` change against `"PSIS-LOO (elpd_diff)"` (`±1` `se_diff` error bars) relative to the `"Additive (HS + IQ)"` baseline across the three `mom_iq`-containing models (`"Additive + 5 Noise"`, `"Additive (HS + IQ)"`, and `"Interaction (HS * IQ)"`), including a dashed vertical reference line at `0`. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: evaluating-and-comparing-models-with-cross-validation-11
+#| echo: false
+learnr2::question(
+  "Build a rough horizontal dot-and-interval plot comparing \"In-Sample Log Score\" change against \"PSIS-LOO (elpd_diff)\" (+/-1 se_diff error bars) relative to the \"Additive (HS + IQ)\" baseline across the three mom_iq-containing models (\"Additive + 5 Noise\", \"Additive (HS + IQ)\", and \"Interaction (HS * IQ)\"), including a dashed vertical reference line at 0. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: evaluating-and-comparing-models-with-cross-validation-11-answer
+#| echo: true
+#| fig-alt: "Horizontal dot-and-interval plot comparing In-Sample Log Score differences and PSIS-LOO elpd_diff (+/-1 SE) relative to the Additive (HS + IQ) baseline at 0 across three models. Additive + 5 Noise sits at +2.50 in-sample but drops to -2.14 (+/-2.29) under PSIS-LOO, whereas Interaction (HS * IQ) sits at +4.37 in-sample and +3.65 (+/-2.79) under PSIS-LOO."
+loo_sub <- map(bayes_fits[c("Additive (HS + IQ)", "Additive + 5 noise", "Interaction (HS * IQ)")], loo)
+base_lpd <- sum(log(colMeans(exp(log_lik(bayes_fits[["Additive (HS + IQ)"]])))))
+
+plot_comp_df <- imap(
+  list(
+    `Additive (HS + IQ)` = "Additive (HS + IQ)",
+    `Additive + 5 Noise` = "Additive + 5 noise",
+    `Interaction (HS * IQ)` = "Interaction (HS * IQ)"
+  ),
+  \(key, label) {
+    l_in <- sum(log(colMeans(exp(log_lik(bayes_fits[[key]]))))) - base_lpd
+    if (key == "Additive (HS + IQ)") {
+      el_diff <- 0
+      el_se <- 0
+    } else {
+      df_c <- as_tibble(loo_compare(list(base = loo_sub[["Additive (HS + IQ)"]], alt = loo_sub[[key]])))
+      sign_mult <- if (df_c$model[[1]] == "alt") 1 else -1
+      el_diff <- sign_mult * abs(df_c$elpd_diff[[2]])
+      el_se <- df_c$se_diff[[2]]
+    }
+    tibble(
+      model = label,
+      `In-Sample Log Score` = l_in,
+      `PSIS-LOO (elpd_diff)` = el_diff,
+      loo_se = el_se
+    )
+  }
+) |>
+  list_rbind() |>
+  pivot_longer(
+    cols = c(`In-Sample Log Score`, `PSIS-LOO (elpd_diff)`),
+    names_to = "metric",
+    values_to = "diff"
+  ) |>
+  mutate(
+    se = if_else(metric == "PSIS-LOO (elpd_diff)", loo_se, 0),
+    model = factor(model, levels = c("Additive + 5 Noise", "Additive (HS + IQ)", "Interaction (HS * IQ)"))
+  )
+
+ggplot(plot_comp_df, aes(x = diff, y = model, color = metric)) +
+  geom_vline(xintercept = 0, linetype = "dashed") +
+  geom_pointrange(
+    aes(xmin = diff - se, xmax = diff + se),
+    position = position_dodge(width = 0.4)
+  )
+```
+
+###
+
+Plotting both metrics on the same log-score scale makes overfitting concrete: `"Additive + 5 Noise"` straddles opposite sides of zero (`+2.50` within sample vs `-2.14` out of sample), whereas `"Interaction (HS * IQ)"` stays positive under both (`+4.37` and `+3.65`) with a wide `±2.79` uncertainty bar.
+
+### Exercise 12
+
+Polish that model-comparison plot into a finished graphic. Format the horizontal axis with explicit `+` signs and `" pts"` suffixes, assign distinct red and blue colors to `"In-Sample Log Score"` and `"PSIS-LOO (elpd_diff)"`, place the legend on top with `theme_minimal()`, and add a declarative title, a takeaway subtitle citing `+2.5` versus `-2.1` for noise and `+3.7` (`±2.8`) for the interaction, a clear x-axis label, and a source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: evaluating-and-comparing-models-with-cross-validation-12
+#| echo: false
+learnr2::question(
+  "Polish that model-comparison plot into a finished graphic. Format the horizontal axis with explicit + signs and \" pts\" suffixes, assign distinct red and blue colors to \"In-Sample Log Score\" and \"PSIS-LOO (elpd_diff)\", place the legend on top with theme_minimal(), and add a declarative title, a takeaway subtitle citing +2.5 versus -2.1 for noise and +3.7 (+/-2.8) for the interaction, a clear x-axis label, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: evaluating-and-comparing-models-with-cross-validation-12-answer
+#| echo: true
+#| fig-alt: "Polished horizontal dot-and-interval chart contrasting red In-Sample Log Score changes with blue PSIS-LOO elpd_diff (+/-1 SE) relative to the Additive (HS + IQ) baseline across three models. Adding 5 random noise predictors inflates in-sample log score (+2.5 pts) yet hurts PSIS-LOO (-2.1 +/- 2.3 pts), whereas Interaction (HS * IQ) yields +4.4 pts in-sample and +3.7 +/- 2.8 pts under PSIS-LOO."
+loo_sub <- map(bayes_fits[c("Additive (HS + IQ)", "Additive + 5 noise", "Interaction (HS * IQ)")], loo)
+base_lpd <- sum(log(colMeans(exp(log_lik(bayes_fits[["Additive (HS + IQ)"]])))))
+
+plot_comp_df <- imap(
+  list(
+    `Additive (HS + IQ)` = "Additive (HS + IQ)",
+    `Additive + 5 Noise` = "Additive + 5 noise",
+    `Interaction (HS * IQ)` = "Interaction (HS * IQ)"
+  ),
+  \(key, label) {
+    l_in <- sum(log(colMeans(exp(log_lik(bayes_fits[[key]]))))) - base_lpd
+    if (key == "Additive (HS + IQ)") {
+      el_diff <- 0
+      el_se <- 0
+    } else {
+      df_c <- as_tibble(loo_compare(list(base = loo_sub[["Additive (HS + IQ)"]], alt = loo_sub[[key]])))
+      sign_mult <- if (df_c$model[[1]] == "alt") 1 else -1
+      el_diff <- sign_mult * abs(df_c$elpd_diff[[2]])
+      el_se <- df_c$se_diff[[2]]
+    }
+    tibble(
+      model = label,
+      `In-Sample Log Score` = l_in,
+      `PSIS-LOO (elpd_diff)` = el_diff,
+      loo_se = el_se
+    )
+  }
+) |>
+  list_rbind() |>
+  pivot_longer(
+    cols = c(`In-Sample Log Score`, `PSIS-LOO (elpd_diff)`),
+    names_to = "metric",
+    values_to = "diff"
+  ) |>
+  mutate(
+    se = if_else(metric == "PSIS-LOO (elpd_diff)", loo_se, 0),
+    model = factor(model, levels = c("Additive + 5 Noise", "Additive (HS + IQ)", "Interaction (HS * IQ)"))
+  )
+
+ggplot(plot_comp_df, aes(x = diff, y = model, color = metric)) +
+  geom_vline(xintercept = 0, linetype = "dashed", color = "gray40") +
+  geom_pointrange(
+    aes(xmin = diff - se, xmax = diff + se),
+    position = position_dodge(width = 0.45),
+    size = 0.65,
+    linewidth = 0.85
+  ) +
+  scale_x_continuous(labels = label_number(style_positive = "plus", suffix = " pts")) +
+  scale_color_manual(
+    values = c(
+      "In-Sample Log Score" = "#c53030",
+      "PSIS-LOO (elpd_diff)" = "#2b6cb0"
+    )
+  ) +
+  theme_minimal() +
+  theme(legend.position = "top") +
+  labs(
+    title = "Within-Sample vs. Cross-Validated Log-Score Differences on Child Test Scores",
+    subtitle = "Adding 5 random noise predictors inflates in-sample log score (+2.5) yet hurts\nPSIS-LOO (-2.1 +/- 2.3), whereas HS * IQ adds a modest +3.7 (+/- 2.8) LOO gain",
+    x = "Log-Score Difference vs. Additive (HS + IQ) Baseline (+/- 1 SE for LOO)",
+    y = NULL,
+    color = NULL,
+    caption = "Source: National Longitudinal Survey of Youth (434 mother-child pairs; 1,000 MCMC draws)"
+  )
+```
+
+###
+
+Cross-validation guards against mistaking noise fitting for substantive discovery, yet predictive scores should never become a blind variable-selection tournament: post-treatment variables can boost `elpd_loo` while biasing causal estimates, and regularizing priors or model expansion often beats dropping plausible predictors.
+
+## Summary
+
+This tutorial covered Chapter 11: Assumptions, Diagnostics, and Model Evaluation from [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/) by Andrew Gelman, Jennifer Hill & Aki Vehtari. You have learned how to evaluate regression assumptions in order of substantive importance, diagnose misfit through residual plots and posterior predictive simulations, and compare candidate models using explained variance and Pareto-smoothed leave-one-out cross-validation.
+
+For deeper methodological detail on simulation-based model checking, Bayesian explained variance, and cross-validation workflow, see Aki Vehtari, Andrew Gelman, and Jonah Gabry's `2017` *Statistics and Computing* article [*Practical Bayesian Model Evaluation Using Leave-One-Out Cross-Validation and WAIC*](https://doi.org/10.1007/s11222-016-9696-4) and Jonah Gabry, Daniel Simpson, Aki Vehtari, Michael Betancourt, and Andrew Gelman's `2019` *Journal of the Royal Statistical Society: Series A* paper [*Visualization in Bayesian Workflow*](https://doi.org/10.1111/rssa.12378).
+
+### Exercise 1
+
+Render one last time. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://github.com/your-github-username/assumptions-and-diagnostics/blob/main/analysis.qmd`.
+
+###
+
+Your completed Quarto report pairs residual and posterior predictive diagnostics on `434` mother-child pairs with Bayesian $R^2$ (`0.214`, `90%` CI `[0.163, 0.271]`) and PSIS-LOO comparisons separating genuine signal (`+38.6` for `mom_iq`, `+3.65` for `mom_hs:mom_iq`) from pure-noise overfitting (`-2.14` out of sample vs `+2.50` within sample).
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd Paste the URL of your published page.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://your-github-username.github.io/assumptions-and-diagnostics/`.
+
+###
+
+The next tutorial, "Transformations and Regression," shows how centering, standardizing, logarithmic rescaling, and indicator variables make regression coefficients interpretable and bring skewed multiplicative relationships closer to additivity and linearity.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "assumptions-and-diagnostics")
+```

@@ -1,0 +1,1263 @@
+---
+title: "Advanced Regression and Multilevel Models"
+subtitle: "Partial pooling across clustered groups, custom nonlinear likelihoods, nonparametric smoothing, and scalable Bayesian computation."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 22
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(tidyverse)
+library(rstanarm)
+library(lme4)
+library(broom)
+library(broom.mixed)
+library(scales)
+
+radon_tbl <- as_tibble(radon)
+
+county_summary <- radon_tbl |>
+  summarize(
+    n_homes = n(),
+    mean_log_radon = mean(log_radon),
+    prop_first_floor = mean(floor),
+    log_uranium = first(log_uranium),
+    .by = county
+  ) |>
+  arrange(n_homes, county)
+
+fit_pool <- lm(log_radon ~ floor, data = radon_tbl)
+fit_nopool <- lm(log_radon ~ 0 + county + floor, data = radon_tbl)
+fit_mlm <- lmer(log_radon ~ floor + log_uranium + (1 | county), data = radon_tbl)
+
+nopool_df <- tidy(fit_nopool) |>
+  filter(str_starts(term, "county")) |>
+  mutate(county = str_remove(term, "^county")) |>
+  left_join(select(county_summary, county, n_homes, log_uranium), by = "county") |>
+  select(county, n_homes, log_uranium, estimate, std.error) |>
+  arrange(estimate)
+
+fix_b <- fixef(fit_mlm)
+re_mat <- ranef(fit_mlm, condVar = TRUE)$county
+mlm_df <- tibble(
+  county = rownames(re_mat),
+  re_shift = re_mat[, "(Intercept)"],
+  mlm_se = sqrt(as.numeric(attr(re_mat, "postVar")))
+)
+
+county_est <- county_summary |>
+  mutate(county = as.character(county)) |>
+  left_join(select(nopool_df, county, nopool_est = estimate, nopool_se = std.error), by = "county") |>
+  left_join(mlm_df, by = "county") |>
+  mutate(
+    uranium_line = fix_b[["(Intercept)"]] + fix_b[["log_uranium"]] * log_uranium,
+    mlm_est = uranium_line + re_shift
+  )
+
+golf <- read_csv("data/golf.csv", show_col_types = FALSE)
+fit_logit <- glm(cbind(y, n - y) ~ x, family = binomial, data = golf)
+
+r_ball <- (1.68 / 2) / 12
+R_cup <- (4.25 / 2) / 12
+
+neg_ll_golf <- function(sigma) {
+  if (sigma <= 0) return(1e10)
+  p <- 2 * pnorm(asin((R_cup - r_ball) / golf$x) / sigma) - 1
+  p <- pmin(pmax(p, 1e-12), 1 - 1e-12)
+  -sum(dbinom(golf$y, size = golf$n, prob = p, log = TRUE))
+}
+
+opt_golf <- optim(0.03, neg_ll_golf, method = "BFGS", hessian = TRUE)
+sigma_hat <- opt_golf$par
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers Chapter 22: Advanced Regression and Multilevel Models from [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/) by [Andrew Gelman](https://sites.stat.columbia.edu/gelman/), Jennifer Hill, and Aki Vehtari. You will learn how multilevel partial pooling stabilizes noisy group-level estimates and how domain-driven nonlinear likelihoods, nonparametric smoothers, and mode-based Bayesian approximations extend standard generalized linear models.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `advanced-regression`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"Advanced Regression and Multilevel Models"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named advanced-regression. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"Advanced Regression and Multilevel Models\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+Linear and generalized linear models share one core architecture: a linear predictor $u_i = X_i \beta$ mapped through a link function alongside an error distribution. Pushing beyond that template becomes essential when observations are censored or measured with error, residuals correlate across time or space, predictors outnumber stable degrees of freedom, units cluster in sparse groups, or physical geometry dictates a genuinely nonlinear equation.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads **[tidyverse](https://www.tidyverse.org/)**, **[rstanarm](https://mc-stan.org/rstanarm/)**, **[lme4](https://github.com/lme4/lme4)**, **[broom](https://broom.tidymodels.org/)**, **[broom.mixed](https://bbolker.github.io/broom.mixed/)**, and **[scales](https://scales.r-lib.org/)**, with `#| message: false` so startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads tidyverse, rstanarm, lme4, broom, broom.mixed, and scales, with #| message: false so startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(tidyverse)
+library(rstanarm)
+library(lme4)
+library(broom)
+library(broom.mixed)
+library(scales)
+```
+
+###
+
+Loading **tidyverse** attaches **[readr](https://readr.tidyverse.org/)**, **[dplyr](https://dplyr.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)** for data preparation and visualization, while **lme4** fits hierarchical mixed-effects regressions and **rstanarm** performs Hamiltonian Monte Carlo and Laplace-mode Bayesian inference. Together, **broom** and **broom.mixed** extract aligned coefficient and variance-component tables across classical, multilevel, and Bayesian fits.
+
+### Exercise 3
+
+Create a `data` directory at the top level of the `advanced-regression` repo.
+
+In the bash Terminal, run `ls`. CP/CR.
+
+```{r}
+#| label: introduction-3
+#| echo: false
+learnr2::question(
+  "Create a data directory at the top level of the advanced-regression repo. In the bash Terminal, run ls. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+advanced-regression $ ls
+analysis.html  analysis.qmd  data
+```
+
+###
+
+Before turning to grouped and nonlinear data, distinguish two common forms of incomplete measurement. Right-censored survival times (such as patients still alive when a trial ends) must enter the likelihood directly, while random measurement noise on an outcome $y^* = y + \eta$ folds harmlessly into the regression error term whereas measurement noise on a predictor $x^* = x + \eta$ biases the estimated slope toward zero even in arbitrarily large samples.
+
+## Multilevel partial pooling across Minnesota counties
+
+Clustered observations—homes nested inside counties, students inside schools, or repeated waves inside respondents—violate independent-error assumptions and vary widely in group sample size. Using `919` Minnesota household radon measurements from **rstanarm**, this section contrasts complete pooling, noisy fixed-effect county indicators, and two-level partial pooling.
+
+### Exercise 1
+
+Add a working chunk to `analysis.qmd` that converts `radon` from **rstanarm** into a tibble `radon_tbl` and prints it. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: multilevel-partial-pooling-across-minnesota-counties-1
+#| echo: false
+learnr2::question(
+  "Add a working chunk to analysis.qmd that converts radon from rstanarm into a tibble radon_tbl and prints it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: multilevel-partial-pooling-across-minnesota-counties-1-answer
+#| echo: true
+radon_tbl <- as_tibble(radon)
+radon_tbl
+```
+
+###
+
+Collected by the U.S. Environmental Protection Agency and the Minnesota Department of Health, `radon_tbl` records log household radon concentration (`log_radon`, in log picocuries per liter), measurement level (`floor = 0` for basements, `floor = 1` for ground floors), county soil uranium (`log_uranium`, in log parts per million), and `county` across `919` homes. Just as time-series models capture dependence with an autoregressive correlation $\rho^{|i - j|}\sigma^2$, hierarchical models capture within-county correlation through shared county intercepts.
+
+### Exercise 2
+
+Replace the code in that chunk to summarize `n_homes`, `mean_log_radon`, `prop_first_floor`, and `log_uranium` for each `county`, sort by `n_homes` and `county`, and print the `5` smallest-sample counties stacked above the `5` largest-sample counties with continuous columns rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: multilevel-partial-pooling-across-minnesota-counties-2
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk to summarize n_homes, mean_log_radon, prop_first_floor, and log_uranium for each county, sort by n_homes and county, and print the 5 smallest-sample counties stacked above the 5 largest-sample counties with continuous columns rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: multilevel-partial-pooling-across-minnesota-counties-2-answer
+#| echo: true
+county_summary <- radon_tbl |>
+  summarize(
+    n_homes = n(),
+    mean_log_radon = mean(log_radon),
+    prop_first_floor = mean(floor),
+    log_uranium = first(log_uranium),
+    .by = county
+  ) |>
+  arrange(n_homes, county)
+
+bind_rows(
+  slice_head(county_summary, n = 5),
+  slice_tail(county_summary, n = 5)
+) |>
+  mutate(across(c(mean_log_radon, prop_first_floor, log_uranium), ~ round(.x, 3))) |>
+  print(n = 10)
+```
+
+###
+
+Sample sizes span two orders of magnitude across Minnesota's `85` sampled counties: rural `MAHNOMEN`, `MURRAY`, and `WILKIN` contain just `1` home apiece (`COOK` and `FILLMORE` have `2`), whereas metropolitan `HENNEPIN` (`105`) and `STLOUIS` (`116`) supply over a fifth of the statewide dataset. That imbalance creates the classic regularization dilemma: dropping `county` discards genuine geological variation, while estimating `85` unpenalized county dummies overfits `1`- and `2`-home counties.
+
+### Exercise 3
+
+Fit a complete-pooling linear regression `fit_pool` predicting `log_radon` from `floor` across all `919` homes without county distinctions, and print its tidied estimates, standard errors, and `95%` confidence intervals rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: multilevel-partial-pooling-across-minnesota-counties-3
+#| echo: false
+learnr2::question(
+  "Fit a complete-pooling linear regression fit_pool predicting log_radon from floor across all 919 homes without county distinctions, and print its tidied estimates, standard errors, and 95% confidence intervals rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: multilevel-partial-pooling-across-minnesota-counties-3-answer
+#| echo: true
+fit_pool <- lm(log_radon ~ floor, data = radon_tbl)
+tidy(fit_pool, conf.int = TRUE) |>
+  select(term, estimate, std.error, conf.low, conf.high) |>
+  mutate(across(where(is.numeric), ~ round(.x, 3)))
+```
+
+###
+
+Pooling every county together estimates a statewide basement mean of `1.36` log pCi/L (`95%` CI `[1.31, 1.42]`) and a first-floor drop of `-0.586` log units (`95%` CI `[-0.724, -0.449]`, roughly a `44%` lower radon concentration above ground because soil gas enters through basements). Yet forcing `COOK` (`log_uranium = -0.505`) and `MURRAY` (`log_uranium = 0.399`) onto the exact same `1.36` basement baseline ignores substantial county-level geology.
+
+### Exercise 4
+
+Fit a no-pooling fixed-effects linear regression `fit_nopool` with a separate basement intercept for every `county` and no global intercept (`0 + county + floor`), join `n_homes` and `log_uranium` from `county_summary`, and print the `5` lowest and `5` highest county basement intercepts with their standard errors rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: multilevel-partial-pooling-across-minnesota-counties-4
+#| echo: false
+learnr2::question(
+  "Fit a no-pooling fixed-effects linear regression fit_nopool with a separate basement intercept for every county and no global intercept (0 + county + floor), join n_homes and log_uranium from county_summary, and print the 5 lowest and 5 highest county basement intercepts with their standard errors rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: multilevel-partial-pooling-across-minnesota-counties-4-answer
+#| echo: true
+fit_nopool <- lm(log_radon ~ 0 + county + floor, data = radon_tbl)
+
+nopool_df <- tidy(fit_nopool) |>
+  filter(str_starts(term, "county")) |>
+  mutate(county = str_remove(term, "^county")) |>
+  left_join(select(county_summary, county, n_homes, log_uranium), by = "county") |>
+  select(county, n_homes, log_uranium, estimate, std.error) |>
+  arrange(estimate)
+
+bind_rows(
+  slice_head(nopool_df, n = 5),
+  slice_tail(nopool_df, n = 5)
+) |>
+  mutate(across(c(log_uranium, estimate, std.error), ~ round(.x, 3))) |>
+  print(n = 10)
+```
+
+###
+
+Every single county at the top of the unpooled ranking has `4` or fewer sampled homes: `2`-home `LACQUIPARLE` (`2.95`, `SE = 0.515`), `3`-home `WATONWAN` (`2.70`, `SE = 0.422`), and `1`-home `MURRAY` (`2.50`, `SE = 0.727`). When predictors are numerous and group counts are tiny, unpenalized least squares mistakes sampling noise for extreme true risk—the exact instability that ridge, lasso, horseshoe, and multilevel priors exist to tame.
+
+### Exercise 5
+
+Fit a two-level varying-intercept regression `fit_mlm` predicting `log_radon` from `floor` and county-level `log_uranium` with varying intercepts by `county` (`(1 | county)`), and print the tidied fixed effects and random-effect standard deviations with Wald `95%` confidence intervals rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: multilevel-partial-pooling-across-minnesota-counties-5
+#| echo: false
+learnr2::question(
+  "Fit a two-level varying-intercept regression fit_mlm predicting log_radon from floor and county-level log_uranium with varying intercepts by county ((1 | county)), and print the tidied fixed effects and random-effect standard deviations with Wald 95% confidence intervals rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: multilevel-partial-pooling-across-minnesota-counties-5-answer
+#| echo: true
+fit_mlm <- lmer(log_radon ~ floor + log_uranium + (1 | county), data = radon_tbl)
+
+tidy(fit_mlm, conf.int = TRUE, conf.method = "Wald") |>
+  select(effect, group, term, estimate, std.error, conf.low, conf.high) |>
+  mutate(across(where(is.numeric), ~ round(.x, 3)))
+```
+
+###
+
+Controlling for first-floor placement (`-0.639`, `95%` CI `[-0.768, -0.509]`), a `1`-unit rise in `log_uranium` raises expected county radon by `0.697` log units (`95%` CI `[0.526, 0.869]`) around a `1.50` baseline at `log_uranium = 0`. Crucially, the unexplained between-county standard deviation (`sd__(Intercept) = 0.148`) is nearly five times smaller than within-county home-to-home variation (`sd__Observation = 0.728`), giving the model an empirical prior to pull noisy small-county averages toward their uranium-predicted baseline.
+
+### Exercise 6
+
+Extract the estimated between-county standard deviation $\hat{\sigma}_\alpha$ and within-county residual standard deviation $\hat{\sigma}_y$ from `fit_mlm`, and build a table for `n_homes = c(1, 2, 5, 10, 30, 105)` showing `noise_to_signal` ($\hat{\sigma}_y^2 / \hat{\sigma}_\alpha^2$), `county_data_weight` ($n / (n + \hat{\sigma}_y^2 / \hat{\sigma}_\alpha^2)$), and `uranium_prior_weight` ($1 - \text{weight}$), rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: multilevel-partial-pooling-across-minnesota-counties-6
+#| echo: false
+learnr2::question(
+  "Extract the estimated between-county standard deviation sigma_alpha and within-county residual standard deviation sigma_y from fit_mlm, and build a table for n_homes = c(1, 2, 5, 10, 30, 105) showing noise_to_signal (sigma_y^2 / sigma_alpha^2), county_data_weight (n / (n + sigma_y^2 / sigma_alpha^2)), and uranium_prior_weight (1 - weight), rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: multilevel-partial-pooling-across-minnesota-counties-6-answer
+#| echo: true
+vc_df <- as.data.frame(VarCorr(fit_mlm))
+sigma_alpha <- vc_df$sdcor[vc_df$grp == "county"]
+sigma_y <- vc_df$sdcor[vc_df$grp == "Residual"]
+
+tibble(n_homes = c(1L, 2L, 5L, 10L, 30L, 105L)) |>
+  mutate(
+    noise_to_signal = sigma_y^2 / sigma_alpha^2,
+    county_data_weight = n_homes / (n_homes + noise_to_signal),
+    uranium_prior_weight = 1 - county_data_weight
+  ) |>
+  mutate(across(-n_homes, ~ round(.x, 3)))
+```
+
+###
+
+Because within-county home variance exceeds residual county variance by `24.3` to `1` ($0.728^2 / 0.148^2 \approx 24.3$), a single-home county receives only `3.9%` weight on its local measurement (`96.1%` weight on its uranium regression prediction) and a `2`-home county receives `7.6%`. By `30` homes a county passes `55.2%` weight on its own sample, and `105`-home `HENNEPIN` places `81.2%` weight on its observed homes.
+
+### Exercise 7
+
+Compute basement (`floor = 0`) log-radon estimates across all `85` counties under no pooling (`nopool_est`), the county-level uranium regression line (`uranium_line`), and multilevel partial pooling (`mlm_est`), and print `8` counties (`MAHNOMEN`, `MURRAY`, `WILKIN`, `COOK`, `LACQUIPARLE`, `RAMSEY`, `ANOKA`, and `HENNEPIN`) ordered by `n_homes` and `county`, rounded to `2` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: multilevel-partial-pooling-across-minnesota-counties-7
+#| echo: false
+learnr2::question(
+  "Compute basement (floor = 0) log-radon estimates across all 85 counties under no pooling (nopool_est), the county-level uranium regression line (uranium_line), and multilevel partial pooling (mlm_est), and print 8 counties (MAHNOMEN, MURRAY, WILKIN, COOK, LACQUIPARLE, RAMSEY, ANOKA, and HENNEPIN) ordered by n_homes and county, rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: multilevel-partial-pooling-across-minnesota-counties-7-answer
+#| echo: true
+fix_b <- fixef(fit_mlm)
+re_mat <- ranef(fit_mlm, condVar = TRUE)$county
+mlm_df <- tibble(
+  county = rownames(re_mat),
+  re_shift = re_mat[, "(Intercept)"],
+  mlm_se = sqrt(as.numeric(attr(re_mat, "postVar")))
+)
+
+county_est <- county_summary |>
+  mutate(county = as.character(county)) |>
+  left_join(select(nopool_df, county, nopool_est = estimate, nopool_se = std.error), by = "county") |>
+  left_join(mlm_df, by = "county") |>
+  mutate(
+    uranium_line = fix_b[["(Intercept)"]] + fix_b[["log_uranium"]] * log_uranium,
+    mlm_est = uranium_line + re_shift
+  )
+
+county_est |>
+  filter(county %in% c("MAHNOMEN", "MURRAY", "WILKIN", "COOK", "LACQUIPARLE", "RAMSEY", "ANOKA", "HENNEPIN")) |>
+  arrange(n_homes, county) |>
+  select(county, n_homes, log_uranium, nopool_est, uranium_line, mlm_est) |>
+  mutate(across(where(is.numeric) & !n_homes, ~ round(.x, 2)))
+```
+
+###
+
+Adaptive shrinkage works in both directions: `2`-home `LACQUIPARLE` drops from an extreme unpooled `2.95` down to `1.81` near its `1.71` uranium expectation, whereas `2`-home `COOK` rises from `0.72` up to `1.11` near its `1.14` uranium expectation. Meanwhile, `52`-home `ANOKA` (`0.93` vs `0.92`) and `105`-home `HENNEPIN` (`1.39` vs `1.40`) barely move because dozens of local measurements anchor them firmly.
+
+### Exercise 8
+
+Refit the multilevel model via maximum likelihood (`REML = FALSE`) so log-likelihoods are comparable across different fixed-effect structures, and print a three-row comparison table (`"Complete pooling"`, `"No pooling (85 counties)"`, and `"Multilevel partial pooling"`) showing parameter count `n_params`, rounded `log_lik` and `aic` (to whole integers), and the cross-county standard deviation `county_sd` of basement estimates (to `3` decimal places). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: multilevel-partial-pooling-across-minnesota-counties-8
+#| echo: false
+learnr2::question(
+  "Refit the multilevel model via maximum likelihood (REML = FALSE) so log-likelihoods are comparable across different fixed-effect structures, and print a three-row comparison table (\"Complete pooling\", \"No pooling (85 counties)\", and \"Multilevel partial pooling\") showing parameter count n_params, rounded log_lik and aic (to whole integers), and the cross-county standard deviation county_sd of basement estimates (to 3 decimal places). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: multilevel-partial-pooling-across-minnesota-counties-8-answer
+#| echo: true
+fit_mlm_ml <- lmer(log_radon ~ floor + log_uranium + (1 | county), data = radon_tbl, REML = FALSE)
+
+tibble(
+  model = c("Complete pooling", "No pooling (85 counties)", "Multilevel partial pooling"),
+  n_params = as.integer(c(attr(logLik(fit_pool), "df"), attr(logLik(fit_nopool), "df"), attr(logLik(fit_mlm_ml), "df"))),
+  log_lik = as.integer(round(c(as.numeric(logLik(fit_pool)), as.numeric(logLik(fit_nopool)), as.numeric(logLik(fit_mlm_ml))), 0)),
+  aic = as.integer(round(c(AIC(fit_pool), AIC(fit_nopool), AIC(fit_mlm_ml)), 0)),
+  county_sd = round(c(0, sd(county_est$nopool_est), sd(county_est$mlm_est)), 3)
+)
+```
+
+###
+
+Spending `87` parameters on separate county indicators inflates cross-county spread to `0.462` log units and yields `AIC = 2104`, worse than `5`-parameter multilevel partial pooling by `46` AIC points (`AIC = 2058`, `county_sd = 0.277`). Multilevel modeling captures real county heterogeneity (`121` AIC points better than `2179` complete pooling) without paying a steep penalty for `85` unregularized intercepts.
+
+### Exercise 9
+
+Build a rough two-panel scatterplot comparing `"No Pooling (Separate County Intercepts)"` against `"Multilevel Partial Pooling"` across all `85` counties, plotting basement radon estimates (`y`) with `±1 SE` vertical error bars against county `log_uranium` (`x`) and overlaying the multilevel uranium trend line. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: multilevel-partial-pooling-across-minnesota-counties-9
+#| echo: false
+learnr2::question(
+  "Build a rough two-panel scatterplot comparing \"No Pooling (Separate County Intercepts)\" against \"Multilevel Partial Pooling\" across all 85 counties, plotting basement radon estimates (y) with +-1 SE vertical error bars against county log_uranium (x) and overlaying the multilevel uranium trend line. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: multilevel-partial-pooling-across-minnesota-counties-9-answer
+#| echo: true
+#| fig-alt: "Two-panel scatterplot of estimated county basement log-radon against county soil log-uranium across 85 Minnesota counties, comparing no pooling on the left with multilevel partial pooling on the right. No-pooling estimates scatter widely between 0.49 and 2.95 with tall error bars, whereas multilevel estimates cluster tightly along the upward-sloping uranium line with compressed error bars."
+plot_radon_long <- bind_rows(
+  county_est |>
+    transmute(
+      county, n_homes, log_uranium,
+      model = "No Pooling (Separate County Intercepts)",
+      est = nopool_est, se = nopool_se
+    ),
+  county_est |>
+    transmute(
+      county, n_homes, log_uranium,
+      model = "Multilevel Partial Pooling",
+      est = mlm_est, se = mlm_se
+    )
+) |>
+  mutate(
+    model = factor(model, levels = c("No Pooling (Separate County Intercepts)", "Multilevel Partial Pooling"))
+  )
+
+ggplot(plot_radon_long, aes(x = log_uranium, y = est)) +
+  geom_errorbar(aes(ymin = est - se, ymax = est + se), width = 0, alpha = 0.45) +
+  geom_abline(intercept = fix_b[["(Intercept)"]], slope = fix_b[["log_uranium"]], color = "steelblue", linewidth = 0.9) +
+  geom_point(size = 1.8) +
+  facet_wrap(~ model)
+```
+
+###
+
+Side-by-side panels expose the visual signature of hierarchical shrinkage: the tallest error bars in the left panel belong to `1`- to `4`-home counties scattered far from the geological trend, and those exact points collapse onto the upward-sloping uranium line in the right panel while short-bar urban counties stay put.
+
+### Exercise 10
+
+Polish that two-panel comparison into a publication-ready graphic. Color counties by sample-size tier (`"1-4 Homes"`, `"5-29 Homes"`, `"30+ Homes"`), add a dashed horizontal line at the `1.36` complete-pooling baseline, label `"Lac Qui Parle (n = 2)"` and `"Hennepin (n = 105)"` in both panels, apply `theme_minimal()` with the legend on top, and add a declarative title, a takeaway subtitle citing `Lac Qui Parle` shrinking from `2.95` to `1.81` while `Hennepin` holds at `1.40` versus `1.39`, readable axis titles with units, and a source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: multilevel-partial-pooling-across-minnesota-counties-10
+#| echo: false
+learnr2::question(
+  "Polish that two-panel comparison into a publication-ready graphic. Color counties by sample-size tier (\"1-4 Homes\", \"5-29 Homes\", \"30+ Homes\"), add a dashed horizontal line at the 1.36 complete-pooling baseline, label \"Lac Qui Parle (n = 2)\" and \"Hennepin (n = 105)\" in both panels, apply theme_minimal() with the legend on top, and add a declarative title, a takeaway subtitle citing Lac Qui Parle shrinking from 2.95 to 1.81 while Hennepin holds at 1.40 versus 1.39, readable axis titles with units, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: multilevel-partial-pooling-across-minnesota-counties-10-answer
+#| echo: true
+#| fig-alt: "Faceted scatterplot of basement log-radon estimates (log pCi/L) against county soil uranium (log ppm) across 85 Minnesota counties colored by sample size (1-4, 5-29, and 30+ homes) under no pooling versus multilevel partial pooling. Red 1-4 home points such as 2-home Lac Qui Parle shrink sharply from 2.95 down to 1.81 near the solid uranium trend line, while blue 30+ home counties such as 105-home Hennepin stay steady at 1.40 versus 1.39 above the dashed 1.36 statewide baseline."
+plot_radon_tiered <- plot_radon_long |>
+  mutate(
+    size_tier = case_when(
+      n_homes <= 4 ~ "1-4 Homes",
+      n_homes <= 29 ~ "5-29 Homes",
+      TRUE ~ "30+ Homes"
+    ) |> factor(levels = c("1-4 Homes", "5-29 Homes", "30+ Homes"))
+  )
+
+label_pts <- plot_radon_tiered |>
+  filter(county %in% c("LACQUIPARLE", "HENNEPIN")) |>
+  mutate(
+    clean_label = if_else(county == "LACQUIPARLE", "Lac Qui Parle (n = 2)", "Hennepin (n = 105)"),
+    vjust_val = if_else(county == "LACQUIPARLE", -0.8, 1.6)
+  )
+
+ggplot(plot_radon_tiered, aes(x = log_uranium, y = est, color = size_tier)) +
+  geom_hline(yintercept = coef(fit_pool)[["(Intercept)"]], linetype = "dashed", color = "gray55") +
+  geom_errorbar(aes(ymin = est - se, ymax = est + se), width = 0, alpha = 0.45) +
+  geom_abline(
+    intercept = fix_b[["(Intercept)"]],
+    slope = fix_b[["log_uranium"]],
+    color = "#1a365d",
+    linewidth = 0.9
+  ) +
+  geom_point(size = 2) +
+  geom_text(
+    data = label_pts,
+    aes(label = clean_label, vjust = vjust_val),
+    color = "gray15",
+    size = 3,
+    show.legend = FALSE
+  ) +
+  facet_wrap(~ model) +
+  scale_color_manual(
+    values = c("1-4 Homes" = "#c53030", "5-29 Homes" = "#dd6b20", "30+ Homes" = "#2b6cb0")
+  ) +
+  theme_minimal() +
+  theme(legend.position = "top") +
+  labs(
+    title = "County Basement Log-Radon Estimates by Soil Uranium Across 85 Minnesota Counties",
+    subtitle = "Partial pooling pulls 2-home Lac Qui Parle from 2.95 down to 1.81 near the uranium trend,\nwhile 105-home Hennepin stays steady at 1.40 vs. 1.39",
+    x = "County Soil Uranium Concentration (log ppm)",
+    y = "Estimated Basement Radon (log pCi/L)",
+    color = "County Sample Size",
+    caption = "Source: U.S. EPA and Minnesota Department of Health radon survey (919 homes across 85 counties)"
+  )
+```
+
+###
+
+Multilevel regression generalizes seamlessly to varying slopes (`(1 + floor | county)`) and non-nested cross-classifications such as state-by-year election panels or survey cells used in poststratification. Estimating the group-level prior variance from the data itself protects sparse cells from sampling noise while letting data-rich groups speak for themselves.
+
+### Exercise 11
+
+Commit `analysis.qmd` with the message below, and push.
+
+```default
+Shrink county radon estimates with multilevel partial pooling
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: multilevel-partial-pooling-across-minnesota-counties-11
+#| echo: false
+learnr2::question(
+  "Commit analysis.qmd with the message below, and push. Shrink county radon estimates with multilevel partial pooling In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+advanced-regression $ git log --oneline -3
+c94b2e1 (HEAD -> main, origin/main) Shrink county radon estimates with multilevel partial pooling
+71d8a03 Initial commit
+```
+
+###
+
+Multilevel radon modeling retained a linear predictor inside each level. Some scientific problems violate linear-in-parameters structure altogether, calling either for mechanistic nonlinear likelihoods built from geometry and physics or for flexible nonparametric smoothers.
+
+## Nonlinear geometry and smoothing in golf putting
+
+Polynomials and basis expansions remain linear in $\beta$, yet parameters buried inside trigonometric or normal-cumulative expressions—such as the angular dispersion $\sigma$ in $p(x) = 2\Phi(\arcsin((R - r)/x)/\sigma) - 1$—cannot be estimated with ordinary linear predictors. Analyzing `5,988` professional PGA Tour putts from `2` to `20` feet, this section compares binomial logistic regression, Hamiltonian Monte Carlo versus mode-based Bayesian approximation, nonparametric local regression, and a one-parameter geometry model.
+
+### Exercise 1
+
+Download `golf.csv` from `https://github.com/learnr2-tutorials/gelman.regression/raw/refs/heads/main/inst/tutorials/advanced-regression/data/golf.csv` into your `data/` directory.
+
+In the bash Terminal, run `ls data`. CP/CR.
+
+```{r}
+#| label: nonlinear-geometry-and-smoothing-in-golf-putting-1
+#| echo: false
+learnr2::question(
+  "Download golf.csv from https://github.com/learnr2-tutorials/gelman.regression/raw/refs/heads/main/inst/tutorials/advanced-regression/data/golf.csv into your data/ directory. In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+advanced-regression $ ls data
+golf.csv
+```
+
+###
+
+Compiled by statistician Donald Berry from PGA Tour television broadcasts, `golf.csv` aggregates `n` putt attempts and `y` successful makes at each whole-foot distance `x` from `2` feet to `20` feet.
+
+### Exercise 2
+
+Add a new working chunk to `analysis.qmd` that reads `data/golf.csv` without column-type messages, computes empirical make proportion `prop = y / n` and binomial standard error `se = sqrt(prop * (1 - prop) / n)`, and prints all `19` rows with `prop` and `se` rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: nonlinear-geometry-and-smoothing-in-golf-putting-2
+#| echo: false
+learnr2::question(
+  "Add a new working chunk to analysis.qmd that reads data/golf.csv without column-type messages, computes empirical make proportion prop = y / n and binomial standard error se = sqrt(prop * (1 - prop) / n), and prints all 19 rows with prop and se rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: nonlinear-geometry-and-smoothing-in-golf-putting-2-answer
+#| echo: true
+read_csv("data/golf.csv", show_col_types = FALSE) |>
+  mutate(
+    prop = round(y / n, 3),
+    se = round(sqrt((y / n) * (1 - y / n) / n), 3)
+  ) |>
+  print(n = 19)
+```
+
+###
+
+Across `5,988` total putts (`3,390` made), empirical accuracy drops steeply from `93.3%` at `2` feet (`1,346 / 1,443`, `se = 0.007`) to `58.9%` at `5` feet and `33.5%` at `10` feet, then levels off around `13.4%` to `17.3%` between `15` and `20` feet (`15.8%` at `20` feet). That asymmetric shape—steep decay near the hole followed by a long, flat tail—foreshadows trouble for a symmetric logistic S-curve.
+
+### Exercise 3
+
+Replace the code in that chunk to save `data/golf.csv` into `golf`, fit a binomial logistic regression `fit_logit` predicting `cbind(y, n - y)` from distance `x`, and print its tidied intercept and slope with standard errors and `95%` confidence intervals rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: nonlinear-geometry-and-smoothing-in-golf-putting-3
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk to save data/golf.csv into golf, fit a binomial logistic regression fit_logit predicting cbind(y, n - y) from distance x, and print its tidied intercept and slope with standard errors and 95% confidence intervals rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: nonlinear-geometry-and-smoothing-in-golf-putting-3-answer
+#| echo: true
+golf <- read_csv("data/golf.csv", show_col_types = FALSE)
+fit_logit <- glm(cbind(y, n - y) ~ x, family = binomial, data = golf)
+
+tidy(fit_logit, conf.int = TRUE) |>
+  select(term, estimate, std.error, conf.low, conf.high) |>
+  mutate(across(where(is.numeric), ~ round(.x, 3)))
+```
+
+###
+
+Maximum likelihood estimates a log-odds intercept of `2.23` (`SE = 0.058`, `95%` CI `[2.12, 2.35]`) and a per-foot slope of `-0.256` (`SE = 0.007`, `95%` CI `[-0.269, -0.243]`). Tiny standard errors confirm high statistical precision across `5,988` putts, yet narrow parameter uncertainty says nothing about whether a linear-logit functional form actually fits the data.
+
+### Exercise 4
+
+Compare full Hamiltonian Monte Carlo sampling against fast posterior-mode normal approximation in **rstanarm**. Replace the code in that chunk to fit `fit_stan_hmc` (`2` chains, `1,000` iterations, `refresh = 0`, `seed = 1`) and `fit_stan_opt` (`algorithm = "optimizing"`, `seed = 1`) on the same binomial logistic formula, and print a two-row table (`"(Intercept)"` and `"x"`) comparing `hmc_median`, `hmc_sd`, `opt_median`, `opt_sd`, Monte Carlo standard error `mcse`, split `Rhat`, and integer effective sample size `n_eff`, rounding continuous columns to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: nonlinear-geometry-and-smoothing-in-golf-putting-4
+#| echo: false
+learnr2::question(
+  "Compare full Hamiltonian Monte Carlo sampling against fast posterior-mode normal approximation in rstanarm. Replace the code in that chunk to fit fit_stan_hmc (2 chains, 1,000 iterations, refresh = 0, seed = 1) and fit_stan_opt (algorithm = \"optimizing\", seed = 1) on the same binomial logistic formula, and print a two-row table (\"(Intercept)\" and \"x\") comparing hmc_median, hmc_sd, opt_median, opt_sd, Monte Carlo standard error mcse, split Rhat, and integer effective sample size n_eff, rounding continuous columns to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: nonlinear-geometry-and-smoothing-in-golf-putting-4-answer
+#| echo: true
+fit_stan_hmc <- stan_glm(
+  cbind(y, n - y) ~ x,
+  family = binomial(link = "logit"),
+  data = golf,
+  chains = 2,
+  iter = 1000,
+  refresh = 0,
+  seed = 1
+)
+fit_stan_opt <- stan_glm(
+  cbind(y, n - y) ~ x,
+  family = binomial(link = "logit"),
+  data = golf,
+  algorithm = "optimizing",
+  seed = 1
+)
+
+opt_draws <- as.matrix(fit_stan_opt)
+as_tibble(
+  fit_stan_hmc$stan_summary[c("(Intercept)", "x"), c("50%", "sd", "se_mean", "Rhat", "n_eff")],
+  rownames = "term"
+) |>
+  rename(hmc_median = `50%`, hmc_sd = sd, mcse = se_mean) |>
+  mutate(
+    opt_median = apply(opt_draws[, term, drop = FALSE], 2, median),
+    opt_sd = apply(opt_draws[, term, drop = FALSE], 2, sd),
+    n_eff = as.integer(round(n_eff, 0))
+  ) |>
+  select(term, hmc_median, hmc_sd, opt_median, opt_sd, mcse, Rhat, n_eff) |>
+  mutate(across(c(hmc_median, hmc_sd, opt_median, opt_sd, mcse, Rhat), ~ round(.x, 3)))
+```
+
+###
+
+Hamiltonian Monte Carlo chains mix cleanly (`Rhat` of `1.000` and `0.998`, `n_eff` above `500`, and `mcse` at `0.002` and `0.000`), and Laplace mode optimization reproduces nearly identical medians (`2.23` and `-0.256`) and standard deviations (`0.057` and `0.006`) in a fraction of the compute time. Mode-based normal approximations scale cleanly to large generalized linear models with smooth posteriors, though full HMC remains safer whenever datasets are small or hierarchical funnel curvature is steep.
+
+### Exercise 5
+
+Diagnose where `fit_logit` fails across the `19` putting distances. Replace the code in that chunk to compute `prop`, binomial `se`, logistic predicted probability `p_logit`, and standardized residual `z_resid = (prop - p_logit) / se`, filtering to rows where `abs(z_resid) > 2` and rounding continuous columns to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: nonlinear-geometry-and-smoothing-in-golf-putting-5
+#| echo: false
+learnr2::question(
+  "Diagnose where fit_logit fails across the 19 putting distances. Replace the code in that chunk to compute prop, binomial se, logistic predicted probability p_logit, and standardized residual z_resid = (prop - p_logit) / se, filtering to rows where abs(z_resid) > 2 and rounding continuous columns to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: nonlinear-geometry-and-smoothing-in-golf-putting-5-answer
+#| echo: true
+golf |>
+  mutate(
+    prop = y / n,
+    se = sqrt(prop * (1 - prop) / n),
+    p_logit = fitted(fit_logit),
+    z_resid = (prop - p_logit) / se
+  ) |>
+  filter(abs(z_resid) > 2) |>
+  select(x, n, y, prop, p_logit, z_resid) |>
+  mutate(across(c(prop, p_logit, z_resid), ~ round(.x, 3))) |>
+  print(n = 19)
+```
+
+###
+
+Eleven of the `19` distances exceed `2` standard errors in magnitude, with a systematic sign reversal: logistic regression severely underpredicts `2`-foot tap-ins (`84.8%` vs `93.3%`, `z_resid = 12.8`), overpredicts every single middle distance from `5` to `10` feet (`z_resid` down to `-5.20` at `9` feet), and plunges far too low at `18`–`20` feet (`5.3%` vs `15.8%` at `20` feet, `z_resid = 3.55`).
+
+### Exercise 6
+
+Build the physical geometry of a straight golf putt from first principles. Using a standard golf ball radius `r_ball = (1.68 / 2) / 12` feet (half its `1.68`-inch diameter) and cup radius `R_cup = (4.25 / 2) / 12` feet (half its `4.25`-inch diameter), evaluate the maximum allowable aim error $\arcsin((R_{\text{cup}} - r_{\text{ball}}) / x)$ in radians (`threshold_rad`, `4` decimal places) and degrees (`threshold_deg`, `2` decimal places) at `x = c(2, 5, 10, 15, 20)` feet. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: nonlinear-geometry-and-smoothing-in-golf-putting-6
+#| echo: false
+learnr2::question(
+  "Build the physical geometry of a straight golf putt from first principles. Using a standard golf ball radius r_ball = (1.68 / 2) / 12 feet (half its 1.68-inch diameter) and cup radius R_cup = (4.25 / 2) / 12 feet (half its 4.25-inch diameter), evaluate the maximum allowable aim error asin((R_cup - r_ball) / x) in radians (threshold_rad, 4 decimal places) and degrees (threshold_deg, 2 decimal places) at x = c(2, 5, 10, 15, 20) feet. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: nonlinear-geometry-and-smoothing-in-golf-putting-6-answer
+#| echo: true
+r_ball <- (1.68 / 2) / 12
+R_cup <- (4.25 / 2) / 12
+
+tibble(x = c(2, 5, 10, 15, 20)) |>
+  mutate(
+    threshold_rad = round(asin((R_cup - r_ball) / x), 4),
+    threshold_deg = round(asin((R_cup - r_ball) / x) * 180 / pi, 2)
+  )
+```
+
+###
+
+For the ball's center of mass to enter the cup, its trajectory must pass within $R_{\text{cup}} - r_{\text{ball}} = 1.285$ inches of the hole's center. Because $\arcsin((R_{\text{cup}} - r_{\text{ball}}) / x)$ shrinks roughly like $1 / x$, a golfer enjoys a forgiving `±3.07` degrees of aim tolerance at `2` feet, only `±0.61` degrees at `10` feet, and a razor-thin `±0.31` degrees at `20` feet.
+
+### Exercise 7
+
+Model human putting angle as $\theta \sim \text{Normal}(0, \sigma^2)$, implying make probability $p(x) = 2\Phi(\arcsin((R_{\text{cup}} - r_{\text{ball}}) / x) / \sigma) - 1$. Maximize the exact binomial log-likelihood over $\sigma > 0$ (returning the Hessian matrix for uncertainty), and print a one-row summary of `sigma_rad`, `se_rad`, `ci_low_rad`, and `ci_high_rad` (`4` decimal places) alongside `sigma_deg` and `se_deg` (`2` decimal places). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: nonlinear-geometry-and-smoothing-in-golf-putting-7
+#| echo: false
+learnr2::question(
+  "Model human putting angle as Normal(0, sigma^2), implying make probability p(x) = 2 * pnorm(asin((R_cup - r_ball) / x) / sigma) - 1. Maximize the exact binomial log-likelihood over sigma > 0 (returning the Hessian matrix for uncertainty), and print a one-row summary of sigma_rad, se_rad, ci_low_rad, and ci_high_rad (4 decimal places) alongside sigma_deg and se_deg (2 decimal places). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: nonlinear-geometry-and-smoothing-in-golf-putting-7-answer
+#| echo: true
+neg_ll_golf <- function(sigma) {
+  if (sigma <= 0) return(1e10)
+  p <- 2 * pnorm(asin((R_cup - r_ball) / golf$x) / sigma) - 1
+  p <- pmin(pmax(p, 1e-12), 1 - 1e-12)
+  -sum(dbinom(golf$y, size = golf$n, prob = p, log = TRUE))
+}
+
+opt_golf <- optim(0.03, neg_ll_golf, method = "BFGS", hessian = TRUE)
+sigma_hat <- opt_golf$par
+se_sigma <- sqrt(1 / opt_golf$hessian[1, 1])
+
+tibble(
+  sigma_rad = round(sigma_hat, 4),
+  se_rad = round(se_sigma, 4),
+  ci_low_rad = round(sigma_hat - 1.96 * se_sigma, 4),
+  ci_high_rad = round(sigma_hat + 1.96 * se_sigma, 4),
+  sigma_deg = round(sigma_hat * 180 / pi, 2),
+  se_deg = round(se_sigma * 180 / pi, 2)
+)
+```
+
+###
+
+Across nearly six thousand PGA Tour putts, professional aim error estimates to `sigma_rad = 0.0267` radians (`95%` CI `[0.0259, 0.0274]`), or `1.53` degrees (`SE = 0.02` degrees)—matching the exact Bayesian posterior reported in Stan (`0.0267 ± 0.0004`). Every parameter in a mechanistic model carries direct physical meaning rather than an abstract log-odds slope.
+
+### Exercise 8
+
+Contrast parametric modeling with nonparametric local regression (`span = 0.35` versus `span = 0.75`, weighted by attempt count `n`). Replace the code in that chunk to print `x`, observed `prop`, `p_logit`, `p_geom`, `p_loess_35`, and `p_loess_75` at distances `x = c(2, 5, 10, 14, 15, 20)` feet, rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: nonlinear-geometry-and-smoothing-in-golf-putting-8
+#| echo: false
+learnr2::question(
+  "Contrast parametric modeling with nonparametric local regression (span = 0.35 versus span = 0.75, weighted by attempt count n). Replace the code in that chunk to print x, observed prop, p_logit, p_geom, p_loess_35, and p_loess_75 at distances x = c(2, 5, 10, 14, 15, 20) feet, rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: nonlinear-geometry-and-smoothing-in-golf-putting-8-answer
+#| echo: true
+fit_loess_35 <- loess(I(y / n) ~ x, data = golf, weights = n, span = 0.35)
+fit_loess_75 <- loess(I(y / n) ~ x, data = golf, weights = n, span = 0.75)
+
+golf |>
+  mutate(
+    prop = y / n,
+    p_logit = fitted(fit_logit),
+    p_geom = 2 * pnorm(asin((R_cup - r_ball) / x) / sigma_hat) - 1,
+    p_loess_35 = fitted(fit_loess_35),
+    p_loess_75 = fitted(fit_loess_75)
+  ) |>
+  filter(x %in% c(2, 5, 10, 14, 15, 20)) |>
+  select(x, prop, p_logit, p_geom, p_loess_35, p_loess_75) |>
+  mutate(across(-x, ~ round(.x, 3)))
+```
+
+###
+
+Nonparametric smoothers—local regression, splines, Gaussian processes, and Bayesian additive regression trees (BART)—adapt to curved patterns without a physical equation (`p_loess_75 = 0.147` vs `0.158` observed at `20` feet), controlled by smoothing hyperparameters tuned via priors or **[loo](https://mc-stan.org/loo/)** cross-validation. Even so, narrow bandwidths (`span = 0.35`) chase sampling bumps like the noisy `31.0%` blip at `14` feet (`0.261` vs `0.224` at `span = 0.75`) and cannot extrapolate reliably beyond `[2, 20]` feet.
+
+### Exercise 9
+
+Quantify overall fit between `2`-parameter binomial logistic regression and the `1`-parameter nonlinear geometry model. Compute the saturated binomial log-likelihood across all `19` rows, and print a two-row table reporting `n_params`, rounded `log_lik`, `residual_deviance` ($2(\ell_{\text{sat}} - \ell_{\text{model}})$), and `aic` rounded to whole integers. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: nonlinear-geometry-and-smoothing-in-golf-putting-9
+#| echo: false
+learnr2::question(
+  "Quantify overall fit between 2-parameter binomial logistic regression and the 1-parameter nonlinear geometry model. Compute the saturated binomial log-likelihood across all 19 rows, and print a two-row table reporting n_params, rounded log_lik, residual_deviance (2 * (ll_sat - ll_model)), and aic rounded to whole integers. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: nonlinear-geometry-and-smoothing-in-golf-putting-9-answer
+#| echo: true
+ll_sat <- sum(dbinom(golf$y, size = golf$n, prob = golf$y / golf$n, log = TRUE))
+ll_logit <- as.numeric(logLik(fit_logit))
+ll_geom <- -opt_golf$value
+
+tibble(
+  model = c("Binomial logistic regression", "Nonlinear geometry model"),
+  n_params = c(2L, 1L),
+  log_lik = as.integer(round(c(ll_logit, ll_geom), 0)),
+  residual_deviance = as.integer(round(c(deviance(fit_logit), 2 * (ll_sat - ll_geom)), 0)),
+  aic = as.integer(round(c(-2 * ll_logit + 4, -2 * ll_geom + 2), 0))
+)
+```
+
+###
+
+With half as many estimated parameters (`1` versus `2`), the geometry model slashes binomial residual deviance by `76%`—from `255` down to `60`—and improves `AIC` by `197` points (`169` versus `366`). Building elementary geometry into the likelihood beats adding free parameters to a generic link function.
+
+### Exercise 10
+
+Inspect distance-by-distance predictions and standardized residuals (`z_logit` and `z_geom`) side by side at `x = c(2, 3, 5, 10, 15, 20)` feet, rounded to `3` decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: nonlinear-geometry-and-smoothing-in-golf-putting-10
+#| echo: false
+learnr2::question(
+  "Inspect distance-by-distance predictions and standardized residuals (z_logit and z_geom) side by side at x = c(2, 3, 5, 10, 15, 20) feet, rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: nonlinear-geometry-and-smoothing-in-golf-putting-10-answer
+#| echo: true
+golf |>
+  mutate(
+    prop = y / n,
+    se = sqrt(prop * (1 - prop) / n),
+    p_logit = fitted(fit_logit),
+    p_geom = 2 * pnorm(asin((R_cup - r_ball) / x) / sigma_hat) - 1,
+    z_logit = (prop - p_logit) / se,
+    z_geom = (prop - p_geom) / se
+  ) |>
+  filter(x %in% c(2, 3, 5, 10, 15, 20)) |>
+  select(x, prop, p_logit, p_geom, z_logit, z_geom) |>
+  mutate(across(-x, ~ round(.x, 3)))
+```
+
+###
+
+At `5`, `10`, and `20` feet, geometry-model standardized residuals stay well inside `±1` (`0.427`, `0.690`, and `-0.041`), whereas logistic residuals swing from `-5.06` to `3.55`. Notice the remaining `-3.43` residual at `2` feet (`95.5%` predicted vs `93.3%` observed) and residual deviance `60` on `18` degrees of freedom: real putting also requires hitting the ball at the right speed so it neither stops short nor lips out over the hole, inspiring Gelman's two-parameter angle-plus-distance model expansion.
+
+### Exercise 11
+
+Make a rough plot of empirical putting success rates (`y / n`) with `±1 SE` vertical error bars across `2` to `20` feet, overlaid with smooth curves (`1.5` to `20.5` feet) for `fit_logit` (dashed), the `1`-parameter geometry model (solid), and a weighted `span = 0.75` local regression smoother. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: nonlinear-geometry-and-smoothing-in-golf-putting-11
+#| echo: false
+learnr2::question(
+  "Make a rough plot of empirical putting success rates (y / n) with +-1 SE vertical error bars across 2 to 20 feet, overlaid with smooth curves (1.5 to 20.5 feet) for fit_logit (dashed), the 1-parameter geometry model (solid), and a weighted span = 0.75 local regression smoother. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: nonlinear-geometry-and-smoothing-in-golf-putting-11-answer
+#| echo: true
+#| fig-alt: "Scatterplot of empirical PGA Tour putting make rates from 2 to 20 feet with plus-or-minus 1 standard error bars, overlaid with a dashed red logistic regression curve, a solid blue geometry curve, and a green loess smoother. The geometry curve and loess smoother closely track the steep drop from 93% at 2 feet to 32% at 9 feet and the gradual 14% to 17% tail out to 20 feet, while the dashed logistic curve bows far above the data from 5 to 11 feet and plunges near 5% at 20 feet."
+golf_emp <- golf |>
+  mutate(
+    prop = y / n,
+    se = sqrt(prop * (1 - prop) / n)
+  )
+
+grid_golf <- tibble(x = seq(1.5, 20.5, by = 0.1)) |>
+  mutate(
+    p_logit = predict(fit_logit, newdata = pick(x), type = "response"),
+    p_geom = 2 * pnorm(asin((R_cup - r_ball) / x) / sigma_hat) - 1
+  )
+
+ggplot(golf_emp, aes(x = x, y = prop)) +
+  geom_errorbar(aes(ymin = prop - se, ymax = prop + se), width = 0.25, color = "gray40") +
+  geom_point() +
+  geom_line(data = grid_golf, aes(y = p_logit), linetype = "dashed", color = "firebrick") +
+  geom_line(data = grid_golf, aes(y = p_geom), color = "steelblue") +
+  geom_smooth(aes(weight = n), method = "loess", formula = y ~ x, se = FALSE, span = 0.75, color = "darkgreen", linewidth = 0.7)
+```
+
+###
+
+Remarkably, the `1`-parameter physical angle curve traces nearly the exact same trajectory as the data-driven `loess()` smoother across the entire `2`-to-`20`-foot domain while automatically enforcing boundary physics ($p(x) \to 1$ as $x \to R_{\text{cup}} - r_{\text{ball}}$ and $p(x) \to 0$ as $x \to \infty$).
+
+### Exercise 12
+
+Polish that comparison into a publication-ready graphic. Plot observed proportions with `95%` Wilson score error bars across `2` to `20` feet, overlay mapped curves for `"Geometry Model (1 param, AIC = 169)"` and `"Logistic Regression (2 params, AIC = 366)"`, annotate raw `y/n` counts above `2`, `5`, `10`, and `20` feet, format `x` in feet and `y` as percentages (`0%` to `100%`), apply `theme_minimal()` with the legend on top, and add a declarative title, a takeaway subtitle citing the deviance drop from `255` to `60` and the `20`-foot `15.8%` make rate (`15.9%` geometry vs `5.3%` logistic), and a source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: nonlinear-geometry-and-smoothing-in-golf-putting-12
+#| echo: false
+learnr2::question(
+  "Polish that comparison into a publication-ready graphic. Plot observed proportions with 95% Wilson score error bars across 2 to 20 feet, overlay mapped curves for \"Geometry Model (1 param, AIC = 169)\" and \"Logistic Regression (2 params, AIC = 366)\", annotate raw y/n counts above 2, 5, 10, and 20 feet, format x in feet and y as percentages (0% to 100%), apply theme_minimal() with the legend on top, and add a declarative title, a takeaway subtitle citing the deviance drop from 255 to 60 and the 20-foot 15.8% make rate (15.9% geometry vs 5.3% logistic), and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: nonlinear-geometry-and-smoothing-in-golf-putting-12-answer
+#| echo: true
+#| fig-alt: "Scatterplot of PGA Tour putting make percentages across distances from 2 ft to 20 ft with 95% Wilson confidence intervals and fraction labels (1346/1443 at 2 ft, 208/353 at 5 ft, 67/200 at 10 ft, and 24/152 at 20 ft), comparing the solid dark-blue 1-parameter geometry model (AIC = 169) against dashed red 2-parameter logistic regression (AIC = 366). The geometry curve cuts residual deviance from 255 to 60 and matches the 15.8% make rate at 20 ft (15.9% predicted), whereas logistic regression underpredicts 20-ft putts at 5.3%."
+golf_wilson <- golf |>
+  mutate(
+    prop = y / n,
+    z = 1.96,
+    denom = 1 + z^2 / n,
+    center = (prop + z^2 / (2 * n)) / denom,
+    half = (z * sqrt(prop * (1 - prop) / n + z^2 / (4 * n^2))) / denom,
+    wilson_low = center - half,
+    wilson_high = center + half
+  )
+
+curves_long <- bind_rows(
+  grid_golf |> transmute(x, prob = p_geom, model = "Geometry Model (1 param, AIC = 169)"),
+  grid_golf |> transmute(x, prob = p_logit, model = "Logistic Regression (2 params, AIC = 366)")
+) |>
+  mutate(
+    model = factor(
+      model,
+      levels = c("Geometry Model (1 param, AIC = 169)", "Logistic Regression (2 params, AIC = 366)")
+    )
+  )
+
+golf_labels <- golf_wilson |>
+  filter(x %in% c(2, 5, 10, 20)) |>
+  mutate(frac_label = paste0(y, "/", n))
+
+ggplot(golf_wilson, aes(x = x, y = prop)) +
+  geom_errorbar(aes(ymin = wilson_low, ymax = wilson_high), width = 0.25, color = "gray45") +
+  geom_line(data = curves_long, aes(y = prob, color = model, linetype = model), linewidth = 0.95) +
+  geom_point(color = "gray15", size = 2.1) +
+  geom_text(
+    data = golf_labels,
+    aes(y = wilson_high, label = frac_label),
+    vjust = -0.6,
+    size = 3,
+    color = "gray20"
+  ) +
+  scale_color_manual(
+    values = c(
+      "Geometry Model (1 param, AIC = 169)" = "#1a365d",
+      "Logistic Regression (2 params, AIC = 366)" = "#c53030"
+    )
+  ) +
+  scale_linetype_manual(
+    values = c(
+      "Geometry Model (1 param, AIC = 169)" = "solid",
+      "Logistic Regression (2 params, AIC = 366)" = "dashed"
+    )
+  ) +
+  scale_x_continuous(breaks = seq(2, 20, by = 2), labels = label_number(suffix = " ft")) +
+  scale_y_continuous(limits = c(0, 1.03), labels = label_percent()) +
+  theme_minimal() +
+  theme(legend.position = "top") +
+  labs(
+    title = "PGA Tour Putting Make Rates vs. Logistic and Geometry Models (2 to 20 Feet)",
+    subtitle = "A 1-parameter angular model (sigma = 1.53 deg) cuts residual deviance from 255 to 60\nand matches the 15.8% make rate at 20 ft where logistic regression drops to 5.3%",
+    x = "Distance from Hole",
+    y = "Probability of Making Putt",
+    color = NULL,
+    linetype = NULL,
+    caption = "Source: Donald Berry (1995) PGA Tour putting dataset (5,988 putts); Gelman and Nolan (2002) geometry model"
+  )
+```
+
+###
+
+Choosing between parametric linear models, custom scientific likelihoods, multilevel shrinkage, and machine-learning ensembles is never an all-or-nothing ideological divide: small structured problems reward domain geometry and informative priors, while massive unstructured prediction tasks can support flexible trees, Gaussian processes, or deep networks disciplined by regularization and cross-validation.
+
+## Summary
+
+This tutorial covered Chapter 22: Advanced Regression and Multilevel Models from [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/) by [Andrew Gelman](https://sites.stat.columbia.edu/gelman/), Jennifer Hill, and Aki Vehtari. You have learned how multilevel partial pooling stabilizes noisy group-level estimates and how domain-driven nonlinear likelihoods, nonparametric smoothers, and mode-based Bayesian approximations extend standard generalized linear models.
+
+For further reading on iterative nonlinear model expansion and multilevel regression, explore Andrew Gelman's Stan case study [*Model Building and Expansion for Golf Putting*](https://mc-stan.org/users/documentation/case-studies/golf.html) and Andrew Gelman and Jennifer Hill's [*Data Analysis Using Regression and Multilevel/Hierarchical Models*](https://sites.stat.columbia.edu/gelman/arm/).
+
+### Exercise 1
+
+Render one last time. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://github.com/your-github-username/advanced-regression/blob/main/analysis.qmd`.
+
+###
+
+Your finished Quarto analysis pairs hierarchical partial pooling across `85` Minnesota counties—pulling `2`-home `Lac Qui Parle` from `2.95` to `1.81` while leaving `105`-home `Hennepin` at `1.40`—with a `1`-parameter golf-putting geometry model (`sigma = 1.53` degrees) that cuts binomial residual deviance from `255` to `60`.
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd Paste the URL of your published page.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+Your answer should look like `https://your-github-username.github.io/advanced-regression/`.
+
+###
+
+Completing this tutorial concludes the twenty-two-chapter arc of *Regression and Other Stories*, uniting measurement, fake-data simulation, Bayesian uncertainty propagation, causal adjustment, multilevel partial pooling, and custom probabilistic modeling into one coherent applied workflow.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "advanced-regression")
+```
