@@ -111,4 +111,6 @@ Each chapter’s tutorial:
 
 ## Departures from the guide
 
-None.
+- **Not yet done — voice questions** (guide §3, *Voice questions*):
+  Voice questions after printed tables and graphics are not yet added to
+  this collection.
