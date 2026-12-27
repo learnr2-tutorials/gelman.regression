@@ -40,7 +40,7 @@ learnr2::student_info()
 
 ## Introduction
 
-This tutorial covers Chapter 12: Transformations and Regression from [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/) by [Andrew Gelman](https://sites.stat.columbia.edu/gelman/), Jennifer Hill, and Aki Vehtari. You will learn how centering and two-standard-deviation scaling place continuous predictors and interactions on a common scale with binary indicators, how logarithmic models represent multiplicative percentage relationships, and how geometric feature engineering and Jacobian-adjusted cross-validation guide model comparison.
+This tutorial covers Chapter 12: Transformations and Regression from [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/) by [Andrew Gelman](https://sites.stat.columbia.edu/gelman/), Jennifer Hill, and Aki Vehtari. You will rescale predictors so that their coefficients are easy to read, use logarithms to model percentage differences, and compare models on different scales with cross-validation. Open this tutorial in Chrome or Edge, so that its voice questions work.
 
 ### Exercise 1
 
@@ -78,7 +78,7 @@ analysis_files
 
 ###
 
-Transformations serve two distinct roles in regression modeling. Linear rescalings such as centering and standardizing leave classical fitted values and $R^2$ unchanged while making intercepts and slopes directly interpretable, whereas nonlinear transformations such as logarithms alter functional form and enforce positive multiplicative predictions.
+Transformations do two different jobs. Linear ones, such as centering, change only how the coefficients read, while nonlinear ones, such as logarithms, change the model itself.
 
 ### Exercise 2
 
@@ -110,7 +110,7 @@ library(scales)
 
 ###
 
-Loading **tidyverse** attaches **[readr](https://readr.tidyverse.org/)**, **[dplyr](https://dplyr.tidyverse.org/)**, **[tidyr](https://tidyr.tidyverse.org/)**, **[purrr](https://purrr.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)** for data rescaling and visualization, while **broom** and **broom.mixed** extract tidy parameter tables from classical and Bayesian models. Pairing **rstanarm** with **loo** supports posterior predictive simulation and cross-validated log-score comparisons across alternative outcome scales.
+**loo** compares models by their cross-validated log score. **broom.mixed** tidies the Bayesian fits from **rstanarm** the way **broom** tidies classical ones.
 
 ### Exercise 3
 
@@ -137,11 +137,11 @@ analysis.html  analysis.qmd  data
 
 ###
 
-Evaluating raw regression coefficients at predictor values of zero often extrapolates far outside human or physical bounds, such as zero inches of adult height or zero canopy diameter. Centering around sample averages or conventional benchmarks anchors intercepts and interaction main effects inside observed data.
+A coefficient at a predictor value of 0 often describes something impossible, such as an adult 0 inches tall. Centering moves that reference point inside the data.
 
 ## Standardizing predictors and logarithmic earnings models
 
-Survey records from the 1990 Work, Family, and Well-Being study (`earnings.csv`) illustrate why raw dollar slopes depend arbitrarily on measurement units and fail to respect strictly positive outcomes. Rescaling continuous `height` by two standard deviations aligns its slope with binary `male`, while modeling `log(earn)` among positive earners turns additive terms into proportional percentage differences.
+These survey data from 1990 record earnings, height, and sex. This section rescales `height` so that its slope compares with the slope on `male`, and models `log(earn)` so that coefficients become percentage differences.
 
 ### Exercise 1
 
@@ -168,11 +168,11 @@ earnings.csv
 
 ###
 
-Collected from `1,816` U.S. adults in `1990`, `earnings.csv` records annual earned income in dollars (`earn`) and thousands of dollars (`earnk`), adult `height` in inches, a binary indicator `male` (`1` for men, `0` for women), `education`, and `age`. Naming the `0`/`1` indicator `male` rather than `sex` makes the `1`-coded group explicit directly in every regression table.
+`earnings.csv` holds 1,816 U.S. adults surveyed in 1990, with earnings in dollars, `earn`, and in thousands, `earnk`, along with `height` in inches, `male`, `education`, and `age`. Naming the indicator `male` rather than `sex` makes clear which group is coded 1.
 
 ### Exercise 2
 
-Add a working chunk to `analysis.qmd` that reads `data/earnings.csv` without column-type messages, splits respondents into `"Positive earnings"` (`earn > 0`) and `"Zero earnings"`, and summarizes respondent count `n`, mean and SD of `height`, median and mean `earn`, and sample share `pct`, rounding non-count numeric columns to `2` decimal places. Render.
+Add a chunk to `analysis.qmd` that reads `data/earnings.csv` and compares respondents with positive and zero earnings: the number and share of each, their mean and standard deviation of `height`, and their median and mean `earn`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -180,7 +180,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: standardizing-predictors-and-logarithmic-earnings-models-2
 #| echo: false
 learnr2::question(
-  "Add a working chunk to analysis.qmd that reads data/earnings.csv without column-type messages, splits respondents into \"Positive earnings\" (earn > 0) and \"Zero earnings\", and summarizes respondent count n, mean and SD of height, median and mean earn, and sample share pct, rounding non-count numeric columns to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Add a chunk to analysis.qmd that reads data/earnings.csv and compares respondents with positive and zero earnings: the number and share of each, their mean and standard deviation of height, and their median and mean earn. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -209,11 +209,11 @@ read_csv("data/earnings.csv", show_col_types = FALSE) |>
 
 ###
 
-Among all `1,816` adults, `187` respondents (`10.3%`) reported `\$0` in labor earnings while `1,629` (`89.7%`) reported positive pay with a right-skewed distribution (`median_earn` of `\$19,000` versus `mean_earn` of `\$23,575`, up to `\$400,000`). Because $\log(0)$ is undefined, modeling earnings across the whole population requires a two-part setup—predicting whether `earn > 0` first and modeling `log(earn)` conditional on positive earnings second.
+Of the respondents, 187, or 10.3%, earned nothing. Since the log of 0 is undefined, a full model has two parts: whether a person earns anything, and `log(earn)` for those who do.
 
 ### Exercise 3
 
-Verify how linear predictor rescalings affect regression coefficients without altering fit. Replace the code in the working chunk to filter `earn > 0` into `earn_pos`, construct `height_mm` (`height * 25.4`), `c_height` (mean-centered inches), `z1_height` (centered and divided by `1` SD), and `z2_height` (centered and divided by `2` SDs), and compare four linear regressions of `earnk` (earnings in `\$1,000`s) on `height`, `height_mm`, `c_height`, and `z1_height`, reporting `scaling`, `intercept`, `slope`, `sigma`, and `r_squared` rounded to `3` decimal places. Render.
+Replace the code in that chunk so that it keeps the positive earners as `earn_pos` and adds four versions of `height`: in millimeters, centered, centered and divided by one standard deviation, and centered and divided by two. Compare regressions of `earnk` on height in inches, millimeters, centered, and one-standard-deviation units. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -221,7 +221,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: standardizing-predictors-and-logarithmic-earnings-models-3
 #| echo: false
 learnr2::question(
-  "Verify how linear predictor rescalings affect regression coefficients without altering fit. Replace the code in the working chunk to filter earn > 0 into earn_pos, construct height_mm (height * 25.4), c_height (mean-centered inches), z1_height (centered and divided by 1 SD), and z2_height (centered and divided by 2 SDs), and compare four linear regressions of earnk (earnings in $1,000s) on height, height_mm, c_height, and z1_height, reporting scaling, intercept, slope, sigma, and r_squared rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that it keeps the positive earners as earn_pos and adds four versions of height: in millimeters, centered, centered and divided by one standard deviation, and centered and divided by two. Compare regressions of earnk on height in inches, millimeters, centered, and one-standard-deviation units. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -263,11 +263,11 @@ list(
 
 ###
 
-Across all four linear parameterizations, residual spread (`sigma = 21.9` thousand dollars) and explained variance (`r_squared = 0.056`) stay identical because rescaling inputs and slopes cancels out in $X\hat{\beta}$. Centering replaces the nonsensical zero-height intercept (`-\$68.2` thousand) with mean positive earnings (`\$23.6` thousand at `66.8` inches), while `z1_height` multiplies the `\$1.38`k per-inch slope by the `3.87`-inch SD to show a `\$5.32`k difference per standard deviation of height.
+All four fits have the same `sigma` and R-squared, since rescaling a predictor changes only how its slope reads. Centering turns the impossible intercept of -68.2 thousand dollars into the mean earnings at the mean height.
 
 ### Exercise 4
 
-Connect one-SD standardization to sample correlation and regression to the mean. Keep `earn_pos` defined at the top of a silent data chunk, and add a new working chunk below it that standardizes `earn` to `z_earn` (mean `0`, SD `1`), regresses `z_earn` on `z1_height`, and evaluates at `z_height = c(-2, -1, 0, 1, 2)` the correlation `cor_xy`, regression prediction `reg_pred_z_earn`, principal-component line `pc_line_z_earn = z_height`, and `shrinkage_to_mean` (`pc_line_z_earn - reg_pred_z_earn`), rounded to `3` decimal places. Render.
+Remove the table from that chunk, so that it only creates `earn_pos`. In a new chunk below it, standardize `earn` and regress it on standardized height. Compare its predictions at -2 to 2 standard deviations of height with the line that has slope 1. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -275,7 +275,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: standardizing-predictors-and-logarithmic-earnings-models-4
 #| echo: false
 learnr2::question(
-  "Connect one-SD standardization to sample correlation and regression to the mean. Keep earn_pos defined at the top of a silent data chunk, and add a new working chunk below it that standardizes earn to z_earn (mean 0, SD 1), regresses z_earn on z1_height, and evaluates at z_height = c(-2, -1, 0, 1, 2) the correlation cor_xy, regression prediction reg_pred_z_earn, principal-component line pc_line_z_earn = z_height, and shrinkage_to_mean (pc_line_z_earn - reg_pred_z_earn), rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Remove the table from that chunk, so that it only creates earn_pos. In a new chunk below it, standardize earn and regress it on standardized height. Compare its predictions at -2 to 2 standard deviations of height with the line that has slope 1. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -302,11 +302,11 @@ tibble(z_height = c(-2, -1, 0, 1, 2)) |>
 
 ###
 
-When both $x$ and $y$ have mean `0` and SD `1`, the least-squares slope equals their correlation $r = 0.236$, whereas the diagonal principal-component line $y = x$ has slope `1.000` and systematically overpredicts high-$x$ cases while underpredicting low-$x$ cases. An adult `2` SDs taller than average is predicted to earn `0.472` SDs (`1.53` SDs closer to zero than `2.000`), illustrating regression to the mean in expected values even though individual errors keep total outcome variance unchanged.
+When both variables are standardized, the slope equals their correlation, 0.236. A person 2 standard deviations taller is predicted to earn only 0.472 standard deviations more, which is regression to the mean.
 
 ### Exercise 5
 
-Compare unscaled inches, one-SD standardization (`z1_height`), and two-SD standardization (`z2_height`) alongside the binary indicator `male` when predicting `log(earn)` on `earn_pos`. Replace the code in the working chunk to stack the non-intercept tidy rows (`model`, `term`, `estimate`, `std.error`) from all three `log(earn)` regressions, rounded to `3` decimal places. Render.
+Replace the code in the working chunk so that it regresses `log(earn)` on `male` and on height, three ways: in inches, in one-standard-deviation units, and in two-standard-deviation units. Show the coefficients other than the intercept. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -314,7 +314,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: standardizing-predictors-and-logarithmic-earnings-models-5
 #| echo: false
 learnr2::question(
-  "Compare unscaled inches, one-SD standardization (z1_height), and two-SD standardization (z2_height) alongside the binary indicator male when predicting log(earn) on earn_pos. Replace the code in the working chunk to stack the non-intercept tidy rows (model, term, estimate, std.error) from all three log(earn) regressions, rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in the working chunk so that it regresses log(earn) on male and on height, three ways: in inches, in one-standard-deviation units, and in two-standard-deviation units. Show the coefficients other than the intercept. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -337,11 +337,11 @@ bind_rows(
 
 ###
 
-A binary `0`/`1` predictor with prevalence near `0.5` has standard deviation $\sqrt{p(1 - p)} \approx 0.5$ (`0.491` for `male`), so dividing a continuous variable by `2` SDs (`7.74` inches, spanning `-1` SD to `+1` SD) places both predictors on a common two-SD scale. On that shared footing, `z2_height` (`0.184`, `SE = 0.061`) carries almost the exact same standard error as `male` (`0.372`, `SE = 0.062`) and shows that sex is roughly twice as predictive as a two-SD difference in height.
+A 0/1 predictor split near half and half has a standard deviation of about 0.5, so dividing `height` by two standard deviations puts both on the same footing. On that scale, `male`, at 0.372, predicts about twice as much as two standard deviations of height, at 0.184.
 
 ### Exercise 6
 
-Contrast natural logarithms (`log(earn)`) against base-10 logarithms (`log10(earn)`) and check where the linear percentage rule $100\hat{\beta}$ diverges from the exact multiplicative change $100(\exp(\hat{\beta}) - 1)$. Replace the code in the working chunk to compare the `height` and `male` slopes from both regressions on `earn_pos`, reporting `term`, `coef_ln`, `coef_log10`, `ln_to_log10`, `approx_pct`, and `exact_pct` rounded to `3` decimal places. Render.
+Replace the code in the working chunk so that it compares the `height` and `male` slopes from regressions of natural-log and base-10-log earnings. Show each natural-log slope as an approximate and as an exact percentage change. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -349,7 +349,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: standardizing-predictors-and-logarithmic-earnings-models-6
 #| echo: false
 learnr2::question(
-  "Contrast natural logarithms (log(earn)) against base-10 logarithms (log10(earn)) and check where the linear percentage rule 100 * beta diverges from the exact multiplicative change 100 * (exp(beta) - 1). Replace the code in the working chunk to compare the height and male slopes from both regressions on earn_pos, reporting term, coef_ln, coef_log10, ln_to_log10, approx_pct, and exact_pct rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in the working chunk so that it compares the height and male slopes from regressions of natural-log and base-10-log earnings. Show each natural-log slope as an approximate and as an exact percentage change. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -379,19 +379,44 @@ tibble(
 
 ###
 
-Every natural-log slope is `2.30` ($\ln 10$) times its base-10 counterpart (`0.024` versus `0.010` on `height`), which is why natural logs let small coefficients read directly as percentage changes (`2.38%` versus exact `2.41%` per inch) without computing $10^{0.010}$. Once a log coefficient grows larger, as for `male = 0.372`, exponential curvature makes the exact gap `45.0%` ($\exp(0.372) = 1.450$) noticeably steeper than the naive `37.2%` approximation.
+A small natural-log coefficient reads directly as a percentage, so 0.024 means about 2.4% more earnings per inch. For a larger one, such as 0.372 for `male`, the exact change, 45.0%, is clearly bigger than 37.2%.
 
 ### Exercise 7
 
-Quantify why additive normal errors fail on raw dollars and how residual standard deviation $\sigma$ translates to a multiplicative factor $\exp(\sigma)$ on `log(earn)`. Replace the code in the working chunk (`set.seed(1)`) to simulate one normal draw per respondent from `lm(earn ~ height + male, data = earn_pos)` and summarize in a two-column `metric` / `value` table (rounded to `2` decimal places): the percentage of raw simulated draws below `\$0`, the log model's `sigma`, `exp(sigma)`, `R^2`, and the median prediction plus `68%` individual interval $\exp(\hat{y} \pm \sigma)$ for a `70`-inch woman (`male = 0`). Render.
-
-In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+In your own words, how do you read a coefficient in a regression of log earnings?
 
 ```{r}
 #| label: standardizing-predictors-and-logarithmic-earnings-models-7
 #| echo: false
 learnr2::question(
-  "Quantify why additive normal errors fail on raw dollars and how residual standard deviation sigma translates to a multiplicative factor exp(sigma) on log(earn). Replace the code in the working chunk (set.seed(1)) to simulate one normal draw per respondent from lm(earn ~ height + male, data = earn_pos) and summarize in a two-column metric / value table (rounded to 2 decimal places): the percentage of raw simulated draws below $0, the log model's sigma, exp(sigma), R^2, and the median prediction plus 68% individual interval exp(y_hat +/- sigma) for a 70-inch woman (male = 0). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "In your own words, how do you read a coefficient in a regression of log earnings?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+A small coefficient reads directly as a percentage difference, so 0.024 on height means about 2.4% more earnings per inch. For larger coefficients the exact percentage is bigger, as with 0.372 for `male`, which means 45.0% more.
+
+###
+
+Natural logs are the usual choice for exactly this reason. A base-10 coefficient, here 0.010 per inch, has no such direct reading.
+
+### Exercise 8
+
+Replace the code in the working chunk so that it simulates earnings from a regression of raw `earn` on `height` and `male`, and reports the share below 0. Also show the log model's `sigma`, its exponent, its R-squared, and a 68% interval for a 70-inch woman. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: standardizing-predictors-and-logarithmic-earnings-models-8
+#| echo: false
+learnr2::question(
+  "Replace the code in the working chunk so that it simulates earnings from a regression of raw earn on height and male, and reports the share below 0. Also show the log model's sigma, its exponent, its R-squared, and a 68% interval for a 70-inch woman. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -400,7 +425,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: standardizing-predictors-and-logarithmic-earnings-models-7-answer
+#| label: standardizing-predictors-and-logarithmic-earnings-models-8-answer
 #| echo: true
 set.seed(1)
 fit_raw_earn <- lm(earn ~ height + male, data = earn_pos)
@@ -434,19 +459,19 @@ tibble(
 
 ###
 
-Additive normal residuals assign impossible negative annual earnings to `15.6%` of simulated positive earners, whereas exponentiating log-scale predictions guarantees strictly positive dollars. With `sigma = 0.87` and `R^2 = 0.08`, individual earnings vary within a `68%` multiplicative factor of `exp(0.87) = 2.38` around the `\$15,441` median prediction for a `70`-inch woman, spanning `\$6,483` to `\$36,778`.
+A normal model on raw dollars gives 15.6% of positive earners negative earnings. On the log scale, a `sigma` of 0.87 means individual earnings vary within a factor of about 2.38 of their prediction.
 
-### Exercise 8
+### Exercise 9
 
-Examine how centering and two-SD scaling rescue parameter interpretation when `height` interacts with `male`. Store `fit_earn_int <- lm(log(earn) ~ z2_height * male, data = earn_pos)` in your silent `earn_pos` chunk for later plotting, and replace the working chunk to stack tidy estimates (`model`, `term`, `estimate`, `std.error`, and `exact_pct` for non-intercept terms) from `lm(log(earn) ~ height * male, data = earn_pos)` and `fit_earn_int`, rounded to `3` decimal places. Render.
+Add `fit_earn_int`, a least-squares regression of `log(earn)` on two-standard-deviation height, `male`, and their interaction, to the end of the `earn_pos` chunk. Replace the code in the working chunk so that it compares that model with the same interaction in inches, showing each coefficient as an exact percentage. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: standardizing-predictors-and-logarithmic-earnings-models-8
+#| label: standardizing-predictors-and-logarithmic-earnings-models-9
 #| echo: false
 learnr2::question(
-  "Examine how centering and two-SD scaling rescue parameter interpretation when height interacts with male. Store fit_earn_int <- lm(log(earn) ~ z2_height * male, data = earn_pos) in your silent earn_pos chunk for later plotting, and replace the working chunk to stack tidy estimates (model, term, estimate, std.error, and exact_pct for non-intercept terms) from lm(log(earn) ~ height * male, data = earn_pos) and fit_earn_int, rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Add fit_earn_int, a least-squares regression of log(earn) on two-standard-deviation height, male, and their interaction, to the end of the earn_pos chunk. Replace the code in the working chunk so that it compares that model with the same interaction in inches, showing each coefficient as an exact percentage. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -455,7 +480,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: standardizing-predictors-and-logarithmic-earnings-models-8-answer
+#| label: standardizing-predictors-and-logarithmic-earnings-models-9-answer
 #| echo: true
 fit_earn_int <- lm(log(earn) ~ z2_height * male, data = earn_pos)
 
@@ -470,19 +495,19 @@ bind_rows(
 
 ###
 
-In the uncentered interaction model, `male = -0.956` (`SE = 1.06`, `-61.5%`) compares men and women at `height = 0` inches, a nonexistent extrapolation. Under `z2_height * male`, `(Intercept) = 9.55` (`\$14,020`) represents an average-height (`66.8`-inch) woman, `male = 0.357` (`SE = 0.063`) shows `+42.9%` higher pay for a `66.8`-inch man, and a two-SD height gain predicts `+12.1%` (`0.114`) among women versus `+30.5%` (`0.114 + 0.152 = 0.266`, `SE = 0.122` on the difference) among men.
+In inches, the `male` coefficient compares men and women 0 inches tall. With centered two-standard-deviation height, it compares them at the mean height, 66.8 inches, where men earn 42.9% more.
 
-### Exercise 9
+### Exercise 10
 
-Test two additional predictor transformations on `earn_pos`: a log-log elasticity (`log(earn) ~ log(height) + male`) and discretized age-bracket indicators (`18-29`, `30-44`, `45-64`, `65+` controlling for `male`). Replace the code in the working chunk to stack the `log(height)` row from the log-log regression with `(Intercept)` and the three `age_group` indicator rows from the age-bracket regression, reporting `specification`, `term`, `estimate`, `std.error`, and `exact_pct` (for the age indicators) rounded to `3` decimal places. Render.
+Replace the code in the working chunk so that it fits two more models of `log(earn)` with `male`: one on `log(height)`, and one on `age` in four brackets, 18 to 29, 30 to 44, 45 to 64, and 65 and older. Show the `log(height)` coefficient and the age terms. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: standardizing-predictors-and-logarithmic-earnings-models-9
+#| label: standardizing-predictors-and-logarithmic-earnings-models-10
 #| echo: false
 learnr2::question(
-  "Test two additional predictor transformations on earn_pos: a log-log elasticity (log(earn) ~ log(height) + male) and discretized age-bracket indicators (18-29, 30-44, 45-64, 65+ controlling for male). Replace the code in the working chunk to stack the log(height) row from the log-log regression with (Intercept) and the three age_group indicator rows from the age-bracket regression, reporting specification, term, estimate, std.error, and exact_pct (for the age indicators) rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in the working chunk so that it fits two more models of log(earn) with male: one on log(height), and one on age in four brackets, 18 to 29, 30 to 44, 45 to 64, and 65 and older. Show the log(height) coefficient and the age terms. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -491,7 +516,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: standardizing-predictors-and-logarithmic-earnings-models-9-answer
+#| label: standardizing-predictors-and-logarithmic-earnings-models-10-answer
 #| echo: true
 fit_elast <- lm(log(earn) ~ log(height) + male, data = earn_pos)
 fit_age_disc <- earn_pos |>
@@ -525,19 +550,19 @@ bind_rows(
 
 ###
 
-Transforming both height and earnings yields an elasticity of `1.61` (`SE = 0.523`), meaning a `1%` taller adult of the same sex earns roughly `1.61%` more. Discretizing continuous `age` into $J = 4$ brackets enters $J - 1 = 3$ indicator variables against the `18-29` baseline (avoiding collinearity with the intercept) and captures non-monotonic career lifecycle earnings that jump `+88.1%` at `30-44`, hold `+82.2%` at `45-64`, and drop back to `+41.5%` at `65+`.
+Logging both sides gives an elasticity of 1.61: a person 1% taller earns about 1.61% more. The age brackets show earnings 88.1% higher at ages 30 to 44 than at 18 to 29, then falling back later, a curve that a single age slope would miss.
 
-### Exercise 10
+### Exercise 11
 
-Make a rough plot of annual `earn` (on a logarithmic y-axis) against `height` across all `1,629` positive earners in `earn_pos`, coloring points and exponentiated `fit_earn_int` regression lines with `95%` confidence ribbons by sex (`"Women"` and `"Men"`). Render.
+Replace the code in the working chunk with a rough plot of `earn`, on a log scale, against `height` for the positive earners, colored by sex, with the fitted lines from `fit_earn_int` and their 95% confidence bands. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: standardizing-predictors-and-logarithmic-earnings-models-10
+#| label: standardizing-predictors-and-logarithmic-earnings-models-11
 #| echo: false
 learnr2::question(
-  "Make a rough plot of annual earn (on a logarithmic y-axis) against height across all 1,629 positive earners in earn_pos, coloring points and exponentiated fit_earn_int regression lines with 95% confidence ribbons by sex (\"Women\" and \"Men\"). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace the code in the working chunk with a rough plot of earn, on a log scale, against height for the positive earners, colored by sex, with the fitted lines from fit_earn_int and their 95% confidence bands. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -548,7 +573,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: standardizing-predictors-and-logarithmic-earnings-models-10-answer
+#| label: standardizing-predictors-and-logarithmic-earnings-models-11-answer
 #| echo: true
 #| fig-alt: "Scatterplot on a logarithmic vertical scale of annual positive earnings against adult height in inches for 1,629 respondents, colored by sex with fitted geometric-mean trend lines and 95% confidence bands. Men cluster at taller heights and higher pay than women, while wide vertical scatter dwarfs both positive height slopes."
 grid_earn <- expand_grid(
@@ -584,19 +609,19 @@ earn_pos |>
 
 ###
 
-Plotting `earn` on a logarithmic axis keeps all `1,629` positive earners—from part-time pay below `\$1,000` up to `\$400,000`—visible alongside the narrow `95%` confidence bands for geometric-mean earnings. Even with clear upward slopes and the `+42.9%` sex gap at `66.8` inches, individual dispersion (`R^2 = 0.08`) spans orders of magnitude around both lines.
+The log scale keeps every earner visible, from under 1,000 dollars to 400,000. The confidence bands are narrow, but individual earnings scatter across orders of magnitude around both lines.
 
-### Exercise 11
+### Exercise 12
 
-Polish that log-scale earnings plot into a publication-ready figure. Add slight horizontal jitter (`width = 0.2, height = 0`) to separate discrete whole-inch heights, mark the sample mean height (`66.8` inches) where centered main effects are evaluated with a dashed vertical line, format the y-axis with dollar tick labels (`label_dollar()`) and the x-axis with `" in"` suffixes (`label_number(suffix = " in")`), apply `theme_minimal()`, and provide a declarative title, a takeaway subtitle citing the `+42.9%` gap at `66.8` inches and `n = 1,629` positive earners, clean axis and legend titles, and a source caption. Render.
+Improve the plot. Jitter the points sideways, mark the mean height with a dashed line, and label the axes in dollars and inches. Add a title, axis labels, a subtitle that states the main finding, and a caption giving the source. Give it a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: standardizing-predictors-and-logarithmic-earnings-models-11
+#| label: standardizing-predictors-and-logarithmic-earnings-models-12
 #| echo: false
 learnr2::question(
-  "Polish that log-scale earnings plot into a publication-ready figure. Add slight horizontal jitter (width = 0.2, height = 0) to separate discrete whole-inch heights, mark the sample mean height (66.8 inches) where centered main effects are evaluated with a dashed vertical line, format the y-axis with dollar tick labels (label_dollar()) and the x-axis with \" in\" suffixes (label_number(suffix = \" in\")), apply theme_minimal(), and provide a declarative title, a takeaway subtitle citing the +42.9% gap at 66.8 inches and n = 1,629 positive earners, clean axis and legend titles, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Jitter the points sideways, mark the mean height with a dashed line, and label the axes in dollars and inches. Add a title, axis labels, a subtitle that states the main finding, and a caption giving the source. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -607,7 +632,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: standardizing-predictors-and-logarithmic-earnings-models-11-answer
+#| label: standardizing-predictors-and-logarithmic-earnings-models-12-answer
 #| echo: true
 #| fig-alt: "Scatterplot of annual positive earnings (logarithmic dollar scale) by adult height (inches) and sex for 1,629 U.S. adults in 1990, overlaid with two-SD interaction regression lines, 95% confidence ribbons, and a vertical dashed reference line at the 66.8-inch sample mean height. Men's fitted geometric-mean pay sits 42.9% above women's at 66.8 inches and rises 30.5% per two-SD height increase compared with 12.1% for women."
 set.seed(1)
@@ -656,23 +681,48 @@ earn_pos |>
 
 ###
 
-Marking the `66.8`-inch vertical reference line shows why comparing a `66.8`-inch man to a `66.8`-inch woman still pairs a relatively short man against a relatively tall woman. Predictive adjustments answer conditional questions cleanly, whereas causal claims about height or sex require substantive confounding analyses.
+Comparing a man and a woman at the mean height of 66.8 inches still pairs a fairly short man with a fairly tall woman. A regression answers such comparisons, but claims about what height or sex causes need more than this model.
 
-### Exercise 12
+### Exercise 13
 
-Commit all changes in your `transformations` repo with a message like:
+Describe what this graphic shows.
+
+```{r}
+#| label: standardizing-predictors-and-logarithmic-earnings-models-13
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The graphic plots annual earnings, on a log scale, against height for 1,629 positive earners, with a fitted line and band for men and for women. At the mean height of 66.8 inches, men earn 42.9% more than women, and two standard deviations of height add 30.5% for men against 12.1% for women.
+
+###
+
+On a log axis, equal vertical distances are equal percentage differences. That is why the fitted lines look straight here, even though they curve in dollars.
+
+### Exercise 14
+
+Commit `analysis.qmd` with the message below, and push.
 
 ```default
 Standardize height and fit log earnings models
 ```
 
-Push to GitHub. In the bash Terminal, run `git log --oneline -3`. CP/CR.
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
 
 ```{r}
-#| label: standardizing-predictors-and-logarithmic-earnings-models-12
+#| label: standardizing-predictors-and-logarithmic-earnings-models-14
 #| echo: false
 learnr2::question(
-  "Commit all changes in your transformations repo with a message like \"Standardize height and fit log earnings models\" and push to GitHub. In the bash Terminal, run git log --oneline -3. CP/CR.",
+  "Commit analysis.qmd with the message below, and push. Standardize height and fit log earnings models In the bash Terminal, run git log --oneline -3. CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -688,11 +738,11 @@ d4a91c2 (HEAD -> main, origin/main) Standardize height and fit log earnings mode
 
 ###
 
-Adult heights varied over a narrow relative band (`SD = 3.87` inches around `66.8` inches, roughly `6%`), so logging `height` versus keeping inches barely changed fit. When biological dimensions span an order of magnitude across organisms, transforming both inputs and outcomes into multiplicative power laws dramatically improves out-of-sample predictions.
+Heights vary only about 6% around their mean, so logging `height` barely changed the fit. Logs matter much more when sizes span a factor of ten or more, as plant sizes often do.
 
 ## Allometric transformations and cross-validated model building
 
-Ranchers measured `46` mesquite bushes (`mesquite.csv`) prior to harvesting photosynthetic leaves so they could predict edible leaf biomass (`weight`, in grams) from non-destructive field measurements. Combining canopy dimensions into geometric volume and shape features on a logarithmic scale—and applying a Jacobian correction to compare raw-gram and log-gram models fairly via **loo**—demonstrates principled predictive model building.
+Ranchers measured 46 mesquite bushes to predict their leaf weight, `weight`, in grams, without cutting them down. This section builds size features on the log scale and compares raw and log models fairly with **loo**.
 
 ### Exercise 1
 
@@ -719,11 +769,11 @@ earnings.csv  mesquite.csv
 
 ###
 
-Across `46` harvested bushes (`26` in batch `"MCD"` and `20` in batch `"ALS"`, measured at a different season on the same ranch), `mesquite.csv` records long-axis canopy diameter `diam1` (meters), perpendicular diameter `diam2`, `canopy_height`, `total_height`, primary stem `density`, and harvested leaf `weight` (grams).
+`mesquite.csv` covers 46 bushes in two batches, 26 in `"MCD"` and 20 in `"ALS"`, measured in different seasons. It records two canopy diameters, canopy and total height, stem `density`, and leaf `weight`.
 
 ### Exercise 2
 
-Add a new working chunk to `analysis.qmd` that reads `data/mesquite.csv` quietly and summarizes all six numeric columns (`weight`, `density`, `diam1`, `diam2`, `canopy_height`, and `total_height`) by `min`, `q25`, `median`, `q75`, `max`, and `iqr`, rounded to `2` decimal places. Render.
+Add a chunk to `analysis.qmd` that reads `data/mesquite.csv` and summarizes each of its six numeric columns by its minimum, quartiles, median, maximum, and interquartile range. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -731,7 +781,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: allometric-transformations-and-cross-validated-model-building-2
 #| echo: false
 learnr2::question(
-  "Add a new working chunk to analysis.qmd that reads data/mesquite.csv quietly and summarizes all six numeric columns (weight, density, diam1, diam2, canopy_height, and total_height) by min, q25, median, q75, max, and iqr, rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Add a chunk to analysis.qmd that reads data/mesquite.csv and summarizes each of its six numeric columns by its minimum, quartiles, median, maximum, and interquartile range. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -759,11 +809,11 @@ read_csv("data/mesquite.csv", show_col_types = FALSE) |>
 
 ###
 
-Harvested leaf `weight` spans a `67`-fold dynamic range from `60.2` g to `4,052` g (`median = 362` g, `iqr = 469` g), while `diam1` (`0.80` to `5.20` m) and `diam2` (`0.40` to `4.00` m) vary up to tenfold. Because plant biomass grows in three dimensions rather than additively meter by meter, raw linear slopes cannot simultaneously fit `60`-gram seedlings and `4`-kilogram bushes.
+Leaf `weight` ranges 67-fold, from 60.2 to 4,052 grams. Biomass grows in three dimensions, so no straight line in raw meters can fit both the smallest and the largest bushes.
 
 ### Exercise 3
 
-Replace the code in that chunk so it saves `data/mesquite.csv` into `mesquite` along with geometric features `canopy_volume = diam1 * diam2 * canopy_height`, `canopy_area = diam1 * diam2`, and `canopy_shape = diam1 / diam2`, fits an additive Bayesian linear regression `fit_raw` of `weight` on all six raw bush predictors (`group`, `density`, `diam1`, `diam2`, `canopy_height`, and `total_height`, with `2` chains, `1,000` iterations, `refresh = 0`, `seed = 1`), and prints `fit_raw` to `1` decimal place. Render.
+Replace the code in that chunk so that it saves the data as `mesquite`, adding canopy volume (the two diameters times canopy height), area (the two diameters multiplied), and shape (one diameter divided by the other). Fit a Bayesian regression of `weight` on `group` and the five raw measurements with **rstanarm**, `fit_raw`, and print it. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -771,7 +821,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: allometric-transformations-and-cross-validated-model-building-3
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk so it saves data/mesquite.csv into mesquite along with geometric features canopy_volume = diam1 * diam2 * canopy_height, canopy_area = diam1 * diam2, and canopy_shape = diam1 / diam2, fits an additive Bayesian linear regression fit_raw of weight on all six raw bush predictors (group, density, diam1, diam2, canopy_height, and total_height, with 2 chains, 1,000 iterations, refresh = 0, seed = 1), and prints fit_raw to 1 decimal place. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that it saves the data as mesquite, adding canopy volume (the two diameters times canopy height), area (the two diameters multiplied), and shape (one diameter divided by the other). Fit a Bayesian regression of weight on group and the five raw measurements with rstanarm, fit_raw, and print it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -803,11 +853,11 @@ print(fit_raw, digits = 1)
 
 ###
 
-Fitting untransformed grams produces a `-1088.0` g intercept (`MAD_SD = 170.1`), a noisy negative slope on `total_height` (`-101.0`, `MAD_SD = 180.2`), and a `271.4` g residual standard deviation that exceeds the entire harvested leaf mass of more than a quarter of the sample (`q25 = 220` g).
+On raw grams, the intercept is -1088.0 grams and `sigma` is 271.4 grams. That error is larger than the whole leaf weight of more than a quarter of the bushes.
 
 ### Exercise 4
 
-Remove `print(fit_raw, digits = 1)` so `mesquite` and `fit_raw` stay stored silently, then add a new working chunk below it (`set.seed(1)`, with `#| warning: false`) that evaluates `posterior_predict(fit_raw)` and `loo(fit_raw)`, reporting `min_sim_weight`, `pct_sim_negative`, `elpd_loo`, `se_elpd`, `p_loo`, and `bad_pareto_k` (count of bushes with Pareto $k > 0.7$) rounded to `2` decimal places. Render.
+Remove the printing from that chunk, so that it only stores `mesquite` and `fit_raw`. In a new chunk below it, with `#| warning: false`, show the lowest weight simulated from `fit_raw`, the share of simulated weights below 0, and its **loo** results, including how many bushes have a Pareto k above 0.7. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -815,7 +865,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: allometric-transformations-and-cross-validated-model-building-4
 #| echo: false
 learnr2::question(
-  "Remove print(fit_raw, digits = 1) so mesquite and fit_raw stay stored silently, then add a new working chunk below it (set.seed(1), with #| warning: false) that evaluates posterior_predict(fit_raw) and loo(fit_raw), reporting min_sim_weight, pct_sim_negative, elpd_loo, se_elpd, p_loo, and bad_pareto_k (count of bushes with Pareto k > 0.7) rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Remove the printing from that chunk, so that it only stores mesquite and fit_raw. In a new chunk below it, with #| warning: false, show the lowest weight simulated from fit_raw, the share of simulated weights below 0, and its loo results, including how many bushes have a Pareto k above 0.7. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -844,17 +894,16 @@ tibble(
 
 ###
 
-Posterior predictive draws from `fit_raw` assign impossible negative leaf weights to `17.5%` of simulated bushes (plunging as low as `-1,150` g). Leave-one-out diagnostics confirm severe misspecification: `2` influential bushes exceed the `k > 0.7` stability threshold and `p_loo = 14.4` nearly doubles the `8` actual model parameters (`7` regression terms plus `sigma`).
+The raw model gives 17.5% of simulated bushes a negative weight. Two bushes have a Pareto k above 0.7, and an effective number of parameters of 14.4, against 8 real ones, signals a poorly specified model.
 
 ### Exercise 5
 
-Compare four multiplicative `log(weight)` specifications on `mesquite` using classical linear regression before committing to Bayesian sampling:
-1. `"Full 6-term log"`: `group` plus the natural logs of all five raw plant dimensions (`density`, `total_height`, `canopy_height`, `diam1`, `diam2`)
-2. `"Reparameterized geometry"`: `group` plus the natural logs of `density`, `total_height`, `canopy_volume`, `canopy_area`, and `canopy_shape`
-3. `"Volume only"`: `log(canopy_volume)` alone
-4. `"Volume + shape + group"`: `group` plus `log(canopy_volume)` and `log(canopy_shape)`
+Replace the code in the working chunk so that it compares four least-squares models of `log(weight)` by R-squared, adjusted R-squared, and `sigma`. Render.
 
-Replace the working chunk to print `model`, `n_predictors`, `r_squared`, `adj_r_squared`, and `sigma` rounded to `3` decimal places. Render.
+- `group` and the logs of all five raw measurements.
+- `group` and the logs of `density`, `total_height`, and canopy volume, area, and shape.
+- The log of canopy volume alone.
+- `group` and the logs of canopy volume and shape.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -862,7 +911,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: allometric-transformations-and-cross-validated-model-building-5
 #| echo: false
 learnr2::question(
-  "Compare four multiplicative log(weight) specifications on mesquite using classical linear regression before committing to Bayesian sampling: 1) \"Full 6-term log\" (group plus the natural logs of all five raw plant dimensions), 2) \"Reparameterized geometry\" (group plus the natural logs of density, total_height, canopy_volume, canopy_area, and canopy_shape), 3) \"Volume only\" (log(canopy_volume) alone), and 4) \"Volume + shape + group\" (group plus log(canopy_volume) and log(canopy_shape)). Replace the working chunk to print model, n_predictors, r_squared, adj_r_squared, and sigma rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in the working chunk so that it compares four least-squares models of log(weight) by R-squared, adjusted R-squared, and sigma. Render. group and the logs of all five raw measurements. group and the logs of density, total_height, and canopy volume, area, and shape. The log of canopy volume alone. group and the logs of canopy volume and shape. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -905,11 +954,11 @@ list(
 
 ###
 
-Because $\log(\text{volume}) = \log d_1 + \log d_2 + \log h$, $\log(\text{area}) = \log d_1 + \log d_2$, and $\log(\text{shape}) = \log d_1 - \log d_2$ form an invertible linear transformation of the three logged canopy axes, `"Full 6-term log"` and `"Reparameterized geometry"` yield identical fit (`r_squared = 0.887`, `sigma = 0.329`). Trimming three redundant predictors in `"Volume + shape + group"` preserves virtually the same `adj_r_squared` (`0.869` vs `0.870`) and `sigma` (`0.330`).
+The first two models fit identically, because the logs of volume, area, and shape just rearrange the logs of the canopy measurements. The model with volume, shape, and `group` fits almost as well, with an adjusted R-squared of 0.869 against 0.870.
 
 ### Exercise 6
 
-Inspect how near-collinearity inflates individual standard errors in the `6`-predictor geometric model compared with the `3`-predictor parsimonious specification. Replace the code in the working chunk to stack non-intercept tidy rows (`model`, `term`, `estimate`, `std.error`) from `"6-predictor geometry"` and `"3-predictor parsimonious"`, rounded to `3` decimal places. Render.
+Replace the code in the working chunk so that it compares the coefficients, other than the intercept, of the six-predictor model with volume, area, and shape and of the three-predictor model. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -917,7 +966,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: allometric-transformations-and-cross-validated-model-building-6
 #| echo: false
 learnr2::question(
-  "Inspect how near-collinearity inflates individual standard errors in the 6-predictor geometric model compared with the 3-predictor parsimonious specification. Replace the code in the working chunk to stack non-intercept tidy rows (model, term, estimate, std.error) from \"6-predictor geometry\" and \"3-predictor parsimonious\", rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in the working chunk so that it compares the coefficients, other than the intercept, of the six-predictor model with volume, area, and shape and of the three-predictor model. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -949,11 +998,11 @@ bind_rows(
 
 ###
 
-When `log(canopy_volume)`, `log(canopy_area)`, and `log(total_height)` compete inside `"6-predictor geometry"`, shared canopy-size signal splits across three imprecise slopes (`0.373`, `0.399`, and `0.394`, each with `SE` around `0.29`), while `log(density)` (`0.109`, `SE = 0.122`) adds mostly noise. Consolidating size into `log(canopy_volume)` cuts its standard error more than fivefold from `0.281` to `0.053` around an `0.805` allometric exponent.
+In the six-predictor model, overlapping size measures split the signal among imprecise slopes. With volume alone carrying size, its standard error falls from 0.281 to 0.053, around a slope of 0.805.
 
 ### Exercise 7
 
-Fit a Bayesian allometric regression `fit_allom` in your silent `mesquite` model chunk predicting `log(weight)` from `log(canopy_volume)`, `log(canopy_shape)`, and `group` with **rstanarm** (`2` chains, `1,000` iterations, `refresh = 0`, `seed = 1`), then replace the working chunk to summarize all five posterior parameters (`(Intercept)`, `log(canopy_volume)`, `log(canopy_shape)`, `groupMCD`, `sigma`) with `median`, `mad_sd`, `q05`, `q95`, and `exp_median` (exponentiated factor for `(Intercept)`, `groupMCD`, and `sigma`), rounded to `3` decimal places. Render.
+Add `fit_allom`, a Bayesian regression of `log(weight)` on the logs of canopy volume and shape and on `group`, to the end of the chunk that fits `fit_raw`. Replace the code in the working chunk so that it summarizes the posterior of each parameter, with the exponentiated median of the intercept, `groupMCD`, and `sigma`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -961,7 +1010,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: allometric-transformations-and-cross-validated-model-building-7
 #| echo: false
 learnr2::question(
-  "Fit a Bayesian allometric regression fit_allom in your silent mesquite model chunk predicting log(weight) from log(canopy_volume), log(canopy_shape), and group with rstanarm (2 chains, 1,000 iterations, refresh = 0, seed = 1), then replace the working chunk to summarize all five posterior parameters ((Intercept), log(canopy_volume), log(canopy_shape), groupMCD, sigma) with median, mad_sd, q05, q95, and exp_median (exponentiated factor for (Intercept), groupMCD, and sigma), rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Add fit_allom, a Bayesian regression of log(weight) on the logs of canopy volume and shape and on group, to the end of the chunk that fits fit_raw. Replace the code in the working chunk so that it summarizes the posterior of each parameter, with the exponentiated median of the intercept, groupMCD, and sigma. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1002,11 +1051,11 @@ as_tibble(as.matrix(fit_allom)) |>
 
 ###
 
-Exponentiating the additive log equation yields the multiplicative power law $\widehat{\text{Weight}} = 131 \cdot \text{Volume}^{0.805} \cdot \text{Shape}^{-0.386} \cdot 1.80^{\text{MCD}}$, with a `68%` multiplicative error factor of $\exp(0.334) = 1.40$. Leaf mass grows sub-linearly with volume (`0.805` rather than `1.000`, `90%` CI `[0.720, 0.891]`) because photosynthetic leaves concentrate near the outer sunlit surface, rounder canopies (`canopy_shape` near `1`) carry more foliage (`-0.386`), and `"MCD"` bushes yield `80%` more leaf mass than equally sized `"ALS"` bushes.
+Exponentiated, the model says leaf weight grows with canopy volume to the power 0.805, slower than volume itself, because leaves sit near the sunlit surface. `"MCD"` bushes carry 80% more leaves than `"ALS"` bushes of the same size.
 
 ### Exercise 8
 
-Compare `fit_raw` (modeled on `weight`) and `fit_allom` (modeled on `log(weight)`) on a common gram density scale by applying the log-transformation Jacobian adjustment (`pointwise[, "elpd_loo"] - log(mesquite$weight)`). Replace the working chunk (`#| warning: false`) to print a four-row table—`"Raw additive (grams)"`, `"Allometric (unadjusted log scale)"`, `"Allometric (Jacobian-adjusted grams)"`, and `"Gain: Allometric minus Raw (grams)"`—with `elpd`, `se`, `p_loo`, and `bad_pareto_k`, rounded to `2` decimal places. Render.
+Replace the code in the working chunk, with `#| warning: false`, so that it compares the **loo** scores of `fit_raw` and `fit_allom` on the same scale of grams, using the Jacobian adjustment for the log model. Show the log model's gain. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1014,7 +1063,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: allometric-transformations-and-cross-validated-model-building-8
 #| echo: false
 learnr2::question(
-  "Compare fit_raw (modeled on weight) and fit_allom (modeled on log(weight)) on a common gram density scale by applying the log-transformation Jacobian adjustment (pointwise[, \"elpd_loo\"] - log(mesquite$weight)). Replace the working chunk (#| warning: false) to print a four-row table---\"Raw additive (grams)\", \"Allometric (unadjusted log scale)\", \"Allometric (Jacobian-adjusted grams)\", and \"Gain: Allometric minus Raw (grams)\"---with elpd, se, p_loo, and bad_pareto_k, rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in the working chunk, with #| warning: false, so that it compares the loo scores of fit_raw and fit_allom on the same scale of grams, using the Jacobian adjustment for the log model. Show the log model's gain. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1063,11 +1112,11 @@ tibble(
 
 ###
 
-Unadjusted `elpd = -17.9` evaluates predictive density on compressed `log(weight)` units and cannot be compared directly with `-333` on `weight`. Adding $\log |d(\log y)/dy| = -\log y$ converts each pointwise log-predictive density to grams (`-290` with `0` bad Pareto-$k$ diagnostics and `p_loo = 5.3`), confirming a decisive `+42.3` ELPD out-of-sample advantage (`se = 10.5`) over raw additive regression.
+A score on the log scale cannot be compared with one on the gram scale. Subtracting the log of each bush's weight, the Jacobian adjustment, converts the log model's score to grams, where it beats the raw model by 42.3.
 
 ### Exercise 9
 
-Evaluate gram-scale posterior predictive quantiles (`10th`, `50th`, `90th`) and compare in-sample `bayes_R2()` against cross-validated `loo_R2()` across `fit_raw` and `fit_allom`. Replace the working chunk (`set.seed(1)`, `#| warning: false`) to print a three-row comparison table for `"Observed bushes"`, `"Raw additive model"`, and `"Allometric log model"`, rounded to `2` decimal places. Render.
+Replace the code in the working chunk, with `#| warning: false`, so that it compares the observed bushes with simulations from both models: the share of negative weights, the 10th, 50th, and 90th percentiles in grams, and the Bayesian and leave-one-out R-squared. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1075,7 +1124,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: allometric-transformations-and-cross-validated-model-building-9
 #| echo: false
 learnr2::question(
-  "Evaluate gram-scale posterior predictive quantiles (10th, 50th, 90th) and compare in-sample bayes_R2() against cross-validated loo_R2() across fit_raw and fit_allom. Replace the working chunk (set.seed(1), #| warning: false) to print a three-row comparison table for \"Observed bushes\", \"Raw additive model\", and \"Allometric log model\", rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in the working chunk, with #| warning: false, so that it compares the observed bushes with simulations from both models: the share of negative weights, the 10th, 50th, and 90th percentiles in grams, and the Bayesian and leave-one-out R-squared. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1117,11 +1166,11 @@ tibble(
 
 ###
 
-Exponentiated draws from `fit_allom` eliminate negative weights (`0%` vs `17.5%`), track observed bush-weight percentiles closely (`q10 = 109` g vs `123` g, `q50 = 386` g vs `362` g, `q90 = 1,111` g vs `1,090` g, whereas `fit_raw` predicts `-120` g at the `10th` percentile), and shrink the overfitting gap between `bayes_r2` and `loo_r2` from `0.11` (`0.83` vs `0.72`) down to `0.02` (`0.87` vs `0.85`). When regressions include dozens of noisy predictors instead of three geometric features, wide default priors inflate `bayes_R2` far above `loo_R2` unless shrinkage priors such as scaled normal or regularized horseshoe (`hs()`) constrain total prior variance.
+Simulations from the log model are never negative and track the observed percentiles closely. Its Bayesian and leave-one-out R-squared, 0.87 and 0.85, are close, while the raw model's, 0.83 and 0.72, show more overfitting.
 
 ### Exercise 10
 
-Make a rough plot of harvested leaf `weight` against `canopy_volume` across all `46` bushes in `mesquite`, colored by `group` and overlaid with `fit_allom`'s exponentiated posterior median curves and `90%` credible ribbons (`exp(posterior_epred(fit_allom, ...))` holding `canopy_shape` at its sample median). Render.
+Replace the code in the working chunk with a rough plot of `weight` against `canopy_volume`, colored by `group`, with the median curves and 90% bands from `fit_allom` at the median canopy shape. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -1129,7 +1178,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: allometric-transformations-and-cross-validated-model-building-10
 #| echo: false
 learnr2::question(
-  "Make a rough plot of harvested leaf weight against canopy_volume across all 46 bushes in mesquite, colored by group and overlaid with fit_allom's exponentiated posterior median curves and 90% credible ribbons (exp(posterior_epred(fit_allom, ...)) holding canopy_shape at its sample median). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace the code in the working chunk with a rough plot of weight against canopy_volume, colored by group, with the median curves and 90% bands from fit_allom at the median canopy shape. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1170,11 +1219,11 @@ ggplot(mesquite, aes(x = canopy_volume, y = weight, color = group, fill = group)
 
 ###
 
-Transforming back from log-grams to grams bends the linear log-log fit into concave power-law curves ($\text{Volume}^{0.805}$) anchored near `(0, 0)` with proportional uncertainty bands that stay tight for small shrubs and widen naturally around the `52`-cubic-meter (`4,052` g) `"ALS"` bush.
+Back on the scale of grams, the straight log-log fit becomes a curve through the origin. Its band is narrow for small bushes and widens for large ones, such as the ALS bush of 52 cubic meters.
 
 ### Exercise 11
 
-Polish that allometric mesquite biomass plot into a publication-ready graphic. Restrict each group's prediction curve and `90%` ribbon to that group's observed `canopy_volume` range so `"MCD"` (`max = 11.7` cubic meters) is not extrapolated out to `52` cubic meters, label the legend `"ALS Survey (n = 20)"` and `"MCD Survey (n = 26)"`, format y-axis ticks with gram suffixes (`label_comma(suffix = " g")`), apply `theme_minimal()`, and include a declarative title, a takeaway subtitle citing the `0.805` power exponent and `+42.3` ELPD gain, readable axis titles, and a source caption. Render.
+Improve the plot. Draw each group's curve only over that group's range of canopy volume, give each group's size in the legend, and label the y-axis in grams. Add a title, axis labels, a subtitle that states the main finding, and a caption giving the source. Give it a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -1182,7 +1231,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: allometric-transformations-and-cross-validated-model-building-11
 #| echo: false
 learnr2::question(
-  "Polish that allometric mesquite biomass plot into a publication-ready graphic. Restrict each group's prediction curve and 90% ribbon to that group's observed canopy_volume range so \"MCD\" (max = 11.7 cubic meters) is not extrapolated out to 52 cubic meters, label the legend \"ALS Survey (n = 20)\" and \"MCD Survey (n = 26)\", format y-axis ticks with gram suffixes (label_comma(suffix = \" g\")), apply theme_minimal(), and include a declarative title, a takeaway subtitle citing the 0.805 power exponent and +42.3 ELPD gain, readable axis titles, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Draw each group's curve only over that group's range of canopy volume, give each group's size in the legend, and label the y-axis in grams. Add a title, axis labels, a subtitle that states the main finding, and a caption giving the source. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1248,13 +1297,38 @@ mesquite |>
 
 ###
 
-Trimming each curve to its observed `canopy_volume` domain highlights a key limitation in `mesquite.csv`: `"MCD"` bushes span `0.3` to `11.7` cubic meters, so only `"ALS"` informs canopies up to `52.0` cubic meters, leaving `46` observations too small to estimate group-by-volume interactions reliably without stronger external priors.
+`"MCD"` bushes reach only 11.7 cubic meters, so only `"ALS"` bushes inform larger canopies. With 46 bushes, the data are too few to estimate whether the volume slope differs by group.
+
+### Exercise 12
+
+Describe what this graphic shows.
+
+```{r}
+#| label: allometric-transformations-and-cross-validated-model-building-12
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The graphic plots leaf weight against canopy volume for 46 mesquite bushes in two batches, with a fitted curve and band for each. Weight grows with volume to the 0.805 power and runs 80% higher in MCD bushes, and the log model beats the raw one by 42.3 points of cross-validated log score.
+
+###
+
+A model on the log scale often fits sizes better, because size effects multiply rather than add. Checking it on the original scale, as this plot does, shows whether its predictions make sense in grams.
 
 ## Summary
 
-This tutorial covered Chapter 12: Transformations and Regression from [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/) by [Andrew Gelman](https://sites.stat.columbia.edu/gelman/), Jennifer Hill, and Aki Vehtari. You have learned how centering and two-standard-deviation scaling place continuous predictors and interactions on a common scale with binary indicators, how logarithmic models represent multiplicative percentage relationships, and how geometric feature engineering and Jacobian-adjusted cross-validation guide model comparison.
+This tutorial covered Chapter 12: Transformations and Regression from [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/) by [Andrew Gelman](https://sites.stat.columbia.edu/gelman/), Jennifer Hill, and Aki Vehtari. You rescaled predictors so that their coefficients read easily, used logs to model percentage differences in earnings, and compared raw and log models of mesquite leaf weight with cross-validation.
 
-For further reading on predictor standardization, shrinkage priors for many predictors, and cross-validation across transformed outcomes, read Andrew Gelman's [*Scaling Regression Inputs by Dividing by Two Standard Deviations*](https://sites.stat.columbia.edu/gelman/research/published/standardizing7.pdf) in *Statistics in Medicine* and Juho Piironen and Aki Vehtari's [*Sparsity Information and Regularization in the Horseshoe and Other Shrinkage Priors*](https://doi.org/10.1214/17-EJS1337) in the *Electronic Journal of Statistics*.
+For more, read Andrew Gelman's [*Scaling Regression Inputs by Dividing by Two Standard Deviations*](https://sites.stat.columbia.edu/gelman/research/published/standardizing7.pdf) and Juho Piironen and Aki Vehtari's [*Sparsity Information and Regularization in the Horseshoe and Other Shrinkage Priors*](https://doi.org/10.1214/17-EJS1337).
 
 ### Exercise 1
 
@@ -1278,7 +1352,7 @@ Your answer should look like `https://github.com/your-github-username/transforma
 
 ###
 
-Your finished Quarto analysis combines two-SD standardized log-earnings regressions (`+42.9%` sex gap at `66.8` inches, `exp(sigma) = 2.38` individual error factor) with a three-predictor allometric mesquite model (`Volume^0.805`) that beats raw additive regression by `+42.3` Jacobian-adjusted ELPD points (`LOO R^2 = 0.85`).
+Your finished analysis shows a 42.9% earnings gap between men and women at the mean height, and a log model of mesquite leaf weight that beats the raw model by 42.3 points of cross-validated log score.
 
 ### Exercise 2
 
@@ -1306,7 +1380,7 @@ Your answer should look like `https://your-github-username.github.io/transformat
 
 ###
 
-The next tutorial, "Logistic Regression," moves from continuous and log-transformed outcomes to generalized linear models for binary `0`/`1` responses on the log-odds and probability scales.
+Rescaling a predictor never changes a model's fit, only how its coefficients read. A log transformation does change the model, so compare such models on a common scale, as you did with the Jacobian adjustment.
 
 ## Your Answers
 

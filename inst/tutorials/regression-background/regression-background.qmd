@@ -32,7 +32,7 @@ learnr2::student_info()
 
 ## Introduction
 
-This tutorial covers Chapter 6: Background on Regression Modeling from [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/) by Andrew Gelman, Jennifer Hill & Aki Vehtari. You will learn how linear regression predicts outcome distributions and summarizes between-person comparisons by checking parameter recovery on simulated datasets and analyzing generational regression toward the mean.
+This tutorial covers Chapter 6: Background on Regression Modeling from [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/) by Andrew Gelman, Jennifer Hill & Aki Vehtari. You will learn how regression predicts an outcome and compares groups, by checking that a model recovers known values from fake data and by studying regression toward the mean in the heights of mothers and daughters. Open this tutorial in Chrome or Edge, so that its voice questions work.
 
 ### Exercise 1
 
@@ -70,7 +70,7 @@ analysis_files
 
 ###
 
-Mathematically, regression serves two core jobs: predicting the conditional distribution of an outcome from observed inputs and comparing those predictions across distinct input values. Whether comparing demographic groups or evaluating a randomized trial, every regression comparison rests on how accurately the model captures conditional variation.
+Regression does two jobs. It predicts an outcome from inputs, and it compares those predictions across different values of the inputs.
 
 ### Exercise 2
 
@@ -101,15 +101,15 @@ library(scales)
 
 ###
 
-Loading **tidyverse** attaches **[dplyr](https://dplyr.tidyverse.org/)**, **[tidyr](https://tidyr.tidyverse.org/)**, **[purrr](https://purrr.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)** alongside **broom** and **scales** for reshaping simulations, tidying estimates, and formatting axes. Pairing **rstanarm** with **HistData** lets us move directly from Bayesian fake-data checks to Karl Pearson and Alice Lee's `1903` generational stature tables.
+**rstanarm** fits Bayesian regressions, and **HistData** holds classic datasets from the history of statistics, including Karl Pearson and Alice Lee's 1903 family heights. **broom** turns fitted models into tidy tables.
 
 ## Simulating linear models and checking parameter recovery
 
-Before fitting regression models to messy empirical records where the true data-generating mechanism is unknown, simulating fake data with known parameters lets us verify that our estimation code recovers the truth within expected uncertainty bounds. This section builds a single-predictor normal linear model from scratch, fits classical and Bayesian regressions, tests sample-size scaling and interval coverage, and distinguishes observational comparisons from causal effects.
+Fake data simulated from a model with known values let you check that a fitting method recovers those values. This section fits classical and Bayesian regressions to fake data and checks how close they come.
 
 ### Exercise 1
 
-Add a new chunk to `analysis.qmd` that sets `set.seed(1)` and creates a `20`-row tibble with `x = 1:20` and `y = 0.2 + 0.3 * x + rnorm(20, mean = 0, sd = 0.5)`, printing all `20` rows. Render.
+Add a chunk that simulates 20 points from the model y = 0.2 + 0.3x + error, with x running from 1 to 20 and normal errors with standard deviation 0.5, using a seed of 1. Print all 20 rows. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -117,7 +117,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: simulating-linear-models-and-checking-parameter-recovery-1
 #| echo: false
 learnr2::question(
-  "Add a new chunk to analysis.qmd that sets set.seed(1) and creates a 20-row tibble with x = 1:20 and y = 0.2 + 0.3 * x + rnorm(20, mean = 0, sd = 0.5), printing all 20 rows. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Add a chunk that simulates 20 points from the model y = 0.2 + 0.3x + error, with x running from 1 to 20 and normal errors with standard deviation 0.5, using a seed of 1. Print all 20 rows. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -138,11 +138,11 @@ tibble(
 
 ###
 
-Every elaboration in regression expands upon $y = a + b x + \text{error}$, where intercept $a = 0.2$, slope $b = 0.3$, and error scale $\sigma = 0.5$ govern how outcomes scatter around a deterministic line. Adding multiple predictors ($y = X\beta + \text{error}$), logarithmic scales ($\log y = a + b \log x + \text{error}$), multiplicative interactions ($\beta_3 x_1 x_2$), or generalized linear link functions for binary and count outcomes all preserve this split between systematic signal and unmodeled variation.
+This is the basic regression model, $y = a + bx + \text{error}$, with $a = 0.2$, $b = 0.3$, and an error standard deviation of 0.5. More predictors, logs, interactions, and models for yes-or-no outcomes all keep this split between a line and the scatter around it.
 
 ### Exercise 2
 
-Replace the code in that chunk to set `set.seed(1)`, generate the same `20`-row tibble, compute each point's true noise `err = y - (0.2 + 0.3 * x)`, and summarize `n`, `mean_x`, `mean_y`, `sd_err`, and `prop_within_sigma` (the proportion of rows with `abs(err) <= 0.5`). Render.
+Compute each point's error, its distance from the true line, and summarize: the number of points, the means of x and y, the standard deviation of the errors, and the share of points within 0.5 of the true line. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -150,7 +150,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: simulating-linear-models-and-checking-parameter-recovery-2
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk to set set.seed(1), generate the same 20-row tibble, compute each point's true noise err = y - (0.2 + 0.3 * x), and summarize n, mean_x, mean_y, sd_err, and prop_within_sigma (the proportion of rows with abs(err) <= 0.5). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Compute each point's error, its distance from the true line, and summarize: the number of points, the means of x and y, the standard deviation of the errors, and the share of points within 0.5 of the true line. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -178,11 +178,11 @@ tibble(
 
 ###
 
-Under a normal error distribution, roughly `68%` of draws fall within `±1` standard deviation (`±0.5`) of the line in large samples, whereas this `20`-point draw happens to land `80%` (`0.8`) within `0.5` with an empirical noise SD of `0.457`. Sampling fluctuations of that size explain why a fitted model on `20` observations cannot reproduce `a = 0.2`, `b = 0.3`, and `sigma = 0.5` to the third decimal place.
+With normal errors, about 68% of points fall within one standard deviation of the line, but this sample happens to have 80%. Chance variation like this is why a fit to 20 points cannot recover the true values exactly.
 
 ### Exercise 3
 
-Replace the code in that chunk to set `set.seed(1)`, simulate the `20`-row dataset, fit ordinary least squares `lm(y ~ x)`, and display a tidy coefficient table with `term`, `estimate`, `std.error`, `conf.low`, and `conf.high` (`95%` confidence bounds). Render.
+Fit a least-squares regression of y on x to those 20 points. Show a table of the coefficients with their standard errors and 95% confidence intervals. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -190,7 +190,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: simulating-linear-models-and-checking-parameter-recovery-3
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk to set set.seed(1), simulate the 20-row dataset, fit ordinary least squares lm(y ~ x), and display a tidy coefficient table with term, estimate, std.error, conf.low, and conf.high (95% confidence bounds). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Fit a least-squares regression of y on x to those 20 points. Show a table of the coefficients with their standard errors and 95% confidence intervals. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -213,11 +213,11 @@ tibble(
 
 ###
 
-Least squares chooses $\hat{y} = 0.182 + 0.311 x$ by minimizing the sum of squared residuals $\sum_{i=1}^{20} (y_i - (a + b x_i))^2$. Both true parameters sit comfortably inside their `95%` confidence intervals: `0.2` lies well inside `[-0.271, 0.635]` (`std.error = 0.216`), and `0.3` lies inside `[0.273, 0.349]` (`std.error = 0.0180`).
+Least squares picks the line with the smallest sum of squared residuals, here $\hat{y} = 0.182 + 0.311x$. Both true values fall inside their 95% confidence intervals.
 
 ### Exercise 4
 
-Inspect the residual scale and variance explained of that least-squares fit. Replace the code in that chunk to set `set.seed(1)`, simulate the `20`-row dataset, fit `lm(y ~ x)`, and display `r.squared`, `sigma`, `df.residual`, and `nobs` with `glance()`. Render.
+Show how well that fit does overall: its R-squared, its residual standard deviation, its residual degrees of freedom, and the number of observations. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -225,7 +225,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: simulating-linear-models-and-checking-parameter-recovery-4
 #| echo: false
 learnr2::question(
-  "Inspect the residual scale and variance explained of that least-squares fit. Replace the code in that chunk to set set.seed(1), simulate the 20-row dataset, fit lm(y ~ x), and display r.squared, sigma, df.residual, and nobs with glance(). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Show how well that fit does overall: its R-squared, its residual standard deviation, its residual degrees of freedom, and the number of observations. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -248,11 +248,11 @@ tibble(
 
 ###
 
-Dividing the squared residuals by `df.residual = 18` (`20` observations minus `2` estimated coefficients) yields `sigma = 0.465`, closely tracking the true `0.5` error standard deviation. Because `0.3 * x` climbs by `5.7` units across `x = 1:20` while residual noise is only `0.465`, the linear predictor accounts for `94.3%` of total outcome variance (`r.squared = 0.943`).
+The residual standard deviation, 0.465, comes close to the true value of 0.5. The line explains 94.3% of the variance in y, because it climbs far more than the points scatter around it.
 
 ### Exercise 5
 
-Fit the Bayesian counterpart on that exact simulated dataset using `stan_glm()` from **rstanarm** with `chains = 2`, `iter = 1000`, `refresh = 0`, and `seed = 1`, printing the result to `2` decimal places. Render.
+Fit the same regression with **rstanarm**, using 2 chains of 1,000 iterations each, a seed of 1, and no progress messages. Print the result to 2 decimal places. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -260,7 +260,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: simulating-linear-models-and-checking-parameter-recovery-5
 #| echo: false
 learnr2::question(
-  "Fit the Bayesian counterpart on that exact simulated dataset using stan_glm() from rstanarm with chains = 2, iter = 1000, refresh = 0, and seed = 1, printing the result to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Fit the same regression with rstanarm, using 2 chains of 1,000 iterations each, a seed of 1, and no progress messages. Print the result to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -282,11 +282,11 @@ stan_glm(y ~ x, data = sim_20, chains = 2, iter = 1000, refresh = 0, seed = 1) |
 
 ###
 
-Behind the scenes, `stan_glm()` draws `1,000` post-warmup Markov chain Monte Carlo simulations (`500` per chain) representing joint uncertainty across `(Intercept)`, `x`, and `sigma`. Summarizing those draws via posterior `Median` and scaled median absolute deviation (`MAD_SD`) produces `0.18` (`MAD_SD = 0.22`), `0.31` (`MAD_SD = 0.02`), and `sigma = 0.48` (`MAD_SD = 0.08`), matching classical least squares while also quantifying uncertainty in `sigma`.
+**rstanarm** summarizes 1,000 posterior simulations of each parameter by their median and MAD SD. The medians match least squares, and the fit also gives a MAD SD for sigma, the error standard deviation.
 
 ### Exercise 6
 
-Check parameter recovery formally against all three true values (`0.2`, `0.3`, and `0.5`). Replace the code in that chunk to fit that `stan_glm()` model on `sim_20`, convert the posterior draws with `as_tibble()`, and print a three-row summary (`parameter`, `true_value`, `median`, `mad_sd`, `q025`, `q975`, and `z_diff = (median - true_value) / mad_sd`). Render.
+Compare the Bayesian fit with the true values 0.2, 0.3, and 0.5. For each parameter, show the true value, the posterior median, MAD SD, and 95% interval, and how many MAD SDs the median sits from the truth. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -294,7 +294,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: simulating-linear-models-and-checking-parameter-recovery-6
 #| echo: false
 learnr2::question(
-  "Check parameter recovery formally against all three true values (0.2, 0.3, and 0.5). Replace the code in that chunk to fit that stan_glm() model on sim_20, convert the posterior draws with as_tibble(), and print a three-row summary (parameter, true_value, median, mad_sd, q025, q975, and z_diff = (median - true_value) / mad_sd). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Compare the Bayesian fit with the true values 0.2, 0.3, and 0.5. For each parameter, show the true value, the posterior median, MAD SD, and 95% interval, and how many MAD SDs the median sits from the truth. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -330,11 +330,11 @@ tibble(
 
 ###
 
-Every posterior median lands within `0.61` `MAD_SD` units of its true value (`z_diff` of `-0.109` for the intercept, `+0.605` for the slope, and `-0.194` for `sigma`), and all three `95%` posterior intervals (`[-0.296, 0.635]`, `[0.273, 0.351]`, and `[0.359, 0.675]`) bracket the data-generating truth. Checking `z_diff` and interval containment on simulated data is one of the fastest ways to catch coding bugs before touching real measurements.
+Every posterior median lies within 0.61 MAD SDs of its true value, and all three 95% intervals contain the truth. A check like this on fake data is one of the fastest ways to catch a coding mistake before using real data.
 
 ### Exercise 7
 
-Contrast uncertainty about the *conditional mean* at `x = 10` against uncertainty about a *new individual outcome* at `x = 10`. Replace the code in that chunk to fit that `stan_glm()` model on `sim_20`, set `set.seed(1)` before drawing `posterior_epred()` and `posterior_predict()` at `newdata = tibble(x = 10)`, and display a two-row table (`"Conditional mean (x = 10)"` and `"New observation (x = 10)"`) with `true_target` (`3.2`), `median`, `sd`, `q05`, and `q95`. Render.
+At x = 10, compare two kinds of uncertainty: about the average outcome, and about one new outcome. Show the true average, 3.2, beside the median, standard deviation, and 90% interval of the posterior draws for each. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -342,7 +342,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: simulating-linear-models-and-checking-parameter-recovery-7
 #| echo: false
 learnr2::question(
-  "Contrast uncertainty about the conditional mean at x = 10 against uncertainty about a new individual outcome at x = 10. Replace the code in that chunk to fit that stan_glm() model on sim_20, set set.seed(1) before drawing posterior_epred() and posterior_predict() at newdata = tibble(x = 10), and display a two-row table (\"Conditional mean (x = 10)\" and \"New observation (x = 10)\") with true_target (3.2), median, sd, q05, and q95. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "At x = 10, compare two kinds of uncertainty: about the average outcome, and about one new outcome. Show the true average, 3.2, beside the median, standard deviation, and 90% interval of the posterior draws for each. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -380,11 +380,11 @@ tibble(
 
 ###
 
-Both predictive distributions center near `3.29` (just above `0.2 + 0.3 * 10 = 3.2`), yet predictive spread nearly quintuples from `sd = 0.114` (`90%` interval `[3.12, 3.48]`) for the line average to `sd = 0.538` (`[2.42, 4.18]`) for a single new draw once individual noise `sigma` enters. Regression models predict full outcome distributions rather than error-free single numbers.
+Both center near 3.29, but the standard deviation grows from 0.114 for the average to 0.538 for a new outcome, which adds the error sigma. A regression predicts a whole distribution of outcomes, not a single number.
 
 ### Exercise 8
 
-Test how increasing sample size `n` affects parameter precision versus residual noise. Replace the code in that chunk to set `set.seed(1)` and iterate across `n = c(20, 100, 500)`, simulating `x = runif(n, 0, 20)` and `y = 0.2 + 0.3 * x + rnorm(n, 0, 0.5)` at each `n` and fitting `lm(y ~ x)` to print `n`, the `x` slope `estimate`, `std.error`, `conf.low`, `conf.high`, and residual `sigma`. Render.
+Simulate data from the same model with 20, 100, and 500 points, drawing x uniformly between 0 and 20. Fit a regression to each, and show the slope, its standard error and 95% interval, and the residual standard deviation. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -392,7 +392,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: simulating-linear-models-and-checking-parameter-recovery-8
 #| echo: false
 learnr2::question(
-  "Test how increasing sample size n affects parameter precision versus residual noise. Replace the code in that chunk to set set.seed(1) and iterate across n = c(20, 100, 500), simulating x = runif(n, 0, 20) and y = 0.2 + 0.3 * x + rnorm(n, 0, 0.5) at each n and fitting lm(y ~ x) to print n, the x slope estimate, std.error, conf.low, conf.high, and residual sigma. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Simulate data from the same model with 20, 100, and 500 points, drawing x uniformly between 0 and 20. Fit a regression to each, and show the slope, its standard error and 95% interval, and the residual standard deviation. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -420,11 +420,11 @@ tibble(n = c(20, 100, 500)) |>
 
 ###
 
-Multiplying sample size `25`-fold from `n = 20` to `n = 500` shrinks the slope's standard error roughly five-fold ($1 / \sqrt{25}$) from `0.0185` down to `0.00419`, tightening the `95%` interval onto `0.300` (`[0.292, 0.308]`). By contrast, `sigma` (`0.461`, `0.467`, `0.540`) estimates intrinsic scatter around the line and never shrinks toward zero as `n` grows.
+Twenty-five times as much data shrinks the slope's standard error about five-fold, from 0.0185 to 0.00419. The residual standard deviation does not shrink, because it measures the scatter around the line, which more data cannot remove.
 
 ### Exercise 9
 
-Verify that `68%` (`±1` standard error) and `95%` confidence intervals achieve their advertised coverage across repeated fake-data worlds. Replace the code in that chunk to set `set.seed(1)`, simulate `200` independent datasets with `x = 1:20` and `y = 0.2 + 0.3 * x + rnorm(20, 0, 0.5)`, fit `lm(y ~ x)` on each, and summarize `mean_est`, `cover_68`, and `cover_95` by `term` against true values `0.2` and `0.3`. Render.
+Simulate 200 fake datasets of 20 points from the model, with x from 1 to 20. Fit a regression to each. For the intercept and slope, show the average estimate and how often the ±1 standard-error interval and the 95% interval contain the true value. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -432,7 +432,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: simulating-linear-models-and-checking-parameter-recovery-9
 #| echo: false
 learnr2::question(
-  "Verify that 68% (+/-1 standard error) and 95% confidence intervals achieve their advertised coverage across repeated fake-data worlds. Replace the code in that chunk to set set.seed(1), simulate 200 independent datasets with x = 1:20 and y = 0.2 + 0.3 * x + rnorm(20, 0, 0.5), fit lm(y ~ x) on each, and summarize mean_est, cover_68, and cover_95 by term against true values 0.2 and 0.3. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Simulate 200 fake datasets of 20 points from the model, with x from 1 to 20. Fit a regression to each. For the intercept and slope, show the average estimate and how often the +/-1 standard-error interval and the 95% interval contain the true value. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -460,11 +460,11 @@ map(1:200, \(rep_id) {
 
 ###
 
-Across `200` simulated worlds, average estimates center right on truth (`0.218` and `0.298`), `±1` standard-error intervals capture the true parameter `63.0%` and `65.5%` of the time, and `95%` intervals hit `95.0%` (`0.95`) for both `(Intercept)` and `x`. Any single continuous-data fit misses the exact assumed parameter, yet calibrated uncertainty intervals cover it at the stated rate across repeated samples.
+The 95% intervals contain the true value in 95% of the 200 datasets. No single fit hits the truth exactly, but honest intervals cover it at the stated rate.
 
 ### Exercise 10
 
-Demonstrate why observational regression coefficients measure *between-person comparisons* rather than within-person causal effects. Replace the code in that chunk to set `set.seed(1)` and simulate `1,800` adults (`male = rbinom(1800, 1, 0.48)`, `height = rnorm(1800, mean = 64 + 5.4 * male, sd = 2.7)`, `earnk = pmax(0, 20 + 10.6 * male + rnorm(1800, mean = 0, sd = 21.4))`) where `height` has **zero** causal effect on annual earnings (`earnk`, in thousands of dollars), comparing the `height` slope, `95%` CI, `sigma`, and `r.squared` between `lm(earnk ~ height)` and `lm(earnk ~ height + male)`. Render.
+Simulate 1,800 adults in whom height has no effect on earnings: 48% are men, who are 5.4 inches taller on average and earn \$10,600 more. Compare the height coefficient from a regression of `earnk` on `height` with one that also includes `male`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -472,7 +472,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: simulating-linear-models-and-checking-parameter-recovery-10
 #| echo: false
 learnr2::question(
-  "Demonstrate why observational regression coefficients measure between-person comparisons rather than within-person causal effects. Replace the code in that chunk to set set.seed(1) and simulate 1,800 adults (male = rbinom(1800, 1, 0.48), height = rnorm(1800, mean = 64 + 5.4 * male, sd = 2.7), earnk = pmax(0, 20 + 10.6 * male + rnorm(1800, mean = 0, sd = 21.4))) where height has zero causal effect on annual earnings (earnk, in thousands of dollars), comparing the height slope, 95% CI, sigma, and r.squared between lm(earnk ~ height) and lm(earnk ~ height + male). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Simulate 1,800 adults in whom height has no effect on earnings: 48% are men, who are 5.4 inches taller on average and earn $10,600 more. Compare the height coefficient from a regression of earnk on height with one that also includes male. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -505,11 +505,11 @@ list(
 
 ###
 
-Even though lengthening a person's height changes earnings by `\$0` in this data-generating process, `lm(earnk ~ height)` reports `+0.880` (`\$880` per inch, `95%` CI `[0.644, 1.12]`) because taller respondents are more often male, and adjusting for `male` collapses that comparison to `0.0675` (`[-0.258, 0.392]`). Notice also how `sigma = 19.5` (`\$19,500`) leaves `r.squared = 0.0549` (`5.5%` of variance explained): in empirical U.S. survey records too, comparing two same-sex adults differing by one inch yields roughly `\$600` alongside `±\$21,400` residual spread ($R^2 \approx 0.10$), describing between-person differences rather than an intervention.
+Height alone appears to be worth \$880 a year per inch, only because taller people are more often men. Adding `male` shrinks the slope to 0.0675, near zero, because a regression coefficient compares different people, and is not the effect of changing one person.
 
 ### Exercise 11
 
-Return to the `20`-point `set.seed(1)` normal linear simulation (`x = 1:20`, `y = 0.2 + 0.3 * x + rnorm(20, mean = 0, sd = 0.5)`) and build a rough scatterplot of `y` against `x` showing a dashed line for the true generating relation (`intercept = 0.2`, `slope = 0.3`), a least-squares linear fit with its `95%` confidence ribbon, and the `20` data points. Render.
+Go back to the 20 simulated points from the start of this section. Plot them with a least-squares line and its 95% confidence band, and a dashed line for the true model, y = 0.2 + 0.3x. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -517,7 +517,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: simulating-linear-models-and-checking-parameter-recovery-11
 #| echo: false
 learnr2::question(
-  "Return to the 20-point set.seed(1) normal linear simulation (x = 1:20, y = 0.2 + 0.3 * x + rnorm(20, mean = 0, sd = 0.5)) and build a rough scatterplot of y against x showing a dashed line for the true generating relation (intercept = 0.2, slope = 0.3), a least-squares linear fit with its 95% confidence ribbon, and the 20 data points. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Go back to the 20 simulated points from the start of this section. Plot them with a least-squares line and its 95% confidence band, and a dashed line for the true model, y = 0.2 + 0.3x. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -544,11 +544,11 @@ tibble(
 
 ###
 
-Plotting the known generating line directly underneath the fitted confidence ribbon makes parameter recovery concrete: the dashed `0.2 + 0.3x` truth stays inside the `95%` band across the entire `x = 1:20` domain, while individual points scatter roughly `±0.5` units above and below both lines.
+The dashed true line stays inside the 95% band of the fitted line across the whole range of x. The points scatter about 0.5 above and below both lines.
 
 ### Exercise 12
 
-Polish that `20`-point simulation plot into a publication-ready graphic. Map color and linetype to distinguish `"Fitted OLS Line"` (solid with shaded `95%` band) from `"True Generating Line (y = 0.2 + 0.3x)"` (dashed), apply `theme_minimal()` with the legend on top, and add a clear title, a takeaway subtitle citing the fitted equation (`y = 0.182 + 0.311x`) and residual SD (`sigma = 0.465`), readable axis labels, and a caption stating the exact simulation settings. Render.
+Finish the plot. Add a legend on top that tells the fitted line from the true line. Add a title, a subtitle that states the main finding, axis labels, and a caption describing the simulation. Give it a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -556,7 +556,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: simulating-linear-models-and-checking-parameter-recovery-12
 #| echo: false
 learnr2::question(
-  "Polish that 20-point simulation plot into a publication-ready graphic. Map color and linetype to distinguish \"Fitted OLS Line\" (solid with shaded 95% band) from \"True Generating Line (y = 0.2 + 0.3x)\" (dashed), apply theme_minimal() with the legend on top, and add a clear title, a takeaway subtitle citing the fitted equation (y = 0.182 + 0.311x) and residual SD (sigma = 0.465), readable axis labels, and a caption stating the exact simulation settings. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Finish the plot. Add a legend on top that tells the fitted line from the true line. Add a title, a subtitle that states the main finding, axis labels, and a caption describing the simulation. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -620,9 +620,34 @@ tibble(
 
 ###
 
-Building the data-generating world yourself separates two uncertainties that students routinely conflate: ribbon width reflects finite-sample uncertainty about `a` and `b` (which shrinks like $1/\sqrt{n}$), whereas vertical point scatter around the line reflects `sigma` (`0.465`), which stays near `0.5` no matter how many points we collect.
+The width of the band shows the uncertainty about $a$ and $b$, which shrinks as you collect more points. The scatter of points around the line shows sigma, which stays near 0.5 however many points you collect.
 
 ### Exercise 13
+
+Describe what this graphic shows.
+
+```{r}
+#| label: simulating-linear-models-and-checking-parameter-recovery-13
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The graphic shows 20 simulated points with the fitted least-squares line, its 95% band, and the dashed true line. The fitted line, y = 0.182 + 0.311x, is close to the true line, y = 0.2 + 0.3x, which stays inside the band.
+
+###
+
+Fake data are the one kind of data for which you know the right answer. That is what makes them a fair test of a fitting method.
+
+### Exercise 14
 
 Commit `analysis.qmd` with the message below, and push.
 
@@ -633,7 +658,7 @@ Simulate linear regression and verify parameter recovery
 In the bash Terminal, run `git log --oneline -3`. CP/CR.
 
 ```{r}
-#| label: simulating-linear-models-and-checking-parameter-recovery-13
+#| label: simulating-linear-models-and-checking-parameter-recovery-14
 #| echo: false
 learnr2::question(
   "Commit analysis.qmd with the message below, and push. Simulate linear regression and verify parameter recovery In the bash Terminal, run git log --oneline -3. CP/CR.",
@@ -651,15 +676,15 @@ learnr2::question(
 
 ###
 
-Why is fitting a prediction line called "regression" in the first place? Answering that historical puzzle reveals a mathematical property of imperfect correlation that still traps analysts into false causal conclusions today.
+Regression takes its name from Francis Galton's study of heights. He found that unusually tall or short parents tended to have children closer to the average, and called this "regression toward mediocrity."
 
 ## Regression toward the mean in generational heights
 
-In the late nineteenth century, Francis Galton studied how human stature passes from parents to adult children and noticed that unusually tall or short parents tended to have children closer to the population average—a phenomenon he named "regression toward mediocrity." Using Karl Pearson and Alice Lee's `1903` British family stature data in `PearsonLee` from **HistData**, this section contrasts the `~0.54` conditional-mean slope on mother-daughter heights against the equal-SD line, resolves why generational height variance never shrinks, and diagnoses the regression fallacy.
+This section measures regression toward the mean in Karl Pearson and Alice Lee's 1903 British family heights, `PearsonLee` from **HistData**. It then shows how regression toward the mean can be mistaken for a cause.
 
 ### Exercise 1
 
-Start a new chunk in `analysis.qmd` that converts `PearsonLee` from **HistData** into a tibble (`as_tibble(PearsonLee)`) and prints it. Render.
+Start a new chunk that prints `PearsonLee` as a tibble. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -667,7 +692,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: regression-toward-the-mean-in-generational-heights-1
 #| echo: false
 learnr2::question(
-  "Start a new chunk in analysis.qmd that converts PearsonLee from HistData into a tibble (as_tibble(PearsonLee)) and prints it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Start a new chunk that prints PearsonLee as a tibble. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -683,11 +708,11 @@ as_tibble(PearsonLee)
 
 ###
 
-Karl Pearson and Alice Lee (`1903`) tabulated adult child and parent heights in `746` grouped frequency cells across four family pairings (`gp`), recording heights at one-inch bin midpoints such as `59.5` and `62.5` inches. Fractional `frequency` entries (`0.25` and `0.50`) appear because Pearson and Lee split borderline observations landing on whole-inch boundaries across neighboring cells, so `frequency * 4` is always an exact integer (`5,524` quarter-pair tallies across `1,381` mother-daughter pairs).
+Pearson and Lee grouped heights into one-inch bins, so each of the 746 rows is a cell, and `frequency` counts the pairs in it. Some frequencies are 0.25 or 0.5, because pairs on a bin boundary were split between neighboring cells.
 
 ### Exercise 2
 
-Replace the code in that chunk to summarize all four `gp` pairings (`gp`, `par`, `chl`) in `PearsonLee` with `cells = n()`, `total_pairs = sum(frequency)`, `mean_parent = weighted.mean(parent, frequency)`, and `mean_child = weighted.mean(child, frequency)`. Render.
+Summarize each of the four family pairings in `gp`: the number of cells, the total number of pairs, and the average parent and child heights, weighted by `frequency`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -695,7 +720,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: regression-toward-the-mean-in-generational-heights-2
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk to summarize all four gp pairings (gp, par, chl) in PearsonLee with cells = n(), total_pairs = sum(frequency), mean_parent = weighted.mean(parent, frequency), and mean_child = weighted.mean(child, frequency). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Summarize each of the four family pairings in gp: the number of cells, the total number of pairs, and the average parent and child heights, weighted by frequency. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -718,11 +743,11 @@ as_tibble(PearsonLee) |>
 
 ###
 
-Mother-daughter records (`gp == "md"`) form the largest pairing with `1,381` weighted pairs across `185` grid cells, where adult daughters averaged `63.9` inches compared with `62.5` inches for their mothers. Sons similarly averaged roughly an inch taller than their fathers (`68.7` vs `67.7` inches across `1,078` `"fs"` pairs), reflecting improved late-Victorian nutrition alongside aging-related stature loss in older parents.
+Mother-daughter pairs are the largest group, with 1,381 pairs. The daughters averaged 63.9 inches, taller than their mothers at 62.5.
 
 ### Exercise 3
 
-Focus on Mother-Daughter pairs (`gp == "md"`) and compute `frequency`-weighted moments for `parent` (mother) and `child` (daughter). Replace the code in that chunk to report `pairs = sum(frequency)`, `mean_mother`, `sd_mother`, `mean_daughter`, `sd_daughter`, weighted correlation `cor_md` (via `cov.wt(pick(parent, child), wt = frequency, cor = TRUE)$cor[1, 2]`), and `equal_sd_slope = sd_daughter / sd_mother`. Render.
+For mother-daughter pairs only, compute the number of pairs, the weighted mean and standard deviation of mothers' and of daughters' heights, their weighted correlation, and the ratio of the daughters' standard deviation to the mothers'. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -730,7 +755,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: regression-toward-the-mean-in-generational-heights-3
 #| echo: false
 learnr2::question(
-  "Focus on Mother-Daughter pairs (gp == \"md\") and compute frequency-weighted moments for parent (mother) and child (daughter). Replace the code in that chunk to report pairs = sum(frequency), mean_mother, sd_mother, mean_daughter, sd_daughter, weighted correlation cor_md (via cov.wt(pick(parent, child), wt = frequency, cor = TRUE)$cor[1, 2]), and equal_sd_slope = sd_daughter / sd_mother. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "For mother-daughter pairs only, compute the number of pairs, the weighted mean and standard deviation of mothers' and of daughters' heights, their weighted correlation, and the ratio of the daughters' standard deviation to the mothers'. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -756,11 +781,11 @@ as_tibble(PearsonLee) |>
 
 ###
 
-Mothers (`mean_mother = 62.5`, `sd_mother = 2.41` inches) and adult daughters (`mean_daughter = 63.9`, `sd_daughter = 2.62` inches) have nearly matching spread and correlate at `cor_md = 0.502`. If every daughter stood the exact same number of standard deviations from her generation's average as her mother ($(y - \bar{y}) / s_y = (x - \bar{x}) / s_x$), points would lie along the equal-SD line with slope `equal_sd_slope = 2.62 / 2.41 = 1.09`.
+Mothers and daughters have similar spreads and a correlation of 0.502. If each daughter stood as many standard deviations from her generation's average as her mother did, the points would lie on the equal-SD line, with a slope of 1.09.
 
 ### Exercise 4
 
-Fit the `frequency`-weighted linear regression `lm(child ~ parent, weights = frequency)` on Mother-Daughter rows (`gp == "md"`) and display `term`, `estimate`, `std.error`, `conf.low`, and `conf.high`. Render.
+Regress daughter's height (`child`) on mother's height (`parent`), weighting each cell by `frequency`. Show the coefficients with their standard errors and 95% intervals. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -768,7 +793,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: regression-toward-the-mean-in-generational-heights-4
 #| echo: false
 learnr2::question(
-  "Fit the frequency-weighted linear regression lm(child ~ parent, weights = frequency) on Mother-Daughter rows (gp == \"md\") and display term, estimate, std.error, conf.low, and conf.high. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Regress daughter's height (child) on mother's height (parent), weighting each cell by frequency. Show the coefficients with their standard errors and 95% intervals. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -788,11 +813,11 @@ as_tibble(PearsonLee) |>
 
 ###
 
-The conditional-mean regression line $\widehat{\text{Daughter}} = 29.8 + 0.545 \cdot \text{Mother}$ has slope $\hat{b} = r \cdot (s_y / s_x) = 0.502 \times 1.09 = 0.545$ (`95%` CI `[0.408, 0.682]`), roughly half as steep as the `1.09` equal-SD line. While the `0.545`-inch gain per inch of maternal height is immediately interpretable, the `29.8`-inch intercept extrapolates to an impossible `0`-inch mother.
+The slope, 0.545, is the correlation times the ratio of standard deviations, about half as steep as the equal-SD line. The intercept, 29.8 inches, is the predicted height of a daughter whose mother is 0 inches tall, which means nothing.
 
 ### Exercise 5
 
-Re-parameterize that model around the average mother's stature so the intercept carries substantive meaning. Replace the code in that chunk to filter `PearsonLee` to `gp == "md"`, create `mother_centered = parent - weighted.mean(parent, frequency)`, fit `lm(child ~ mother_centered, weights = frequency)`, and print `term`, `estimate`, `std.error`, `conf.low`, and `conf.high`. Render.
+Center mothers' heights at their weighted average and fit the regression again, so that the intercept means something. Show the same table. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -800,7 +825,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: regression-toward-the-mean-in-generational-heights-5
 #| echo: false
 learnr2::question(
-  "Re-parameterize that model around the average mother's stature so the intercept carries substantive meaning. Replace the code in that chunk to filter PearsonLee to gp == \"md\", create mother_centered = parent - weighted.mean(parent, frequency), fit lm(child ~ mother_centered, weights = frequency), and print term, estimate, std.error, conf.low, and conf.high. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Center mothers' heights at their weighted average and fit the regression again, so that the intercept means something. Show the same table. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -821,11 +846,11 @@ as_tibble(PearsonLee) |>
 
 ###
 
-Writing the exact same line as $\widehat{\text{Daughter}} = 63.9 + 0.545 \cdot (\text{Mother} - 62.5)$ leaves the slope identically `0.545` while turning the intercept into `63.9` inches (`std.error = 0.167`, `95%` CI `[63.5, 64.2]`), the predicted height of an adult daughter whose mother has average `62.5`-inch stature. Every regression line automatically passes through the weighted center of the data $(\bar{x}, \bar{y}) = (62.5, 63.9)$.
+The slope is still 0.545, but the intercept is now 63.9 inches, the predicted height of a daughter whose mother is of average height. A regression line always passes through the point of averages, here 62.5 and 63.9 inches.
 
 ### Exercise 6
 
-Quantify how far conditional predictions pull toward `63.9` inches relative to the equal-SD line across maternal heights `58`, `60`, `62.5`, `65`, and `67` inches. Replace the code in that chunk to compute `m_bar`, `d_bar`, `s_m`, `s_d`, and the `lm(child ~ parent, weights = frequency)` coefficients on `gp == "md"`, printing a five-row table with `mother_in`, `mother_z`, `pred_reg`, `pred_equal_sd`, and `shrinkage_in = pred_reg - pred_equal_sd`. Render.
+For mothers of 58, 60, 62.5, 65, and 67 inches, compare the daughter's height predicted by the regression with the height on the equal-SD line, and show the difference. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -833,7 +858,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: regression-toward-the-mean-in-generational-heights-6
 #| echo: false
 learnr2::question(
-  "Quantify how far conditional predictions pull toward 63.9 inches relative to the equal-SD line across maternal heights 58, 60, 62.5, 65, and 67 inches. Replace the code in that chunk to compute m_bar, d_bar, s_m, s_d, and the lm(child ~ parent, weights = frequency) coefficients on gp == \"md\", printing a five-row table with mother_in, mother_z, pred_reg, pred_equal_sd, and shrinkage_in = pred_reg - pred_equal_sd. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "For mothers of 58, 60, 62.5, 65, and 67 inches, compare the daughter's height predicted by the regression with the height on the equal-SD line, and show the difference. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -862,11 +887,11 @@ tibble(mother_in = c(58, 60, 62.5, 65, 67)) |>
 
 ###
 
-A tall `67`-inch mother (`+1.87` SDs above `62.5`) would average a `68.7`-inch daughter along the equal-SD line yet averages `66.3` inches (`-2.43` inches closer to `63.9`), while a short `58`-inch mother (`-1.87` SDs) averages a `61.4`-inch daughter instead of `59.0` inches (`+2.43` inches upward). Both tails regress symmetrically halfway ($1 - r = 0.498$) toward the daughters' `63.9`-inch generational mean.
+The regression puts a 67-inch mother's daughter at 66.3 inches, well below the equal-SD line. Daughters of tall and of short mothers both move about halfway back toward the average, because the correlation is about 0.5.
 
 ### Exercise 7
 
-Resolve the classic paradox of regression toward the mean: if tall mothers average shorter-than-expected daughters and short mothers average taller-than-expected daughters, why has women's height variation not collapsed over generations? Replace the code in that chunk to decompose `gp == "md"` daughters' `frequency`-weighted variance around `lm(child ~ parent, weights = frequency)` into `total_var`, `explained_var`, `residual_var`, `residual_sd = sqrt(residual_var)`, and `r_squared = explained_var / total_var`. Render.
+Split the daughters' weighted height variance into the part that the regression on mothers' heights explains and the residual part. Show the total, explained, and residual variance, the residual standard deviation, and R-squared. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -874,7 +899,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: regression-toward-the-mean-in-generational-heights-7
 #| echo: false
 learnr2::question(
-  "Resolve the classic paradox of regression toward the mean: if tall mothers average shorter-than-expected daughters and short mothers average taller-than-expected daughters, why has women's height variation not collapsed over generations? Replace the code in that chunk to decompose gp == \"md\" daughters' frequency-weighted variance around lm(child ~ parent, weights = frequency) into total_var, explained_var, residual_var, residual_sd = sqrt(residual_var), and r_squared = explained_var / total_var. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Split the daughters' weighted height variance into the part that the regression on mothers' heights explains and the residual part. Show the total, explained, and residual variance, the residual standard deviation, and R-squared. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -901,11 +926,11 @@ md |>
 
 ###
 
-Point predictions $\hat{y}$ alone do compress variance by `74.8%`, shrinking `total_var = 6.84` square inches down to `explained_var = 1.72` (`r_squared = 0.252`). Individual daughters are real people rather than point predictions, however, and unmodeled genetic and environmental variation adds `residual_var = 5.11` square inches (`residual_sd = 2.26` inches per daughter), restoring `1.72 + 5.11 = 6.84` so population spread stays stable across generations.
+The predictions alone carry only a quarter of the variance, but each daughter also has her own residual, with a standard deviation of 2.26 inches. The two parts add back up to the total, so the spread of heights does not shrink from one generation to the next.
 
 ### Exercise 8
 
-Test what happens to the `0.545` regression slope when you truncate the sample on the predictor `parent` versus truncating on the outcome `child`. Replace the code in that chunk to fit `lm(child ~ parent, weights = frequency)` on all `gp == "md"` cells, on shorter-than-average mothers (`parent < 62.5`), and on shorter-than-average daughters (`child < 63.9`), printing `sample_rule`, `estimate`, and `std.error` for `parent`. Render.
+Fit the weighted regression three ways: on all mother-daughter cells, on mothers shorter than 62.5 inches only, and on daughters shorter than 63.9 inches only. Show the slope and its standard error for each. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -913,7 +938,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: regression-toward-the-mean-in-generational-heights-8
 #| echo: false
 learnr2::question(
-  "Test what happens to the 0.545 regression slope when you truncate the sample on the predictor parent versus truncating on the outcome child. Replace the code in that chunk to fit lm(child ~ parent, weights = frequency) on all gp == \"md\" cells, on shorter-than-average mothers (parent < 62.5), and on shorter-than-average daughters (child < 63.9), printing sample_rule, estimate, and std.error for parent. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Fit the weighted regression three ways: on all mother-daughter cells, on mothers shorter than 62.5 inches only, and on daughters shorter than 63.9 inches only. Show the slope and its standard error for each. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -938,11 +963,11 @@ bind_rows(
 
 ###
 
-Selecting on the predictor `parent < 62.5` leaves the conditional distribution of `child | parent` unbiased, recovering `0.535` (nearly identical to `0.545`, with wider `std.error = 0.191` from restricted `parent` spread). Selecting on the outcome `child < 63.9`, by contrast, flattens the slope to `0.199` because a `67`-inch mother only enters a `child < 63.9` subsample when her daughter draws a sharply negative height residual.
+Keeping only short mothers leaves the slope almost unchanged, 0.535 against 0.545. Keeping only short daughters flattens it to 0.199, because a tall mother then stays in the data only when her daughter happens to be short.
 
 ### Exercise 9
 
-Diagnose the *regression fallacy*—mistaking regression toward the mean for a causal effect—using Amos Tversky and Daniel Kahneman's flight-school scenario. Replace the code in that chunk to set `set.seed(1)` and simulate `500` trainees with fixed latent `skill = rnorm(500, mean = 5, sd = 1.5)` and two independent noisy maneuvers (`trial_1 = skill + rnorm(500, 0, 1.5)`, `trial_2 = skill + rnorm(500, 0, 1.5)`), grouping trainees into `"Praised (Trial 1 > 7)"`, `"Neutral (3 to 7)"`, and `"Reprimanded (Trial 1 < 3)"` (with **zero** true feedback effect) to summarize `pilots`, `mean_trial_1`, `mean_trial_2`, and `mean_change = mean(trial_2 - trial_1)` ordered by `desc(mean_trial_1)`. Render.
+Simulate Tversky and Kahneman's flight school, with a seed of 1: 500 trainees, each with a skill (mean 5, standard deviation 1.5) and two scores equal to skill plus noise (standard deviation 1.5). Compare the average change in score for first scores above 7, below 3, and in between. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -950,7 +975,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: regression-toward-the-mean-in-generational-heights-9
 #| echo: false
 learnr2::question(
-  "Diagnose the regression fallacy—mistaking regression toward the mean for a causal effect—using Amos Tversky and Daniel Kahneman's flight-school scenario. Replace the code in that chunk to set set.seed(1) and simulate 500 trainees with fixed latent skill = rnorm(500, mean = 5, sd = 1.5) and two independent noisy maneuvers (trial_1 = skill + rnorm(500, 0, 1.5), trial_2 = skill + rnorm(500, 0, 1.5)), grouping trainees into \"Praised (Trial 1 > 7)\", \"Neutral (3 to 7)\", and \"Reprimanded (Trial 1 < 3)\" (with zero true feedback effect) to summarize pilots, mean_trial_1, mean_trial_2, and mean_change = mean(trial_2 - trial_1) ordered by desc(mean_trial_1). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Simulate Tversky and Kahneman's flight school, with a seed of 1: 500 trainees, each with a skill (mean 5, standard deviation 1.5) and two scores equal to skill plus noise (standard deviation 1.5). Compare the average change in score for first scores above 7, below 3, and in between. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -986,19 +1011,44 @@ tibble(
 
 ###
 
-Even though instructor feedback does literally nothing in our simulation code, `"Praised (Trial 1 > 7)"` trainees (`87` pilots) decline by `-1.97` points (`8.17` to `6.20`) while `"Reprimanded (Trial 1 < 3)"` trainees (`97` pilots) rebound by `+1.73` points (`1.98` to `3.71`). Instructors who conclude that praise breeds complacency and harsh criticism builds skill commit the regression fallacy: clearing `trial_1 > 7` selects for high skill *plus* lucky Trial 1 noise that averages zero on Trial 2.
+Feedback has no effect in this simulation, yet the praised trainees, above 7, drop by 1.97 points and the reprimanded ones rebound by 1.73. Reading those changes as effects of praise and criticism is the regression fallacy.
 
 ### Exercise 10
 
-Verify the regression slope underlying that `500`-pilot signal-plus-noise table. Replace the code in that chunk to set `set.seed(1)`, generate the same `500`-pilot `skill`, `trial_1`, and `trial_2` tibble, fit `lm(trial_2 ~ trial_1)`, and display `term`, `estimate`, `std.error`, `conf.low`, and `conf.high`. Render.
-
-In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+In your own words, what is the regression fallacy?
 
 ```{r}
 #| label: regression-toward-the-mean-in-generational-heights-10
 #| echo: false
 learnr2::question(
-  "Verify the regression slope underlying that 500-pilot signal-plus-noise table. Replace the code in that chunk to set set.seed(1), generate the same 500-pilot skill, trial_1, and trial_2 tibble, fit lm(trial_2 ~ trial_1), and display term, estimate, std.error, conf.low, and conf.high. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "In your own words, what is the regression fallacy?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The regression fallacy is mistaking regression toward the mean for a causal effect. In the flight school, praised trainees got worse and reprimanded trainees got better, though the feedback had no effect at all.
+
+###
+
+A trainee with a very high first score is usually skilled and also lucky. The luck does not repeat, so the second score tends to be lower.
+
+### Exercise 11
+
+Using the same 500 simulated trainees, regress the second score on the first. Show the coefficients with their standard errors and 95% intervals. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: regression-toward-the-mean-in-generational-heights-11
+#| echo: false
+learnr2::question(
+  "Using the same 500 simulated trainees, regress the second score on the first. Show the coefficients with their standard errors and 95% intervals. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1007,7 +1057,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: regression-toward-the-mean-in-generational-heights-10-answer
+#| label: regression-toward-the-mean-in-generational-heights-11-answer
 #| echo: true
 set.seed(1)
 tibble(
@@ -1022,19 +1072,19 @@ tibble(
 
 ###
 
-Because persistent `skill` variance ($1.5^2 = 2.25$) accounts for half of total `trial_1` variance ($1.5^2 + 1.5^2 = 4.50$), the fitted slope `0.423` (`95%` CI `[0.345, 0.501]`) sits near `0.50` rather than `1.00`. Benchmarking before-and-after changes (`trial_2 - trial_1`) against zero implicitly assumes a persistence slope of `1.00`, guaranteeing spurious "effects" whenever extreme baseline performers are singled out without a randomized control group.
+Skill makes up half the variance of a score, so the slope, 0.423, is near 0.5 rather than 1. Judging before-and-after changes against zero assumes a slope of 1, so it finds false effects whenever extreme performers are singled out without a control group.
 
-### Exercise 11
+### Exercise 12
 
-Return to `PearsonLee` (`gp == "md"`) and build a rough scatterplot of `child` against `parent` sizing points by `frequency`, adding a dashed equal-SD line (`intercept = -4.00`, `slope = 1.09`), a `frequency`-weighted linear regression line (`se = FALSE`), and a red reference dot at the generational mean `(62.5, 63.9)`. Render.
+Go back to the mother-daughter cells of `PearsonLee`. Plot daughter's height against mother's, with points sized by `frequency`, the weighted regression line, a dashed equal-SD line, and a dot at the point of averages. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: regression-toward-the-mean-in-generational-heights-11
+#| label: regression-toward-the-mean-in-generational-heights-12
 #| echo: false
 learnr2::question(
-  "Return to PearsonLee (gp == \"md\") and build a rough scatterplot of child against parent sizing points by frequency, adding a dashed equal-SD line (intercept = -4.00, slope = 1.09), a frequency-weighted linear regression line (se = FALSE), and a red reference dot at the generational mean (62.5, 63.9). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Go back to the mother-daughter cells of PearsonLee. Plot daughter's height against mother's, with points sized by frequency, the weighted regression line, a dashed equal-SD line, and a dot at the point of averages. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1045,7 +1095,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: regression-toward-the-mean-in-generational-heights-11-answer
+#| label: regression-toward-the-mean-in-generational-heights-12-answer
 #| echo: true
 #| fig-alt: "Bubble scatterplot of adult daughter height (52.5 to 73.5 inches) against mother height (52.5 to 70.5 inches) across 185 frequency-weighted cells, showing a red dot at (62.5, 63.9), a steep dashed equal-SD line with slope 1.09, and a flatter solid regression line with slope 0.545. Both lines cross at (62.5, 63.9), with daughter heights falling below the dashed line for tall mothers and above it for short mothers."
 as_tibble(PearsonLee) |>
@@ -1059,19 +1109,19 @@ as_tibble(PearsonLee) |>
 
 ###
 
-Both lines pivot through the red generational center `(62.5, 63.9)`, making Galton's discovery geometric: slicing any vertical column of bubbles above `parent = 66` shows daughter cells centered around the `0.545` conditional-mean line and more than two inches beneath the dashed `1.09` equal-SD axis of the ellipse.
+Both lines pass through the point of averages. For tall mothers, the daughters cluster around the flatter regression line, well below the equal-SD line.
 
-### Exercise 12
+### Exercise 13
 
-Polish that `PearsonLee` mother-daughter figure into a publication-ready graphic. Plot semi-transparent `frequency`-sized bubbles (`gp == "md"`), map color and linetype to distinguish `"Conditional Mean Fit (slope = 0.545)"` from `"Equal-SD Line (slope = 1.09)"` alongside a highlighted dot at `(62.5, 63.9)`, format both axes with `label_number(suffix = " in")`, apply `theme_minimal()` with the legend on top, and add a title, a takeaway subtitle citing the `0.545` versus `1.09` slopes and `63.9`-inch mean, readable axis titles, and a source caption. Render.
+Finish the plot. Add a legend on top that tells the two lines apart, and show both axes in inches. Add a title, a subtitle that states the main finding, axis labels, and a caption giving the source. Give it a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: regression-toward-the-mean-in-generational-heights-12
+#| label: regression-toward-the-mean-in-generational-heights-13
 #| echo: false
 learnr2::question(
-  "Polish that PearsonLee mother-daughter figure into a publication-ready graphic. Plot semi-transparent frequency-sized bubbles (gp == \"md\"), map color and linetype to distinguish \"Conditional Mean Fit (slope = 0.545)\" from \"Equal-SD Line (slope = 1.09)\" alongside a highlighted dot at (62.5, 63.9), format both axes with label_number(suffix = \" in\"), apply theme_minimal() with the legend on top, and add a title, a takeaway subtitle citing the 0.545 versus 1.09 slopes and 63.9-inch mean, readable axis titles, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Finish the plot. Add a legend on top that tells the two lines apart, and show both axes in inches. Add a title, a subtitle that states the main finding, axis labels, and a caption giving the source. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1082,7 +1132,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: regression-toward-the-mean-in-generational-heights-12-answer
+#| label: regression-toward-the-mean-in-generational-heights-13-answer
 #| echo: true
 #| fig-alt: "Bubble scatterplot of adult daughter height against mother height (in inches) across 1,381 British mother-daughter pairs from 1903, contrasting the solid blue Conditional Mean Fit (slope = 0.545) with the dashed red Equal-SD Line (slope = 1.09) intersecting at a gold point at (62.5 in, 63.9 in). Daughters of tall mothers average well below the equal-SD line while daughters of short mothers average well above it, pulling halfway toward the 63.9-inch mean."
 ref_lines <- tibble(
@@ -1131,13 +1181,38 @@ as_tibble(PearsonLee) |>
 
 ###
 
-Whenever two variables share an imperfect correlation ($|r| < 1$) in a stable environment, conditional point predictions pull toward the mean by a factor of $r$ while individual residual variation ($2.26$ inches here) replenishes population spread. Keeping that baseline expectation in view prevents mistaking ordinary noise reversion for a substantive treatment effect.
+Whenever two variables are imperfectly correlated, predictions regress toward the mean, while each person's residual keeps the overall spread the same. Knowing this keeps you from mistaking regression toward the mean for a real effect.
+
+### Exercise 14
+
+Describe what this graphic shows.
+
+```{r}
+#| label: regression-toward-the-mean-in-generational-heights-14
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The graphic plots adult daughters' heights against their mothers' heights for 1,381 British pairs from 1903. The regression line, with slope 0.545, is about half as steep as the equal-SD line, with slope 1.09, so daughters regress toward the 63.9-inch mean.
+
+###
+
+The regression line is the line of average daughter heights for each mother's height. It is flatter than the equal-SD line whenever the correlation is less than 1.
 
 ## Summary
 
-This tutorial covered Chapter 6: Background on Regression Modeling from [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/) by Andrew Gelman, Jennifer Hill & Aki Vehtari. You have learned how linear regression predicts outcome distributions and summarizes between-person comparisons by checking parameter recovery on simulated datasets and analyzing generational regression toward the mean.
+This tutorial covered Chapter 6: Background on Regression Modeling from [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/) by Andrew Gelman, Jennifer Hill & Aki Vehtari. You learned how regression predicts an outcome and compares groups, by checking parameter recovery on fake data and by studying regression toward the mean in the heights of mothers and daughters.
 
-For original historical and methodological perspectives on these ideas, see Karl Pearson and Alice Lee's `1903` *Biometrika* study [*On the Laws of Inheritance in Man: I. Inheritance of Physical Characters*](https://doi.org/10.1093/biomet/2.4.357), Daniel Kahneman and Amos Tversky's `1973` *Psychological Review* paper [*On the Psychology of Prediction*](https://doi.org/10.1037/h0034747), and the [**rstanarm** continuous-outcome regression vignette](https://mc-stan.org/rstanarm/articles/continuous.html).
+For the original sources, see Karl Pearson and Alice Lee's 1903 *Biometrika* study [*On the Laws of Inheritance in Man: I. Inheritance of Physical Characters*](https://doi.org/10.1093/biomet/2.4.357), Daniel Kahneman and Amos Tversky's 1973 *Psychological Review* paper [*On the Psychology of Prediction*](https://doi.org/10.1037/h0034747), and the [**rstanarm** continuous-outcome regression vignette](https://mc-stan.org/rstanarm/articles/continuous.html).
 
 ### Exercise 1
 
@@ -1161,7 +1236,7 @@ Your answer should look like `https://github.com/your-github-username/regression
 
 ###
 
-Your completed Quarto report pairs fake-data parameter recovery ($\hat{y} = 0.182 + 0.311 x$ against $y = 0.2 + 0.3 x$ with `95%` interval calibration) with Pearson and Lee's `1,381` mother-daughter stature pairs contrasting the `0.545` conditional-mean slope against the `1.09` equal-SD benchmark.
+A regression line describes the average outcome at each value of the predictor. Individual outcomes scatter around it, with a spread given by sigma.
 
 ### Exercise 2
 
@@ -1189,7 +1264,7 @@ Your answer should look like `https://your-github-username.github.io/regression-
 
 ###
 
-The next tutorial, "Linear Regression with a Single Predictor," applies single-predictor modeling, indicator comparisons, and fake-data simulation checks to presidential election forecasting and adult survey heights and earnings.
+Regression toward the mean appears whenever two measurements are imperfectly correlated, so it shows up in test scores and sports results as well as in heights.
 
 ## Your Answers
 

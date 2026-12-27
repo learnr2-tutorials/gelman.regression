@@ -35,7 +35,7 @@ learnr2::student_info()
 
 ## Introduction
 
-This tutorial covers Chapter 5: Simulation from [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/) by Andrew Gelman, Jennifer Hill & Aki Vehtari. You will learn how forward probability simulations, two-stage discrete-continuous generative models, median absolute deviation summaries, and nonparametric bootstrap resampling quantify random variation and sampling uncertainty in hospital birth counts and U.S. survey earnings.
+This tutorial covers Chapter 5: Simulation from [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/) by Andrew Gelman, Jennifer Hill & Aki Vehtari. You will learn to simulate random variation from a probability model, to check a model against real survey earnings, and to measure sampling uncertainty with the bootstrap. Open this tutorial in Chrome or Edge, so that its voice questions work.
 
 ### Exercise 1
 
@@ -73,7 +73,7 @@ analysis_files
 
 ###
 
-Random simulation serves three core tasks in applied modeling: calibrating intuition about short-run fluctuations versus long-run averages, approximating the sampling distribution of estimators across repeated studies, and propagating probabilistic uncertainty through regression forecasts. Human intuition routinely misjudges streakiness in small samples, whereas generating a thousand synthetic datasets makes expected spread visible immediately.
+Simulation shows how much a result can vary by chance alone. People judge that variation badly in small samples, and a thousand simulated datasets make it plain to see.
 
 ### Exercise 2
 
@@ -102,7 +102,7 @@ library(scales)
 
 ###
 
-Loading **tidyverse** attaches **[readr](https://readr.tidyverse.org/)**, **[dplyr](https://dplyr.tidyverse.org/)**, **[tidyr](https://tidyr.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)** alongside **broom** for tidying linear fits and **scales** for formatting dollar and percentage axes. Base R's **[stats](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/00Index.html)** package supplies vectorized pseudo-random generators such as `rbinom()`, `rnorm()`, and `rpois()` together with `replicate()` for repeating multi-step Monte Carlo experiments.
+**broom** turns a fitted model into a tidy table, and **scales** formats axes as dollars and percentages. The random draws themselves come from base R's **[stats](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/00Index.html)** package.
 
 ### Exercise 3
 
@@ -129,11 +129,11 @@ analysis.html  analysis.qmd  data
 
 ###
 
-Every computer simulation relies on a deterministic pseudo-random stream initialized by `set.seed()`. Fixing `set.seed(1)` before drawing random numbers guarantees that every re-render reproduces the exact same synthetic datasets, summary tables, and interval bounds.
+A computer's random numbers come from a fixed sequence that a seed starts. Setting the same seed before a simulation makes every render give the same numbers.
 
 ## Discrete, continuous, and compound probability simulations
 
-Forward simulation translates explicit probability assumptions into synthetic records, progressing from single binomial counts to multi-stage mixtures that combine discrete indicators with continuous skewed outcomes. This section builds discrete birth and twin models, compares normal and lognormal dispersion summaries, and checks a calibrated two-stage earnings generator against `1,816` U.S. adults from the `1990` Work, Family, and Well-Being Survey.
+This section simulates births from a probability model, then builds a model of earnings and checks it against 1,816 U.S. adults from the 1990 Work, Family, and Well-Being Survey.
 
 ### Exercise 1
 
@@ -160,11 +160,11 @@ earnings.csv
 
 ###
 
-Collected in `1990` by sociologist Catherine Ross, `earnings.csv` records annual personal income (`earn`), sex (`male`), physical stature (`height`, `weight`), and schooling (`education`) for `1,816` U.S. adults aged `18` to `91`. Pairing known probability generators with this empirical benchmark lets us test where idealized parametric simulations match real survey data and where they break down.
+The sociologist Catherine Ross surveyed 1,816 U.S. adults in 1990. `earnings.csv` records each person's annual earnings (`earn`), sex (`male`), height, weight, and years of education.
 
 ### Exercise 2
 
-Worldwide, roughly `48.8%` of human live births are girls. Add a new chunk to `analysis.qmd` that sets `set.seed(1)`, simulates `1,000` hospital years of `400` independent single births via `rbinom(1000, size = 400, prob = 0.488)`, and summarizes `mean_girls` (rounded to `1` decimal), `sd_girls` (`2` decimals), `q05`, `q95` (`1` decimal), and the exact binomial formula `exact_sd = round(sqrt(400 * 0.488 * (1 - 0.488)), 2)`. Render.
+About 48.8% of births are girls. Add a chunk that simulates 1,000 years of 400 births at one hospital, with a seed of 1. Summarize the yearly count of girls by its mean, standard deviation, and 5th and 95th percentiles, and add the exact binomial standard deviation. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -172,7 +172,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: discrete-continuous-and-compound-probability-simulations-2
 #| echo: false
 learnr2::question(
-  "Worldwide, roughly 48.8% of human live births are girls. Add a new chunk to analysis.qmd that sets set.seed(1), simulates 1,000 hospital years of 400 independent single births via rbinom(1000, size = 400, prob = 0.488), and summarizes mean_girls (rounded to 1 decimal), sd_girls (2 decimals), q05, q95 (1 decimal), and the exact binomial formula exact_sd = round(sqrt(400 * 0.488 * (1 - 0.488)), 2). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "About 48.8% of births are girls. Add a chunk that simulates 1,000 years of 400 births at one hospital, with a seed of 1. Summarize the yearly count of girls by its mean, standard deviation, and 5th and 95th percentiles, and add the exact binomial standard deviation. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -196,11 +196,11 @@ tibble(n_girls = rbinom(1000, size = 400, prob = 0.488)) |>
 
 ###
 
-Across `1,000` simulated hospital years, girl births average `195` (`400 * 0.488 = 195.2`) with an empirical spread of `sd_girls = 10.2` that closely tracks the exact binomial standard deviation $\sqrt{400 \times 0.488 \times 0.512} = 10.00$. Ninety percent of simulated years fall between `178` and `212` girls, showing how `400`-birth hospitals naturally swing by roughly `34` girls from year to year under constant probabilities.
+The yearly count of girls has a standard deviation of about 10, matching the exact binomial formula. A hospital's count swings that much from year to year by chance alone, though the chance of a girl never changes.
 
 ### Exercise 3
 
-Real maternity wards deliver twins: roughly `1/125` of delivery events produce fraternal twins (two independent draws with `0.495` girl chance each) and `1/300` produce identical twins (one draw doubled to `0` or `2` girls with `0.495` chance), leaving `1 - 1/125 - 1/300` as single births (`0.488` girl chance). Replace the code in that chunk (`set.seed(1)`) to compare `1,000` years under `"Single births only"` against `1,000` years of `400` deliveries `"With twins"`, summarizing `mean_girls`, `sd_girls`, `median_girls`, and `mad_girls` (`mad()`). Render.
+Add twins: 1 in 125 deliveries is fraternal twins and 1 in 300 is identical twins, with each twin a girl 49.5% of the time. Compare 1,000 years with and without twins by the mean, standard deviation, median, and median absolute deviation of the count of girls. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -208,7 +208,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: discrete-continuous-and-compound-probability-simulations-3
 #| echo: false
 learnr2::question(
-  "Real maternity wards deliver twins: roughly 1/125 of delivery events produce fraternal twins (two independent draws with 0.495 girl chance each) and 1/300 produce identical twins (one draw doubled to 0 or 2 girls with 0.495 chance), leaving 1 - 1/125 - 1/300 as single births (0.488 girl chance). Replace the code in that chunk (set.seed(1)) to compare 1,000 years under \"Single births only\" against 1,000 years of 400 deliveries \"With twins\", summarizing mean_girls, sd_girls, median_girls, and mad_girls (mad()). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Add twins: 1 in 125 deliveries is fraternal twins and 1 in 300 is identical twins, with each twin a girl 49.5% of the time. Compare 1,000 years with and without twins by the mean, standard deviation, median, and median absolute deviation of the count of girls. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -249,11 +249,11 @@ tibble(
 
 ###
 
-Wrapping one year's compound logic inside a helper function and calling `replicate()` avoids nested bookkeeping while propagating twin events directly into annual totals. Because `400` delivery events now include roughly `4.5` twin pairs per year (`400 * (1/125 + 1/300)`), median girl births shift upward from `195` to `197` (`mean_girls` rises from `195` to `198`) and `sd_girls` edges up from `10.2` to `10.3`.
+About 4.5 twin pairs a year lift the median count of girls from 195 to 197. Simulating one year's steps and repeating them handles a compound model like this with no formula at all.
 
 ### Exercise 4
 
-Replace the code in that chunk (`set.seed(1)`) to draw `10,000` normal observations `z <- rnorm(10000, mean = 3, sd = 0.5)` alongside their exponentiated lognormal values `exp(z)`, and summarize `mean`, `median`, `sd`, `mad_sd` (`mad()`), `q25`, and `q75` for both `"Normal"` and `"Lognormal"`. Render.
+Draw 10,000 values from a normal distribution with mean 3 and standard deviation 0.5, and exponentiate them to get lognormal values. Compare the two sets by mean, median, standard deviation, median absolute deviation, and quartiles. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -261,7 +261,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: discrete-continuous-and-compound-probability-simulations-4
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk (set.seed(1)) to draw 10,000 normal observations z <- rnorm(10000, mean = 3, sd = 0.5) alongside their exponentiated lognormal values exp(z), and summarize mean, median, sd, mad_sd (mad()), q25, and q75 for both \"Normal\" and \"Lognormal\". Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Draw 10,000 values from a normal distribution with mean 3 and standard deviation 0.5, and exponentiate them to get lognormal values. Compare the two sets by mean, median, standard deviation, median absolute deviation, and quartiles. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -292,11 +292,11 @@ tibble(
 
 ###
 
-Base R's `mad()` multiplies the raw median absolute deviation $\text{median}(|z - M|)$ by `1.483` so that `mad_sd` (`0.499`) matches `sd` (`0.506`) on Gaussian draws with Monte Carlo mean error $0.5 / \sqrt{10{,}000} = 0.005$. Once exponentiation introduces right skew, `mean` (`22.7`) and `sd` (`12.2`) jump well above `median` (`19.9`) and `mad_sd` (`9.63`), which is why **[rstanarm](https://mc-stan.org/rstanarm/)** summarizes posterior draws by their median and `mad_sd`.
+For the normal values, the MAD SD, a scaled median absolute deviation, matches the standard deviation at about 0.5. For the skewed lognormal values, the mean of 22.7 sits well above the median of 19.9, so the median and MAD SD are safer summaries.
 
 ### Exercise 5
 
-Combine a discrete indicator with continuous normal draws by simulating random groups of `10` U.S. adults (`48%` men with heights $\mathcal{N}(69.1, 2.9^2)$ inches and `52%` women with heights $\mathcal{N}(63.7, 2.7^2)$ inches). Replace the code in that chunk (`set.seed(1)`) to replicate this `10`-adult draw `1,000` times and summarize `mean`, `sd`, `median`, `mad_sd`, `q025`, and `q975` for both `group_mean` and `group_max`. Render.
+Simulate the heights of 10 random U.S. adults, 1,000 times. Each adult is a man with probability 0.48, with height normal around 69.1 inches (standard deviation 2.9), or else a woman, around 63.7 inches (2.7). Summarize each group's average height and tallest height. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -304,7 +304,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: discrete-continuous-and-compound-probability-simulations-5
 #| echo: false
 learnr2::question(
-  "Combine a discrete indicator with continuous normal draws by simulating random groups of 10 U.S. adults (48% men with heights N(69.1, 2.9^2) inches and 52% women with heights N(63.7, 2.7^2) inches). Replace the code in that chunk (set.seed(1)) to replicate this 10-adult draw 1,000 times and summarize mean, sd, median, mad_sd, q025, and q975 for both group_mean and group_max. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Simulate the heights of 10 random U.S. adults, 1,000 times. Each adult is a man with probability 0.48, with height normal around 69.1 inches (standard deviation 2.9), or else a woman, around 63.7 inches (2.7). Summarize each group's average height and tallest height. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -338,11 +338,11 @@ replicate(1000, sim_ten_adults()) |>
 
 ###
 
-Deriving the exact distribution of `max(h)` across a random sex mixture of `10` adults requires cumbersome order-statistic integrals, whereas modifying one line inside `sim_ten_adults()` yields its `95%` interval (`68.1` to `76.4` inches around a `72.3`-inch median) immediately. Notice that `group_max` varies nearly twice as much across groups (`sd = 2.11` inches) as `group_mean` (`sd = 1.21` inches, `95%` interval `[64.0, 68.7]`).
+The tallest of 10 adults has no simple formula, but simulation gives its 95% interval directly: 68.1 to 76.4 inches. The tallest height varies almost twice as much from group to group as the average height does.
 
 ### Exercise 6
 
-Replace the code in that chunk to read `data/earnings.csv` without column-type messages and summarize `n_adults`, `zero_earners` (`sum(earn == 0)`), `prop_positive` (`mean(earn > 0)`), `mean_earn`, `median_earn`, `sd_earn`, and `mad_earn` (`mad(earn)`). Render.
+Read `data/earnings.csv`, with no column-type message, and summarize `earn`: the number of adults, how many earn zero, the share earning more than zero, and the mean, median, standard deviation, and MAD SD. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -350,7 +350,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: discrete-continuous-and-compound-probability-simulations-6
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk to read data/earnings.csv without column-type messages and summarize n_adults, zero_earners (sum(earn == 0)), prop_positive (mean(earn > 0)), mean_earn, median_earn, sd_earn, and mad_earn (mad(earn)). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Read data/earnings.csv, with no column-type message, and summarize earn: the number of adults, how many earn zero, the share earning more than zero, and the mean, median, standard deviation, and MAD SD. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -375,11 +375,11 @@ read_csv("data/earnings.csv", show_col_types = FALSE) |>
 
 ###
 
-Out of `1,816` surveyed adults, `187` report \$0 annual earnings (`prop_positive = 0.897`), while top incomes up to \$400,000 pull `mean_earn` (\$21,147) and `sd_earn` (\$22,532) far above `median_earn` (\$16,000) and `mad_earn` (\$14,826). Neither a pure Gaussian model (which generates negative pay) nor a single lognormal draw (which cannot produce exact \$0 earners) can mimic this structure without a two-stage mixture.
+187 adults report no earnings, and a few large incomes pull the mean (\$21,147) well above the median (\$16,000). A single lognormal model cannot produce this shape, because it never gives exactly zero.
 
 ### Exercise 7
 
-Calibrate a sex-specific two-part model from `data/earnings.csv` by replacing the code in that chunk to label `sex` (`"Male"` when `male == 1`, `"Female"` otherwise) and summarize `n`, `prop_working` (`mean(earn > 0)`), `mean_log_pos` (`mean(log(earn[earn > 0]))`), `sd_log_pos` (`sd(log(earn[earn > 0]))`), and `median_pos_earn` (`median(earn[earn > 0])`) by `sex`. Render.
+Summarize `data/earnings.csv` separately for men and women: the number of people, the share with positive earnings, and, among those with positive earnings, the mean and standard deviation of log earnings and the median earnings. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -387,7 +387,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: discrete-continuous-and-compound-probability-simulations-7
 #| echo: false
 learnr2::question(
-  "Calibrate a sex-specific two-part model from data/earnings.csv by replacing the code in that chunk to label sex (\"Male\" when male == 1, \"Female\" otherwise) and summarize n, prop_working (mean(earn > 0)), mean_log_pos (mean(log(earn[earn > 0]))), sd_log_pos (sd(log(earn[earn > 0]))), and median_pos_earn (median(earn[earn > 0])) by sex. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Summarize data/earnings.csv separately for men and women: the number of people, the share with positive earnings, and, among those with positive earnings, the mean and standard deviation of log earnings and the median earnings. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -412,11 +412,11 @@ read_csv("data/earnings.csv", show_col_types = FALSE) |>
 
 ###
 
-Both margins differ sharply in the `1990` survey: `97.8%` of the `675` men report positive earnings with a \$25,000 positive-earner median (`mean_log_pos = 10.0`, `sd_log_pos = 0.843`), compared with `84.9%` of the `1,141` women and a \$15,000 positive-earner median (`mean_log_pos = 9.52`, `sd_log_pos = 0.888`). Separating participation (`earn > 0`) from log-pay (`log(earn)`) gives our compound simulator distinct discrete and continuous building blocks.
+97.8% of men have positive earnings, against 84.9% of women, and working men also earn more. A two-part model treats whether a person works and how much a worker earns as separate steps.
 
 ### Exercise 8
 
-Replace the code in that chunk (`set.seed(1)`) to write a helper `sim_two_stage()` calibrated to `data/earnings.csv` that draws `1,816` synthetic adults—first sampling `male`, then working status via sex-specific `prop_working`, then `exp(rnorm(...))` for workers and `0` for non-workers—and compare `"Observed 1990 survey"` against `"Two-stage simulation"` on `prop_zero`, `median_earn`, `mean_earn`, `mad_earn`, and `p90_earn` (`90th` percentile). Render.
+Use that two-part model to simulate one fake survey of 1,816 adults: draw each person's sex, then whether they work, then lognormal earnings if they do. Compare it with the real survey on the share earning zero and the median, mean, and 90th percentile of earnings. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -424,7 +424,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: discrete-continuous-and-compound-probability-simulations-8
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk (set.seed(1)) to write a helper sim_two_stage() calibrated to data/earnings.csv that draws 1,816 synthetic adults—first sampling male, then working status via sex-specific prop_working, then exp(rnorm(...)) for workers and 0 for non-workers—and compare \"Observed 1990 survey\" against \"Two-stage simulation\" on prop_zero, median_earn, mean_earn, mad_earn, and p90_earn (90th percentile). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Use that two-part model to simulate one fake survey of 1,816 adults: draw each person's sex, then whether they work, then lognormal earnings if they do. Compare it with the real survey on the share earning zero and the median, mean, and 90th percentile of earnings. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -470,11 +470,11 @@ bind_rows(
 
 ###
 
-Our single synthetic survey reproduces the non-working share (`0.112` vs `0.103`) and overall mean (\$22,309 vs \$21,147), yet its median sits noticeably lower (\$13,832 vs \$16,000) while its `90th` percentile overshoots (\$50,349 vs \$43,000). A single draw cannot tell us whether those gaps are mere Monte Carlo noise or a systematic misspecification in the lognormal model.
+The fake survey comes close on the share of zeros and the mean, but its median is lower, \$13,832 against \$16,000. One fake survey cannot say whether that gap is chance or a flaw in the model.
 
 ### Exercise 9
 
-Check whether Monte Carlo noise explains those discrepancies by replacing the code in that chunk (`set.seed(1)`) to replicate `sim_two_stage(earnings)` `400` times and compare `observed` (`prop_zero`, `median_earn`, `p90_earn`) against `sim_median`, `sim_mad`, `q025`, and `q975` across the `400` synthetic surveys. Render.
+Simulate 400 fake surveys. For the share earning zero, the median, and the 90th percentile, compare the real survey's value with the middle 95% of the 400 simulated values. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -482,7 +482,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: discrete-continuous-and-compound-probability-simulations-9
 #| echo: false
 learnr2::question(
-  "Check whether Monte Carlo noise explains those discrepancies by replacing the code in that chunk (set.seed(1)) to replicate sim_two_stage(earnings) 400 times and compare observed (prop_zero, median_earn, p90_earn) against sim_median, sim_mad, q025, and q975 across the 400 synthetic surveys. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Simulate 400 fake surveys. For the share earning zero, the median, and the 90th percentile, compare the real survey's value with the middle 95% of the 400 simulated values. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -542,11 +542,11 @@ replicate(400, {
 
 ###
 
-Repeating the generative process `400` times acts as a predictive model check: `prop_zero` (`0.103`) sits squarely at `sim_median = 0.104` (`95%` interval `[0.0914, 0.118]`), whereas the observed \$16,000 median lies completely above `[13,807, 15,574]` (`sim_median` of \$14,609) and the observed \$43,000 `90th` percentile lies completely below `[46,448, 53,571]` (`sim_median` of \$49,570). Forward simulation exposes a real structural mismatch in the Gaussian log-pay stage rather than a fluke sample.
+This is a predictive check. The real median of \$16,000 lies above the simulated 95% interval and the real 90th percentile lies below it, so the gap is a flaw in the model, not bad luck.
 
 ### Exercise 10
 
-Diagnose that log-scale mismatch by replacing the code in that chunk to filter `data/earnings.csv` to positive earners (`earn > 0`), group by `sex` (`"Male"` vs `"Female"`), and compute `n_pos`, `mean_log` (`mean(log(earn))`), `median_log` (`median(log(earn))`), `exp_mean_log` (`exp(mean(log(earn)))`), `median_pos` (`median(earn)`), and `prop_under_5k` (`mean(earn < 5000)`). Render.
+For people with positive earnings only, compare men and women on the number of people, the mean and median of log earnings, the median earnings, and the share earning under \$5,000. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -554,7 +554,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: discrete-continuous-and-compound-probability-simulations-10
 #| echo: false
 learnr2::question(
-  "Diagnose that log-scale mismatch by replacing the code in that chunk to filter data/earnings.csv to positive earners (earn > 0), group by sex (\"Male\" vs \"Female\"), and compute n_pos, mean_log (mean(log(earn))), median_log (median(log(earn))), exp_mean_log (exp(mean(log(earn)))), median_pos (median(earn)), and prop_under_5k (mean(earn < 5000)). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "For people with positive earnings only, compare men and women on the number of people, the mean and median of log earnings, the median earnings, and the share earning under $5,000. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -581,11 +581,11 @@ read_csv("data/earnings.csv", show_col_types = FALSE) |>
 
 ###
 
-Occasional and part-time workers earning below \$5,000 (`8.26%` of working women and `3.79%` of working men) create a left tail on the log scale, dragging geometric means (\$13,562 for women and \$22,443 for men) roughly \$1,400 to \$2,600 below observed positive medians (\$15,000 and \$25,000) while inflating `sd(log(earn))`. Fitting a symmetric Gaussian curve to left-skewed log-earnings simultaneously depresses the simulated center and stretches the simulated upper tail.
+Part-time workers earning under \$5,000, 8.26% of working women and 3.79% of working men, give log earnings a long left tail. A symmetric normal curve fitted to those values puts the center too low and the upper tail too high.
 
 ### Exercise 11
 
-Make a rough two-panel density plot comparing positive annual earnings (`earn > 0`) between `"Observed 1990 Survey"` and one `"Two-Stage Simulation"` (`set.seed(1)`), faceted by `sex` (`"Female"` and `"Male"`) on a base-10 logarithmic horizontal axis (`scale_x_log10()`). Render.
+Make a density plot of positive earnings that overlays the real survey and one fake survey, with one panel for each sex and earnings on a log scale. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -593,7 +593,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: discrete-continuous-and-compound-probability-simulations-11
 #| echo: false
 learnr2::question(
-  "Make a rough two-panel density plot comparing positive annual earnings (earn > 0) between \"Observed 1990 Survey\" and one \"Two-Stage Simulation\" (set.seed(1)), faceted by sex (\"Female\" and \"Male\") on a base-10 logarithmic horizontal axis (scale_x_log10()). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Make a density plot of positive earnings that overlays the real survey and one fake survey, with one panel for each sex and earnings on a log scale. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -640,11 +640,11 @@ bind_rows(
 
 ###
 
-Graphing synthetic data directly over real observations turns our tabular diagnostic into an immediate visual check: observed full-time salaries pile tightly between \$15,000 and \$40,000 alongside a long left tail of sub-\$5,000 earners, whereas the symmetric lognormal density flattens the full-time peak and spills farther past \$100,000.
+The real earnings form a sharper peak, with a tail of earners under \$5,000. The simulated curves are flatter and reach farther into high earnings.
 
 ### Exercise 12
 
-Polish that two-panel density comparison into a publication-ready graphic. Keep `set.seed(1)` and positive earners (`earn > 0`), format the log-10 x-axis with dollar tick labels (`label_dollar()`), remove the y-axis label, text, and ticks completely, apply `theme_minimal()` with the legend on top, and add a title, a takeaway subtitle citing the sub-\$5,000 part-time tail that pulls simulated overall medians down (\$14,609 vs \$16,000 observed), a clear x-axis label, and a source caption noting the `1,629` observed positive earners. Render.
+Finish the plot. Show earnings in dollars, hide the y-axis, and put the legend on top. Add a title, a subtitle that states the main finding, an axis label, and a caption giving the source and the number of positive earners. Give it a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -652,7 +652,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: discrete-continuous-and-compound-probability-simulations-12
 #| echo: false
 learnr2::question(
-  "Polish that two-panel density comparison into a publication-ready graphic. Keep set.seed(1) and positive earners (earn > 0), format the log-10 x-axis with dollar tick labels (label_dollar()), remove the y-axis label, text, and ticks completely, apply theme_minimal() with the legend on top, and add a title, a takeaway subtitle citing the sub-$5,000 part-time tail that pulls simulated overall medians down ($14,609 vs $16,000 observed), a clear x-axis label, and a source caption noting the 1,629 observed positive earners. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Finish the plot. Show earnings in dollars, hide the y-axis, and put the legend on top. Add a title, a subtitle that states the main finding, an axis label, and a caption giving the source and the number of positive earners. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -715,9 +715,34 @@ bind_rows(
 
 ###
 
-Fake-data simulation earns its keep not when synthetic curves look flawless, but when comparing simulated replicates against observed records pinpoints which parametric assumption—here, symmetric log-earnings across part-time and full-time workers—needs refinement.
+Fake-data simulation is most useful when the fake data fail to match the real data, because the mismatch shows which assumption needs fixing. Here it is the assumption that log earnings are symmetric.
 
 ### Exercise 13
+
+Describe what this graphic shows.
+
+```{r}
+#| label: discrete-continuous-and-compound-probability-simulations-13
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The graphic compares positive earnings in the 1990 survey with one simulated survey, for women and for men, on a log dollar scale. The real data have a sharper peak and a tail of part-time earners under \$5,000, so the simulated median is too low, \$14,609 against \$16,000.
+
+###
+
+A model can match the average of the data and still miss its shape. Plotting fake data on top of real data is the quickest way to see where.
+
+### Exercise 14
 
 Commit `analysis.qmd` with the message below, and push.
 
@@ -728,7 +753,7 @@ Simulate discrete births and two-stage survey earnings
 In the bash Terminal, run `git log --oneline -3`. CP/CR.
 
 ```{r}
-#| label: discrete-continuous-and-compound-probability-simulations-13
+#| label: discrete-continuous-and-compound-probability-simulations-14
 #| echo: false
 learnr2::question(
   "Commit analysis.qmd with the message below, and push. Simulate discrete births and two-stage survey earnings In the bash Terminal, run git log --oneline -3. CP/CR.",
@@ -746,15 +771,15 @@ a41b8e3 (HEAD -> main, origin/main) Simulate discrete births and two-stage surve
 
 ###
 
-When parametric distributional assumptions distort medians or upper tails, analysts can approximate sampling uncertainty directly from the empirical sample without assuming normality or lognormality by resampling observed records with replacement.
+When a model distorts the median or the tails, the bootstrap measures uncertainty from the data themselves, by resampling the observed rows with replacement.
 
 ## Nonparametric bootstrap inference for earnings ratios
 
-Nonparametric bootstrapping treats the observed sample as an empirical stand-in for the target population, drawing repeated samples of size $n$ with replacement to approximate how an estimator would vary across fresh surveys. This section uses `400` bootstrap draws on `data/earnings.csv` to quantify sampling uncertainty for median annual earnings and the female-to-male median earnings ratio while testing design choices and sparse-cell limits.
+The bootstrap treats the sample as a stand-in for the population and resamples it to see how an estimate would vary across new surveys. This section uses it to measure the uncertainty in women's median earnings as a share of men's.
 
 ### Exercise 1
 
-Add a new chunk to `analysis.qmd` that reads `data/earnings.csv` without column-type messages, creates `sex` (`"Male"` vs `"Female"`), and summarizes `n`, `prop_zero` (`mean(earn == 0)`), `mean_earn`, `median_earn`, `iqr_earn` (`IQR(earn)`), and `mad_earn` (`mad(earn)`) by `sex`. Render.
+Add a new chunk that reads `data/earnings.csv` and summarizes `earn` for men and for women: the number of people, the share earning zero, and the mean, median, interquartile range, and MAD SD. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -762,7 +787,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: nonparametric-bootstrap-inference-for-earnings-ratios-1
 #| echo: false
 learnr2::question(
-  "Add a new chunk to analysis.qmd that reads data/earnings.csv without column-type messages, creates sex (\"Male\" vs \"Female\"), and summarizes n, prop_zero (mean(earn == 0)), mean_earn, median_earn, iqr_earn (IQR(earn)), and mad_earn (mad(earn)) by sex. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Add a new chunk that reads data/earnings.csv and summarizes earn for men and for women: the number of people, the share earning zero, and the mean, median, interquartile range, and MAD SD. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -788,11 +813,11 @@ read_csv("data/earnings.csv", show_col_types = FALSE) |>
 
 ###
 
-Across all surveyed adults (including `2.22%` of men and `15.1%` of women with \$0 earnings), female median annual pay is \$15,000 (`mean_earn` of \$15,848) and male median annual pay is \$25,000 (`mean_earn` of \$30,105). Notice that survey rounding heaps deviations onto exact \$10,000 multiples in both groups, producing identical `mad_earn` of \$14,826 (`1.4826 * 10000`).
+Women's median earnings are \$15,000 and men's are \$25,000. Both groups have the same MAD SD, \$14,826, because people report their earnings in round numbers.
 
 ### Exercise 2
 
-Replace the code in that chunk to compare `"All respondents"` (`n = 1,816`) and `"Positive earners"` (`n = 1,629`, `earn > 0`) on `n`, `f_median`, `m_median`, `median_ratio` (`f_median / m_median`), and `mean_ratio` (`mean(female) / mean(male)`). Render.
+Compare all respondents with positive earners only. For each group, show women's and men's median earnings, the ratio of the two medians, and the ratio of women's mean earnings to men's. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -800,7 +825,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: nonparametric-bootstrap-inference-for-earnings-ratios-2
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk to compare \"All respondents\" (n = 1,816) and \"Positive earners\" (n = 1,629, earn > 0) on n, f_median, m_median, median_ratio (f_median / m_median), and mean_ratio (mean(female) / mean(male)). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Compare all respondents with positive earners only. For each group, show women's and men's median earnings, the ratio of the two medians, and the ratio of women's mean earnings to men's. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -828,11 +853,11 @@ bind_rows(
 
 ###
 
-Whether non-earners stay in (`n = 1,816`) or drop out (`n = 1,629`), women's sample median (\$15,000) equals `0.60` (`60.0%`) of men's sample median (\$25,000), whereas `mean_ratio` shifts from `0.526` (`52.6%`) across all adults to `0.606` (`60.6%`) among positive earners. Unlike a difference in means, a ratio of two sample medians has no elementary textbook standard-error formula, making bootstrap simulation the cleanest route to an uncertainty interval.
+Either way, women's median earnings are 60% of men's. A ratio of two medians has no simple standard-error formula, which makes it a good job for the bootstrap.
 
 ### Exercise 3
 
-Inspect how a single bootstrap resample operates by replacing the code in that chunk (`set.seed(1)`) to tag `row_id = row_number()` on `data/earnings.csv`, resample `100%` of rows *with replacement* (`slice_sample(prop = 1, replace = TRUE)`), and summarize `n_rows`, `unique_rows` (`n_distinct(row_id)`), `prop_unique`, `female_median`, `male_median`, and `boot_ratio`. Render.
+Draw one bootstrap resample of `data/earnings.csv`, with a seed of 1: as many rows as the data, sampled with replacement. Show how many distinct respondents it holds, and women's and men's medians and their ratio. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -840,7 +865,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: nonparametric-bootstrap-inference-for-earnings-ratios-3
 #| echo: false
 learnr2::question(
-  "Inspect how a single bootstrap resample operates by replacing the code in that chunk (set.seed(1)) to tag row_id = row_number() on data/earnings.csv, resample 100% of rows with replacement (slice_sample(prop = 1, replace = TRUE)), and summarize n_rows, unique_rows (n_distinct(row_id)), prop_unique, female_median, male_median, and boot_ratio. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Draw one bootstrap resample of data/earnings.csv, with a seed of 1: as many rows as the data, sampled with replacement. Show how many distinct respondents it holds, and women's and men's medians and their ratio. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -867,19 +892,44 @@ read_csv("data/earnings.csv", show_col_types = FALSE) |>
 
 ###
 
-Sampling *with replacement* is essential because sampling `1,816` rows *without* replacement would merely shuffle the identical survey and produce zero variation every time. Each original respondent has probability $(1 - 1/n)^n \approx e^{-1} = 0.368$ of being omitted from a given draw, leaving `1,158` distinct respondents (`prop_unique = 0.638`, right near $1 - e^{-1} = 0.632$) alongside repeated draws that mimic fresh survey variation.
+Only 1,158 of the 1,816 rows are distinct, because each respondent has about a 37% chance of being left out of a resample. Sampling without replacement would only reshuffle the same survey and never vary.
 
 ### Exercise 4
 
-Replace the code in that chunk (`set.seed(1)`) to run `400` nonparametric bootstrap resamples of `data/earnings.csv` via `replicate(400, ...)`, recording `overall_median`, `female_median`, `male_median`, and `fm_median_ratio` in each draw, and display the first `10` draws with `slice_head(n = 10)`. Render.
-
-In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+In your own words, what is a bootstrap resample?
 
 ```{r}
 #| label: nonparametric-bootstrap-inference-for-earnings-ratios-4
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk (set.seed(1)) to run 400 nonparametric bootstrap resamples of data/earnings.csv via replicate(400, ...), recording overall_median, female_median, male_median, and fm_median_ratio in each draw, and display the first 10 draws with slice_head(n = 10). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "In your own words, what is a bootstrap resample?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+A bootstrap resample draws as many rows as the data have, at random and with replacement. Some respondents appear more than once and about 37% are left out, so each resample is a slightly different version of the survey.
+
+###
+
+The standard deviation of an estimate across many resamples is its bootstrap standard error. That works for any estimate, including a ratio of medians.
+
+### Exercise 5
+
+Draw 400 bootstrap resamples. In each, record the overall median, women's and men's medians, and their ratio. Show the first 10 resamples. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: nonparametric-bootstrap-inference-for-earnings-ratios-5
+#| echo: false
+learnr2::question(
+  "Draw 400 bootstrap resamples. In each, record the overall median, women's and men's medians, and their ratio. Show the first 10 resamples. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -888,7 +938,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: nonparametric-bootstrap-inference-for-earnings-ratios-4-answer
+#| label: nonparametric-bootstrap-inference-for-earnings-ratios-5-answer
 #| echo: true
 earnings <- read_csv("data/earnings.csv", show_col_types = FALSE)
 boot_medians_once <- function(df) {
@@ -913,19 +963,19 @@ replicate(400, boot_medians_once(earnings)) |>
 
 ###
 
-Look closely at the first `10` resampled rows: because respondents report annual salaries rounded to whole thousands (\$12,000, \$14,000, \$15,000, \$16,000, \$25,000), resampled medians step discretely across those heaped values, producing ratios such as `0.60`, `0.56` (`14000 / 25000`), and `0.48` (`12000 / 25000`). Resampling joint rows `(earn, male)` also allows the female and male subgroup counts to fluctuate naturally around `1,141` and `675` just as a fresh random national poll would.
+Earnings come in round thousands, so the resampled medians jump between a few values, and the ratio lands on values such as 0.60 and 0.56. The number of women and men also varies across resamples, as it would in a new poll.
 
-### Exercise 5
+### Exercise 6
 
-Summarize all `400` bootstrap draws by replacing the code in that chunk (`set.seed(1)`) to report `point_est` (from the full `1,816`-person survey), `boot_mean`, `boot_sd` (the bootstrap standard error), `boot_mad`, `q025`, and `q975` for `overall_median`, `female_median`, `male_median`, and `fm_median_ratio`. Render.
+Summarize the 400 resamples. For each of the four quantities, show its estimate from the full survey, and the mean, standard deviation, MAD SD, and 95% interval of its resampled values. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: nonparametric-bootstrap-inference-for-earnings-ratios-5
+#| label: nonparametric-bootstrap-inference-for-earnings-ratios-6
 #| echo: false
 learnr2::question(
-  "Summarize all 400 bootstrap draws by replacing the code in that chunk (set.seed(1)) to report point_est (from the full 1,816-person survey), boot_mean, boot_sd (the bootstrap standard error), boot_mad, q025, and q975 for overall_median, female_median, male_median, and fm_median_ratio. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Summarize the 400 resamples. For each of the four quantities, show its estimate from the full survey, and the mean, standard deviation, MAD SD, and 95% interval of its resampled values. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -934,7 +984,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: nonparametric-bootstrap-inference-for-earnings-ratios-5-answer
+#| label: nonparametric-bootstrap-inference-for-earnings-ratios-6-answer
 #| echo: true
 earnings <- read_csv("data/earnings.csv", show_col_types = FALSE)
 boot_medians_once <- function(df) {
@@ -976,19 +1026,19 @@ replicate(400, boot_medians_once(earnings)) |>
 
 ###
 
-Overall median earnings of \$16,000 carry a bootstrap standard error of \$685 (`95%` percentile interval from \$15,000 to \$17,000), while the `0.60` female-to-male median earnings ratio has `boot_sd = 0.0282` (`~3` percentage points) and a `95%` interval of `[0.52, 0.60]`. Notice why `boot_mad` collapses to `0` on `female_median`, `male_median`, and `fm_median_ratio`: `278` of `400` resamples (`69.5%`) tie at exact `15000 / 25000 = 0.60`, demonstrating a discrete setting where `sd()` (`0.0282`) captures jump dispersion that `mad()` misses.
+Most resamples give a ratio of exactly 0.60, so its MAD SD is 0. With so many ties, the standard deviation, about 0.028, is the better measure of its spread.
 
-### Exercise 6
+### Exercise 7
 
-Compare discrete median-ratio resampling against smooth mean-ratio resampling by replacing the code in that chunk (`set.seed(1)`) to compute `point_est`, `boot_sd`, `boot_mad`, `ci50_low`, `ci50_high`, `ci95_low`, and `ci95_high` across `400` bootstrap draws for `"Median ratio"` and `"Mean ratio"`. Render.
+Bootstrap two ratios with 400 resamples: women's to men's median earnings, and women's to men's mean earnings. For each, show the estimate, standard deviation, MAD SD, and 50% and 95% intervals. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: nonparametric-bootstrap-inference-for-earnings-ratios-6
+#| label: nonparametric-bootstrap-inference-for-earnings-ratios-7
 #| echo: false
 learnr2::question(
-  "Compare discrete median-ratio resampling against smooth mean-ratio resampling by replacing the code in that chunk (set.seed(1)) to compute point_est, boot_sd, boot_mad, ci50_low, ci50_high, ci95_low, and ci95_high across 400 bootstrap draws for \"Median ratio\" and \"Mean ratio\". Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Bootstrap two ratios with 400 resamples: women's to men's median earnings, and women's to men's mean earnings. For each, show the estimate, standard deviation, MAD SD, and 50% and 95% intervals. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -997,7 +1047,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: nonparametric-bootstrap-inference-for-earnings-ratios-6-answer
+#| label: nonparametric-bootstrap-inference-for-earnings-ratios-7-answer
 #| echo: true
 earnings <- read_csv("data/earnings.csv", show_col_types = FALSE)
 set.seed(1)
@@ -1033,19 +1083,19 @@ replicate(400, {
 
 ###
 
-Averaging across all `1,816` salaries produces a continuous bootstrap distribution for `"Mean ratio"` (`point_est = 0.526`) where `boot_sd` (`0.0243`) and `boot_mad` (`0.0249`) nearly coincide around symmetric `50%` (`[0.509, 0.543]`) and `95%` (`[0.479, 0.571]`) intervals. Even though sample means are sensitive to \$400,000 top earners, averaging smooths out the dollar-heaping ties that compress `"Median ratio"` against `0.60` at both its `75th` and `97.5th` percentiles.
+The mean ratio, 0.526, has a smooth bootstrap distribution, and its standard deviation and MAD SD nearly agree. Means average away the round-number ties that pile the median ratio up at 0.60.
 
-### Exercise 7
+### Exercise 8
 
-Examine how subgroup sample size affects bootstrap precision by replacing the code in that chunk (`set.seed(1)`) to drop the `2` rows missing `education` and run `400` bootstrap draws of the female-to-male median earnings ratio within `"College (16+ yrs)"` (`education >= 16`) and `"Non-college (<16 yrs)"` (`education < 16`), reporting `n`, `point_est`, `boot_sd`, `q025`, and `q975`. Render.
+Drop the 2 rows missing `education`. With 400 resamples, bootstrap the ratio of women's to men's median earnings separately for people with 16 or more years of education and for people with fewer. Show each group's size, estimate, standard deviation, and 95% interval. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: nonparametric-bootstrap-inference-for-earnings-ratios-7
+#| label: nonparametric-bootstrap-inference-for-earnings-ratios-8
 #| echo: false
 learnr2::question(
-  "Examine how subgroup sample size affects bootstrap precision by replacing the code in that chunk (set.seed(1)) to drop the 2 rows missing education and run 400 bootstrap draws of the female-to-male median earnings ratio within \"College (16+ yrs)\" (education >= 16) and \"Non-college (<16 yrs)\" (education < 16), reporting n, point_est, boot_sd, q025, and q975. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Drop the 2 rows missing education. With 400 resamples, bootstrap the ratio of women's to men's median earnings separately for people with 16 or more years of education and for people with fewer. Show each group's size, estimate, standard deviation, and 95% interval. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1054,7 +1104,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: nonparametric-bootstrap-inference-for-earnings-ratios-7-answer
+#| label: nonparametric-bootstrap-inference-for-earnings-ratios-8-answer
 #| echo: true
 earn_edu <- read_csv("data/earnings.csv", show_col_types = FALSE) |>
   filter(!is.na(education))
@@ -1092,19 +1142,19 @@ replicate(400, {
 
 ###
 
-College-educated women earn `68.6%` of college-educated men's median pay (`point_est = 0.686` among `n = 435` graduates) versus `57.1%` among non-college adults (`point_est = 0.571` among `n = 1,379`), yet the smaller college subgroup more than doubles the `95%` interval width (`[0.571, 0.833]`, `boot_sd = 0.0585`, versus `[0.458, 0.632]`, `boot_sd = 0.0451`). With structured data such as longitudinal series or clustered schools, choosing *what unit* to resample—rows, clusters, or model residuals—defines the implied sampling distribution.
+The 435 people with 16 or more years of education give a much wider interval than the 1,379 with fewer. A smaller group gives a less precise estimate.
 
-### Exercise 8
+### Exercise 9
 
-Compare two distinct regression bootstrap designs on `lm(earnk ~ male + height)` from `data/earnings.csv` by replacing the code in that chunk (`set.seed(1)`, `400` draws each) to report `estimate`, classical `ols_se`, `case_boot_se` (resampling `(male, height, earnk)` rows), and `resid_boot_se` (fixing `X` and adding resampled residuals `sample(resid(fit), replace = TRUE)` to `fitted(fit)`). Render.
+Fit a regression of `earnk` on `male` and `height`. Compare its usual standard errors with two bootstraps of 400 draws each: one that resamples whole rows, and one that resamples the residuals and keeps the predictors fixed. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: nonparametric-bootstrap-inference-for-earnings-ratios-8
+#| label: nonparametric-bootstrap-inference-for-earnings-ratios-9
 #| echo: false
 learnr2::question(
-  "Compare two distinct regression bootstrap designs on lm(earnk ~ male + height) from data/earnings.csv by replacing the code in that chunk (set.seed(1), 400 draws each) to report estimate, classical ols_se, case_boot_se (resampling (male, height, earnk) rows), and resid_boot_se (fixing X and adding resampled residuals sample(resid(fit), replace = TRUE) to fitted(fit)). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Fit a regression of earnk on male and height. Compare its usual standard errors with two bootstraps of 400 draws each: one that resamples whole rows, and one that resamples the residuals and keeps the predictors fixed. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1113,7 +1163,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: nonparametric-bootstrap-inference-for-earnings-ratios-8-answer
+#| label: nonparametric-bootstrap-inference-for-earnings-ratios-9-answer
 #| echo: true
 earnings <- read_csv("data/earnings.csv", show_col_types = FALSE)
 fit_ols <- lm(earnk ~ male + height, data = earnings)
@@ -1144,19 +1194,19 @@ tidy(fit_ols) |>
 
 ###
 
-Resampling residuals (`resid_boot_se = 1.49` for `male` and `0.195` for `height`, in \$1,000 units) enforces constant error variance across every predictor value, closely matching homoskedastic `ols_se` (`1.47` and `0.185`). Resampling whole respondent rows (`case_boot_se = 1.41` and `0.160`) keeps each person's `earnk` paired with their own `male` and `height`, allowing error spread to differ between men and women without assuming constant variance.
+Resampling residuals assumes the same error spread for everyone, so its standard errors match the usual ones. Resampling whole rows keeps each person's earnings with that person's sex and height, so the error spread can differ between men and women.
 
-### Exercise 9
+### Exercise 10
 
-Test a fundamental limitation of nonparametric bootstrapping—zero-count boundary events—by replacing the code in that chunk (`set.seed(1)`) to track the share of `"Female"` and `"Male"` respondents earning above \$150,000 (`earn > 150000`) across `400` bootstrap resamples, reporting `sample_count`, `boot_min`, `boot_mean`, `boot_max`, and `boot_sd`. Render.
+With 400 resamples, bootstrap the share of women and the share of men earning more than \$150,000. Show how many earn that much in the real survey, and the minimum, mean, maximum, and standard deviation across resamples. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: nonparametric-bootstrap-inference-for-earnings-ratios-9
+#| label: nonparametric-bootstrap-inference-for-earnings-ratios-10
 #| echo: false
 learnr2::question(
-  "Test a fundamental limitation of nonparametric bootstrapping—zero-count boundary events—by replacing the code in that chunk (set.seed(1)) to track the share of \"Female\" and \"Male\" respondents earning above $150,000 (earn > 150000) across 400 bootstrap resamples, reporting sample_count, boot_min, boot_mean, boot_max, and boot_sd. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "With 400 resamples, bootstrap the share of women and the share of men earning more than $150,000. Show how many earn that much in the real survey, and the minimum, mean, maximum, and standard deviation across resamples. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1165,7 +1215,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: nonparametric-bootstrap-inference-for-earnings-ratios-9-answer
+#| label: nonparametric-bootstrap-inference-for-earnings-ratios-10-answer
 #| echo: true
 earnings <- read_csv("data/earnings.csv", show_col_types = FALSE)
 set.seed(1)
@@ -1199,19 +1249,19 @@ replicate(400, {
 
 ###
 
-Because `0` of the `1,141` surveyed women happened to exceed \$150,000 (versus `4` of `675` men, `boot_max = 0.0156`), *every single bootstrap resample* produces `0` women above \$150,000 with `boot_sd = 0`—an absurd claim of exact certainty that zero U.S. women earned above \$150,000 in `1990`. Resampling raw empirical records cannot manufacture rare events absent from the sample without prior regularization or smoothing.
+None of the 1,141 women in the survey earns over \$150,000, so no resample has any either, and the standard deviation is 0. The bootstrap cannot create rare events that the sample does not contain.
 
-### Exercise 10
+### Exercise 11
 
-Build a rough histogram (`binwidth = 0.02`) of the `400` bootstrap draws (`set.seed(1)`) of the female-to-male median earnings ratio from `data/earnings.csv`, adding a vertical reference line at the observed sample ratio (`0.60`). Render.
+Make a histogram of 400 bootstrap draws of the ratio of women's to men's median earnings, with a vertical line at the survey's ratio of 0.60. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: nonparametric-bootstrap-inference-for-earnings-ratios-10
+#| label: nonparametric-bootstrap-inference-for-earnings-ratios-11
 #| echo: false
 learnr2::question(
-  "Build a rough histogram (binwidth = 0.02) of the 400 bootstrap draws (set.seed(1)) of the female-to-male median earnings ratio from data/earnings.csv, adding a vertical reference line at the observed sample ratio (0.60). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Make a histogram of 400 bootstrap draws of the ratio of women's to men's median earnings, with a vertical line at the survey's ratio of 0.60. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1222,7 +1272,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: nonparametric-bootstrap-inference-for-earnings-ratios-10-answer
+#| label: nonparametric-bootstrap-inference-for-earnings-ratios-11-answer
 #| echo: true
 #| fig-alt: "Histogram of 400 nonparametric bootstrap draws of the female-to-male median earnings ratio from 0.46 to 0.68 with binwidth 0.02 and a vertical line at 0.60. Over two-thirds of the draws cluster in the 0.60 bin, with secondary steps near 0.56 and 0.52 and only sparse draws above 0.62."
 earnings <- read_csv("data/earnings.csv", show_col_types = FALSE)
@@ -1241,19 +1291,19 @@ tibble(
 
 ###
 
-Plotting the full `400`-draw sampling distribution reveals asymmetry that a symmetric `0.60 ± 2 * 0.028` interval hides: `278` draws land at `0.60`, `62` land at `0.56`, and `25` land at `0.52`, while only `10` draws exceed `0.60` because female survey salaries cluster densely at \$15,000 with a gap before \$16,000.
+The distribution is lopsided. 278 draws land exactly at 0.60, and nearly all the rest fall below it, which an interval of the estimate plus or minus two standard errors would hide.
 
-### Exercise 11
+### Exercise 12
 
-Polish that bootstrap histogram into a publication-ready graphic. Keep `set.seed(1)`, `400` draws, and `binwidth = 0.02`, format the horizontal axis as percentages (`label_percent()`), add a solid vertical line at the `60.0%` sample estimate and dashed vertical lines at the `95%` bootstrap percentile bounds (`0.52` and `0.60`), apply `theme_minimal()`, and add a title, a takeaway subtitle citing the `60.0%` point estimate, `2.8`-percentage-point bootstrap SE, and `[52.0%, 60.0%]` `95%` interval, readable axis titles, and a source caption. Render.
+Finish the plot. Show the ratio as a percentage, and mark the estimate with a solid line and the 95% bootstrap interval with dashed lines. Add a title, a subtitle that states the main finding, axis labels, and a caption giving the source. Give it a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: nonparametric-bootstrap-inference-for-earnings-ratios-11
+#| label: nonparametric-bootstrap-inference-for-earnings-ratios-12
 #| echo: false
 learnr2::question(
-  "Polish that bootstrap histogram into a publication-ready graphic. Keep set.seed(1), 400 draws, and binwidth = 0.02, format the horizontal axis as percentages (label_percent()), add a solid vertical line at the 60.0% sample estimate and dashed vertical lines at the 95% bootstrap percentile bounds (0.52 and 0.60), apply theme_minimal(), and add a title, a takeaway subtitle citing the 60.0% point estimate, 2.8-percentage-point bootstrap SE, and [52.0%, 60.0%] 95% interval, readable axis titles, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Finish the plot. Show the ratio as a percentage, and mark the estimate with a solid line and the 95% bootstrap interval with dashed lines. Add a title, a subtitle that states the main finding, axis labels, and a caption giving the source. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1264,7 +1314,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: nonparametric-bootstrap-inference-for-earnings-ratios-11-answer
+#| label: nonparametric-bootstrap-inference-for-earnings-ratios-12-answer
 #| echo: true
 #| fig-alt: "Histogram of 400 nonparametric bootstrap draws of the U.S. female-to-male median annual earnings ratio formatted as percentages from 46% to 68%, with a solid line at 60% and dashed 95% percentile bounds at 52% and 60%. Draws peak sharply at 60.0% ($15,000 vs. $25,000) with a 2.8-percentage-point bootstrap standard error and asymmetric downward tail steps at 56% and 52%."
 earnings <- read_csv("data/earnings.csv", show_col_types = FALSE)
@@ -1295,13 +1345,38 @@ boot_df |>
 
 ###
 
-Together, forward generative checks and nonparametric bootstrap resampling form complementary simulation habits: forward fake-data draws test how statistical procedures behave under assumed models, while resampling approximates sampling variation directly from observed surveys whenever smooth parametric models miss discrete heaping or skewness.
+Fake-data simulation tests how a method behaves under an assumed model. The bootstrap estimates sampling variation from the observed data, which helps when no smooth model fits them.
+
+### Exercise 13
+
+Describe what this graphic shows.
+
+```{r}
+#| label: nonparametric-bootstrap-inference-for-earnings-ratios-13
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The histogram shows 400 bootstrap estimates of women's median earnings as a share of men's. Most land at 60%, the survey's estimate, and the 95% interval runs from 52% to 60%.
+
+###
+
+A bootstrap interval comes from the resampled values themselves, so it can be lopsided, as this one is.
 
 ## Summary
 
-This tutorial covered Chapter 5: Simulation from [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/) by Andrew Gelman, Jennifer Hill & Aki Vehtari. You have learned how forward probability simulations, two-stage discrete-continuous generative models, median absolute deviation summaries, and nonparametric bootstrap resampling quantify random variation and sampling uncertainty in hospital birth counts and U.S. survey earnings.
+This tutorial covered Chapter 5: Simulation from [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/) by Andrew Gelman, Jennifer Hill & Aki Vehtari. You simulated random variation from probability models, checked a two-part model against survey earnings, and measured sampling uncertainty with the bootstrap.
 
-For foundational reading on resampling and simulation-based model validation, read Bradley Efron's [*Bootstrap Methods: Another Look at the Jackknife*](https://doi.org/10.1214/aos/1176344552) in *The Annals of Statistics* and Sean Talts, Michael Betancourt, Daniel Simpson, Aki Vehtari, and Andrew Gelman's [*Validating Bayesian Inference Algorithms with Simulation-Based Calibration*](https://arxiv.org/abs/1804.06788).
+For more on resampling and on checking models by simulation, read Bradley Efron's [*Bootstrap Methods: Another Look at the Jackknife*](https://doi.org/10.1214/aos/1176344552) in *The Annals of Statistics* and Sean Talts, Michael Betancourt, Daniel Simpson, Aki Vehtari, and Andrew Gelman's [*Validating Bayesian Inference Algorithms with Simulation-Based Calibration*](https://arxiv.org/abs/1804.06788).
 
 ### Exercise 1
 
@@ -1325,7 +1400,7 @@ Your answer should look like `https://github.com/your-github-username/simulation
 
 ###
 
-Your completed Quarto analysis pairs a calibrated two-stage predictive check diagnosing how sub-\$5,000 part-time pay skews lognormal earnings simulations (\$14,609 simulated median vs \$16,000 observed) with a `400`-draw bootstrap histogram pinning women's median annual pay at `60.0%` of men's (`SE = 2.8` percentage points, `95%` interval `[52.0%, 60.0%]`).
+Simulation lets you check a model against data without deriving any formula. You make fake data from the model and compare them with the real data.
 
 ### Exercise 2
 
@@ -1353,7 +1428,7 @@ Your answer should look like `https://your-github-username.github.io/simulation/
 
 ###
 
-The next tutorial, "Background on Regression Modeling," introduces linear conditional expectation models, fake-data parameter recovery, and historical regression toward the mean.
+A bootstrap interval reflects only the sampling variation in the survey you have. It says nothing about the people the survey missed or about how accurately people reported their earnings.
 
 ## Your Answers
 

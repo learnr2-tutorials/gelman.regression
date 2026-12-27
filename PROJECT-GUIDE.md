@@ -85,10 +85,14 @@ Each chapter's tutorial:
   `golf.csv` in `advanced-regression`). Each file ships once in the first tutorial that
   uses it, documented in `data/README.txt`, and later tutorials copy it at render via
   `system.file(..., package = "gelman.regression")`.
+- **Voice questions:** every tutorial has three (`allow_audio = TRUE, allow_text =
+  FALSE, max_seconds = 45`), usually one after each topic's finished plot and one on a
+  recent knowledge drop. The Introduction tells students to open the tutorial in
+  Chrome or Edge.
 - **Help-page exercises:** each of the first two tutorials (Chapters 1 and 2) has
   exactly one help-page exercise (`?<dataset_or_function>`); Chapters 3 to 22 have none.
 
 ## Departures from the guide
 
-- **Not yet done — voice questions** (guide §3, *Voice questions*): Voice questions after
-  printed tables and graphics are not yet added to this collection.
+None. Record any departure here: name the rule, say what this package does instead,
+and why. Mark a known gap that is not yet fixed *not yet done*.

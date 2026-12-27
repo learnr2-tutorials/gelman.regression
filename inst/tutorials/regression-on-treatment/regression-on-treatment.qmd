@@ -36,7 +36,7 @@ learnr2::student_info()
 
 ## Introduction
 
-This tutorial covers "Chapter 19: Causal Inference Using Regression on the Treatment Variable" from [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/) by [Andrew Gelman](https://sites.stat.columbia.edu/gelman/), Jennifer Hill, and Aki Vehtari. You will learn how pre-treatment covariate adjustment, gain scores, matched-pair blocking, and treatment-by-covariate interactions sharpen experimental causal estimates, and why conditioning on teacher-selected modes or post-treatment mediators breaks causal validity.
+This tutorial covers Chapter 19: Causal Inference Using Regression on the Treatment Variable from [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/) by [Andrew Gelman](https://sites.stat.columbia.edu/gelman/), Jennifer Hill, and Aki Vehtari. You will learn how a pre-test, gain scores, and matched pairs sharpen the estimate from a randomized experiment, how an effect can vary with the pre-test, and why adjusting for a variable measured after treatment goes wrong. Open this tutorial in Chrome or Edge, so that its voice questions work.
 
 ### Exercise 1
 
@@ -74,7 +74,7 @@ analysis_files
 
 ###
 
-Predictive regression compares outcomes across distinct observational units, whereas causal inference asks how potential outcomes $y_i^1$ and $y_i^0$ would differ if the same unit $i$ received treatment versus control. Controlled randomization guarantees that assignment $z_i$ is independent of both potential outcomes, letting a regression coefficient on $z_i$ estimate an average causal effect directly.
+With random assignment, treatment is independent of both potential outcomes. That lets the coefficient on treatment in a regression estimate an average causal effect directly.
 
 ### Exercise 2
 
@@ -104,7 +104,7 @@ library(scales)
 
 ###
 
-Loading **tidyverse** attaches **[readr](https://readr.tidyverse.org/)**, **[dplyr](https://dplyr.tidyverse.org/)**, **[tidyr](https://tidyr.tidyverse.org/)**, **[purrr](https://purrr.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)** for grade-by-grade model comparison and visualization. **broom** tidies classical least-squares fits, **rstanarm** draws posterior simulations from precompiled Stan regression models, and **scales** formats plot axes in reading-score units.
+**broom** turns least-squares fits into tidy tables, and **rstanarm** fits the same regressions in a Bayesian way, with posterior draws. **scales** formats the axis labels of plots.
 
 ### Exercise 3
 
@@ -131,11 +131,11 @@ analysis.html  analysis.qmd  data
 
 ###
 
-Every experimental regression rests on temporal ordering: baseline covariates $x_i$ are recorded before assignment, a manipulable treatment $z_i \in \{0, 1\}$ is assigned, and the outcome $y_i$ is measured afterward. Background attributes that cannot be manipulated in the study—such as an auditioning musician's sex when orchestra committees randomize whether auditions occur behind an opaque screen—belong in $x_i$ rather than $z_i$.
+An experiment has an order: pre-treatment variables are measured, then treatment is assigned, then the outcome is measured. A trait the study cannot change, such as an auditioning musician's sex, is a pre-treatment variable, not a treatment.
 
 ## Pre-test adjustment, gain scores, and paired comparisons
 
-Around 1970, researchers in Fresno and Youngstown evaluated the children's television series *The Electric Company* across `192` elementary school classrooms (`96` matched within-school pairs spanning Grades `1`–`4`). This section compares unadjusted difference-in-means, gain-score models, unconstrained pre-test covariance adjustment, and matched-pair blocking grade by grade.
+Around 1970, researchers tested the children's television show *The Electric Company* in 192 classrooms, in 96 pairs within schools, across Grades 1 to 4. This section compares several ways of estimating its effect on reading, grade by grade.
 
 ### Exercise 1
 
@@ -162,11 +162,11 @@ electric.csv
 
 ###
 
-Because random assignment occurred at the classroom level and individual pupil scores were not retained, each row of `electric.csv` represents a single classroom's mean fall reading score (`pre_test`) and mean spring reading score (`post_test`), alongside `grade`, `treatment`, `supp`, and within-school `pair_id`.
+Classrooms, not pupils, were randomized, so each row of `electric.csv` is one classroom. It holds the class's mean reading score in the fall, `pre_test`, and in the spring, `post_test`.
 
 ### Exercise 2
 
-Add a new chunk to `analysis.qmd` that reads `data/electric.csv` without column-type messages, drops the row-index column `X`, saves the result as `electric`, and summarizes `n_classes`, `mean_pre`, `sd_pre`, `mean_post`, and `sd_post` grouped by `grade` and `treatment` (ordered by `grade` and `treatment`, with means and standard deviations rounded to `2` decimal places). Render.
+Start a new chunk that reads `data/electric.csv` into `electric`, without the column-type message and without the row-number column `X`. For each `grade` and `treatment`, show the number of classrooms and the mean and standard deviation of `pre_test` and `post_test`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -174,7 +174,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: pre-test-adjustment-gain-scores-and-paired-comparisons-2
 #| echo: false
 learnr2::question(
-  "Add a new chunk to analysis.qmd that reads data/electric.csv without column-type messages, drops the row-index column X, saves the result as electric, and summarizes n_classes, mean_pre, sd_pre, mean_post, and sd_post grouped by grade and treatment (ordered by grade and treatment, with means and standard deviations rounded to 2 decimal places). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Start a new chunk that reads data/electric.csv into electric, without the column-type message and without the row-number column X. For each grade and treatment, show the number of classrooms and the mean and standard deviation of pre_test and post_test. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -203,11 +203,11 @@ electric |>
 
 ###
 
-Grade `1` fall scores average just `15.6` and `15.5` because incoming first-graders took a shortened subtest rather than the full assessment administered in Grades `2`–`4`. By Grade `4`, spring `sd_post` compresses to `7.29` in control classes and `4.20` in treated classes (`mean_post` `110.` vs `114.`), signaling a test ceiling near `120` points that leaves advanced readers little room to climb higher.
+Grade 1 fall scores average only 15.6, because first graders took a shorter test in the fall. In Grade 4, spring scores bunch below a ceiling near 120 points, which leaves strong readers little room to improve.
 
 ### Exercise 3
 
-Keep only the `electric` assignment in that data chunk so `electric` stays stored silently, then add a single working chunk below it comparing unadjusted ordinary least-squares regressions of `post_test` on `treatment` across five rows: `"All grades pooled"` (`192` classes) followed by `"Grade 1"` through `"Grade 4"`. Print `subpopulation`, `n_classes`, `estimate`, `std.error`, residual `sigma`, `conf.low`, and `conf.high` (`95%` confidence bounds), rounding numeric columns except `n_classes` to `2` decimal places. Render.
+Stop printing in the `electric` chunk. In a new chunk, regress `post_test` on `treatment` for all grades together and for each `grade` separately. Show each estimate with its standard error, the residual standard deviation, and a 95% confidence interval. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -215,7 +215,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: pre-test-adjustment-gain-scores-and-paired-comparisons-3
 #| echo: false
 learnr2::question(
-  "Keep only the electric assignment in that data chunk so electric stays stored silently, then add a single working chunk below it comparing unadjusted ordinary least-squares regressions of post_test on treatment across five rows: \"All grades pooled\" (192 classes) followed by \"Grade 1\" through \"Grade 4\". Print subpopulation, n_classes, estimate, std.error, residual sigma, conf.low, and conf.high (95% confidence bounds), rounding numeric columns except n_classes to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Stop printing in the electric chunk. In a new chunk, regress post_test on treatment for all grades together and for each grade separately. Show each estimate with its standard error, the residual standard deviation, and a 95% confidence interval. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -246,11 +246,11 @@ bind_rows(
 
 ###
 
-Pooling all `192` classrooms yields `5.66` points (`std.error = 2.54`, `sigma = 17.6`) by mixing large between-grade reading differences into the residual variance. Fitting separate regressions by grade reveals much larger point estimates in Grade `1` (`8.30`, `SE = 4.62`) and Grade `2` (`8.36`, `SE = 2.70`) than in Grade `3` (`0.33`, `SE = 2.35`) or Grade `4` (`3.71`, `SE = 1.84`), where smaller `sigma` (`7.44` and `5.95`) produces tighter standard errors despite roughly equal sample sizes.
+Pooling all 192 classrooms gives 5.66 points, but the large differences between grades inflate the residual error. Separate regressions show bigger effects in Grades 1 and 2, about 8.3 points, than in Grades 3 and 4.
 
 ### Exercise 4
 
-Test why a simple before-after comparison among treated classes (`post_test - pre_test`) fails to measure a causal effect. Replace the code in the working chunk to restrict `electric` to Grades `2`–`4` (where identical reading forms were given in fall and spring) and display `grade`, mean `control_gain`, mean `treated_gain`, and `diff_in_gains` (`treated_gain - control_gain`), rounded to `2` decimal places. Render.
+Replace the code with the mean gain from fall to spring for control and for treated classrooms in Grades 2 to 4, which took the same test both times, and the difference between them. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -258,7 +258,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: pre-test-adjustment-gain-scores-and-paired-comparisons-4
 #| echo: false
 learnr2::question(
-  "Test why a simple before-after comparison among treated classes (post_test - pre_test) fails to measure a causal effect. Replace the code in the working chunk to restrict electric to Grades 2-4 (where identical reading forms were given in fall and spring) and display grade, mean control_gain, mean treated_gain, and diff_in_gains (treated_gain - control_gain), rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code with the mean gain from fall to spring for control and for treated classrooms in Grades 2 to 4, which took the same test both times, and the difference between them. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -286,11 +286,11 @@ electric |>
 
 ###
 
-Treated classrooms gained `25.7`, `13.0`, and `6.77` points from fall to spring across Grades `2`–`4`, yet control classrooms taught without the television series gained `22.5`, `10.4`, and `6.12` points over the exact same school year. Without a control group (`treatment == 0`), ordinary child maturation and regular classroom instruction would be mistaken for a massive program effect rather than the net differences of `3.17`, `2.64`, and `0.65` points.
+Treated classrooms in Grade 2 gained 25.7 points, but control classrooms gained 22.5 from a year of ordinary school. Without a control group, that normal growth would look like a huge program effect.
 
 ### Exercise 5
 
-Adjust for `pre_test` as a linear predictor (`post_test` on `treatment` and `pre_test`) within each grade `1`–`4`, and verify algebraically how covariance adjustment removes chance baseline imbalance $\Delta\bar{x} = \bar{x}_1 - \bar{x}_0$. Replace the code in the working chunk to print `grade`, `delta_pre`, `unadj_est`, `unadj_se`, `pre_slope` ($\hat{\beta}$), `ancova_est`, `ancova_se`, `ancova_sigma`, and `decomp_check` (`unadj_est - pre_slope * delta_pre`), rounded to `2` decimal places. Render.
+Replace the code with a regression of `post_test` on `treatment` and `pre_test` for each `grade`. Show it beside the unadjusted estimate, the chance difference in `pre_test` between the groups, and the `pre_test` slope. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -298,7 +298,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: pre-test-adjustment-gain-scores-and-paired-comparisons-5
 #| echo: false
 learnr2::question(
-  "Adjust for pre_test as a linear predictor (post_test on treatment and pre_test) within each grade 1-4, and verify algebraically how covariance adjustment removes chance baseline imbalance delta_pre = mean(pre_test_1) - mean(pre_test_0). Replace the code in the working chunk to print grade, delta_pre, unadj_est, unadj_se, pre_slope, ancova_est, ancova_se, ancova_sigma, and decomp_check (unadj_est - pre_slope * delta_pre), rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code with a regression of post_test on treatment and pre_test for each grade. Show it beside the unadjusted estimate, the chance difference in pre_test between the groups, and the pre_test slope. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -337,11 +337,11 @@ electric |>
 
 ###
 
-Chance randomization gave treated classes higher fall scores in Grade `2` (`delta_pre = 5.19`) and Grade `4` (`3.06`) and lower fall scores in Grade `3` (`-2.30`), so subtracting $\hat{\beta}\Delta\bar{x}$ (`decomp_check`) reproduces `ancova_est` (`8.79`, `4.27`, `1.91`, and `1.70`) identically. Controlling for `pre_test` simultaneously slashes `ancova_se` roughly in half (`4.62` to `2.61` in Grade `1`, `2.70` to `1.36` in Grade `2`, `2.35` to `0.78` in Grade `3`, and `1.84` to `0.69` in Grade `4`), revealing clear positive effects that decrease monotonically with grade.
+Adjusting for `pre_test` removes chance differences at the start, such as treated Grade 2 classes starting 5.19 points ahead. It also roughly halves the standard errors, from 2.70 to 1.36 in Grade 2.
 
 ### Exercise 6
 
-Compare gain-score regression (`post_test - pre_test` regressed on `treatment` alone) against unconstrained pre-test adjustment (`post_test` on `treatment` and `pre_test`) across Grades `1`–`4`. Replace the code in the working chunk to display `grade`, `gain_est`, `gain_se`, `ancova_est`, `ancova_se`, and `ancova_pre_slope`, rounded to `2` decimal places. Render.
+Replace the code to compare two estimates for each `grade`: a regression of the gain, `post_test` minus `pre_test`, on `treatment`, and the regression of `post_test` on `treatment` and `pre_test`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -349,7 +349,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: pre-test-adjustment-gain-scores-and-paired-comparisons-6
 #| echo: false
 learnr2::question(
-  "Compare gain-score regression (post_test - pre_test regressed on treatment alone) against unconstrained pre-test adjustment (post_test on treatment and pre_test) across Grades 1-4. Replace the code in the working chunk to display grade, gain_est, gain_se, ancova_est, ancova_se, and ancova_pre_slope, rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to compare two estimates for each grade: a regression of the gain, post_test minus pre_test, on treatment, and the regression of post_test on treatment and pre_test. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -381,11 +381,11 @@ electric |>
 
 ###
 
-Regressing $y_i - x_i$ on $z_i$ algebraically constrains the `pre_test` slope to `1.00`, which misfires badly in Grade `1` (`gain_se = 4.02` vs `ancova_se = 2.61`) because the shorter fall subtest carries an empirical slope of `5.11`. Even in Grades `2`–`4`, where empirical slopes are `0.79`, `0.68`, and `0.66`, forcing a slope of `1.00` over-subtracts baseline imbalances (`gain_est = 0.65`, `SE = 1.12` vs `ancova_est = 1.70`, `SE = 0.69` in Grade `4`).
+A *gain score* model forces the `pre_test` slope to be 1. In Grade 1, where the estimated slope is 5.11 because of the short fall test, that makes the standard error much larger, 4.02 against 2.61.
 
 ### Exercise 7
 
-Verify that adding `pre_test` as a predictor to the gain-score regression (`post_test - pre_test` on `treatment` and `pre_test`) yields the exact same treatment estimate and standard error as unconstrained ANCOVA (`post_test` on `treatment` and `pre_test`). Replace the code in the working chunk to print `grade`, `gain_trt_est`, `anc_trt_est`, `gain_trt_se`, `anc_trt_se`, `gain_pre_slope`, and `anc_pre_slope`, rounded to `2` decimal places. Render.
+Change the code so that the gain-score regression also includes `pre_test`. Compare its treatment estimates, standard errors, and `pre_test` slopes with those of the regression of `post_test` on `treatment` and `pre_test`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -393,7 +393,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: pre-test-adjustment-gain-scores-and-paired-comparisons-7
 #| echo: false
 learnr2::question(
-  "Verify that adding pre_test as a predictor to the gain-score regression (post_test - pre_test on treatment and pre_test) yields the exact same treatment estimate and standard error as unconstrained ANCOVA (post_test on treatment and pre_test). Replace the code in the working chunk to print grade, gain_trt_est, anc_trt_est, gain_trt_se, anc_trt_se, gain_pre_slope, and anc_pre_slope, rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code so that the gain-score regression also includes pre_test. Compare its treatment estimates, standard errors, and pre_test slopes with those of the regression of post_test on treatment and pre_test. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -426,19 +426,44 @@ electric |>
 
 ###
 
-Because $y_i - x_i = \alpha + \tau z_i + \gamma x_i + \epsilon_i$ rewrites immediately to $y_i = \alpha + \tau z_i + (\gamma + 1)x_i + \epsilon_i$, every grade's treatment estimate (`8.79`, `4.27`, `1.91`, `1.70`) and standard error (`2.61`, `1.36`, `0.78`, `0.69`) match identically. Only the `pre_test` slope shifts by `-1.00`, turning `5.11`, `0.79`, `0.68`, and `0.66` into `4.11`, `-0.21`, `-0.32`, and `-0.34`.
+Adding `pre_test` to the gain-score model gives exactly the same treatment estimates and standard errors as adjusting for `pre_test`. Only the `pre_test` slope changes, by exactly 1.
 
 ### Exercise 8
 
-Account for the experiment's matched-pairs design (`pair_id`), in which two struggling classrooms within each school and grade were paired and randomized one-to-one into treatment and control. Replace the code in the working chunk to display `grade`, `n_pairs`, `unadj_est`, `unadj_se`, `paired_est` and `paired_se` (blocking on categorical `pair_id`), and `pair_anc_est` and `pair_anc_se` (adjusting for both `pre_test` and categorical `pair_id`), rounded to `2` decimal places. Render.
-
-In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+In your own words, how does a gain-score model differ from adjusting for the pre-test?
 
 ```{r}
 #| label: pre-test-adjustment-gain-scores-and-paired-comparisons-8
 #| echo: false
 learnr2::question(
-  "Account for the experiment's matched-pairs design (pair_id), in which two struggling classrooms within each school and grade were paired and randomized one-to-one into treatment and control. Replace the code in the working chunk to display grade, n_pairs, unadj_est, unadj_se, paired_est and paired_se (blocking on categorical pair_id), and pair_anc_est and pair_anc_se (adjusting for both pre_test and categorical pair_id), rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "In your own words, how does a gain-score model differ from adjusting for the pre-test?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+A gain-score model subtracts the pre-test from the post-test, which forces the pre-test slope to be 1. Adjusting for the pre-test lets the regression estimate that slope from the data.
+
+###
+
+When the slope is near 1, the two approaches give similar answers. When it is far from 1, as in Grade 1, adjusting for the pre-test is much more precise.
+
+### Exercise 9
+
+Replace the code to account for the matched pairs. For each `grade`, show the unadjusted estimate, the estimate controlling for `pair_id`, and the estimate controlling for both `pair_id` and `pre_test`, each with its standard error. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: pre-test-adjustment-gain-scores-and-paired-comparisons-9
+#| echo: false
+learnr2::question(
+  "Replace the code to account for the matched pairs. For each grade, show the unadjusted estimate, the estimate controlling for pair_id, and the estimate controlling for both pair_id and pre_test, each with its standard error. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -447,7 +472,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: pre-test-adjustment-gain-scores-and-paired-comparisons-8-answer
+#| label: pre-test-adjustment-gain-scores-and-paired-comparisons-9-answer
 #| echo: true
 electric |>
   arrange(grade) |>
@@ -480,19 +505,19 @@ electric |>
 
 ###
 
-Because every `pair_id` contains exactly one treated and one control classroom, `treatment` is orthogonal to `pair_id`: `paired_est` equals `unadj_est` (`8.30`, `8.36`, `0.33`, `3.71`) while absorbing school-level variation shrinks `paired_se` (`4.62` to `2.63` in Grade `1` and `2.70` to `1.94` in Grade `2`). Combining within-school pairing with `pre_test` adjustment achieves the smallest standard errors of all: `1.49`, `1.02`, `0.75`, and `0.58` points (`68%` smaller than `unadj_se` in Grade `1` and `Grade 4`).
+Each pair has one treated and one control classroom, so controlling for `pair_id` leaves the estimate unchanged but shrinks its standard error. Adding `pre_test` as well gives the smallest standard errors, up to 68% smaller than unadjusted.
 
-### Exercise 9
+### Exercise 10
 
-Assemble a `16`-row comparison dataset `est_comp` (`4` grades × `4` estimators: `"Unadjusted"`, `"Gain Score"`, `"Pre-test ANCOVA"`, and `"Paired + Pre-test"`) containing `grade`, `estimator`, `estimate`, `std.error`, `50%` confidence bounds (`q25`, `q75`), and `95%` confidence bounds (`conf.low`, `conf.high`), and print all `16` rows rounded to `2` decimal places. Render.
+Replace the code with `est_comp`, a table with one row for each `grade` and each of four estimators: unadjusted, gain score, adjusted for `pre_test`, and paired plus `pre_test`. Give each estimate with its standard error and its 50% and 95% confidence intervals. Print all 16 rows. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: pre-test-adjustment-gain-scores-and-paired-comparisons-9
+#| label: pre-test-adjustment-gain-scores-and-paired-comparisons-10
 #| echo: false
 learnr2::question(
-  "Assemble a 16-row comparison dataset est_comp (4 grades x 4 estimators: \"Unadjusted\", \"Gain Score\", \"Pre-test ANCOVA\", and \"Paired + Pre-test\") containing grade, estimator, estimate, std.error, 50% confidence bounds (q25, q75), and 95% confidence bounds (conf.low, conf.high), and print all 16 rows rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code with est_comp, a table with one row for each grade and each of four estimators: unadjusted, gain score, adjusted for pre_test, and paired plus pre_test. Give each estimate with its standard error and its 50% and 95% confidence intervals. Print all 16 rows. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -501,7 +526,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: pre-test-adjustment-gain-scores-and-paired-comparisons-9-answer
+#| label: pre-test-adjustment-gain-scores-and-paired-comparisons-10-answer
 #| echo: true
 est_comp <- electric |>
   arrange(grade) |>
@@ -540,45 +565,11 @@ est_comp |>
 
 ###
 
-Under `"Unadjusted"`, the `95%` intervals cross or touch zero in three of four grades (`[-1.04, 17.6]` in Grade `1`, `[-4.43, 5.10]` in Grade `3`, and `[0.00, 7.42]` in Grade `4`), leaving noisy uncertainty about whether the broadcast helped outside Grade `2`. Under `"Pre-test ANCOVA"` and `"Paired + Pre-test"`, every `95%` interval sits strictly above zero (`[5.62, 11.8]`, `[1.63, 5.78]`, `[0.53, 3.66]`, and `[0.14, 2.57]` for `"Paired + Pre-test"`).
-
-### Exercise 10
-
-Replace the print step in that chunk with a rough four-panel plot (`grade` facets) displaying the point estimate and `95%` confidence interval (`conf.low` to `conf.high`) for each `estimator` in `est_comp`, alongside a dashed vertical zero line. Render.
-
-Take a screenshot of the plot in your rendered page and paste it below.
-
-```{r}
-#| label: pre-test-adjustment-gain-scores-and-paired-comparisons-10
-#| echo: false
-learnr2::question(
-  "Replace the print step in that chunk with a rough four-panel plot (grade facets) displaying the point estimate and 95% confidence interval (conf.low to conf.high) for each estimator in est_comp, alongside a dashed vertical zero line. Render. Take a screenshot of the plot in your rendered page and paste it below.",
-  type = "reflection",
-  allow_image = TRUE,
-  allow_text = FALSE,
-  show_text = FALSE
-)
-```
-
-###
-
-```{r}
-#| label: pre-test-adjustment-gain-scores-and-paired-comparisons-10-answer
-#| echo: true
-#| fig-alt: "Four-panel horizontal interval chart across Grades 1 to 4 comparing Unadjusted, Gain Score, Pre-test ANCOVA, and Paired + Pre-test treatment effect estimates and 95% intervals against a dashed zero line. Intervals narrow markedly when moving from Unadjusted to Pre-test ANCOVA and Paired + Pre-test in every grade."
-ggplot(est_comp, aes(x = estimate, y = estimator)) +
-  geom_vline(xintercept = 0, linetype = "dashed") +
-  geom_pointrange(aes(xmin = conf.low, xmax = conf.high)) +
-  facet_wrap(~ grade)
-```
-
-###
-
-Graphing all `16` intervals on a shared horizontal scale makes two patterns immediate at a glance: precision tightens dramatically once `pre_test` and `pair_id` enter the regression, and estimated gains step down steadily from Grade `1` (`~8.7` points) to Grade `4` (`~1.4` points).
+Unadjusted, the 95% intervals reach zero in three of the four grades. With `pre_test` in the model, every interval sits above zero.
 
 ### Exercise 11
 
-Polish that four-grade estimator comparison into a publication-ready coefficient plot. Order the y-axis from `"Unadjusted"` at the top down through `"Gain Score"`, `"Pre-test ANCOVA"`, and `"Paired + Pre-test"` at the bottom, draw both thin `95%` intervals and thick `50%` intervals (`q25` to `q75`) around each point estimate, label facets `"Grade 1"` through `"Grade 4"`, format x-axis tick labels with `" pts"` suffixes, apply a minimal theme without a redundant legend, and add a declarative title, a takeaway subtitle citing the `68%` standard-error reduction, an informative x-axis label, and a source caption. Render.
+Replace the printing of `est_comp` with a plot of each estimate and its 95% interval, one panel for each `grade`, with a dashed line at zero. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -586,7 +577,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: pre-test-adjustment-gain-scores-and-paired-comparisons-11
 #| echo: false
 learnr2::question(
-  "Polish that four-grade estimator comparison into a publication-ready coefficient plot. Order the y-axis from \"Unadjusted\" at the top down through \"Gain Score\", \"Pre-test ANCOVA\", and \"Paired + Pre-test\" at the bottom, draw both thin 95% intervals and thick 50% intervals (q25 to q75) around each point estimate, label facets \"Grade 1\" through \"Grade 4\", format x-axis tick labels with \" pts\" suffixes, apply a minimal theme without a redundant legend, and add a declarative title, a takeaway subtitle citing the 68% standard-error reduction, an informative x-axis label, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace the printing of est_comp with a plot of each estimate and its 95% interval, one panel for each grade, with a dashed line at zero. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -598,6 +589,40 @@ learnr2::question(
 
 ```{r}
 #| label: pre-test-adjustment-gain-scores-and-paired-comparisons-11-answer
+#| echo: true
+#| fig-alt: "Four-panel horizontal interval chart across Grades 1 to 4 comparing Unadjusted, Gain Score, Pre-test ANCOVA, and Paired + Pre-test treatment effect estimates and 95% intervals against a dashed zero line. Intervals narrow markedly when moving from Unadjusted to Pre-test ANCOVA and Paired + Pre-test in every grade."
+ggplot(est_comp, aes(x = estimate, y = estimator)) +
+  geom_vline(xintercept = 0, linetype = "dashed") +
+  geom_pointrange(aes(xmin = conf.low, xmax = conf.high)) +
+  facet_wrap(~ grade)
+```
+
+###
+
+The intervals tighten sharply once `pre_test` and `pair_id` enter the model. The estimated effect also falls from about 8.7 points in Grade 1 to about 1.4 in Grade 4.
+
+### Exercise 12
+
+Improve the plot. Put the unadjusted estimator at the top, add thick 50% intervals inside the thin 95% ones, color by estimator without a legend, label the panels by grade, and show the x-axis in points. Add a title, a subtitle that states the main finding, axis labels, and a caption. Give it a minimal theme. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: pre-test-adjustment-gain-scores-and-paired-comparisons-12
+#| echo: false
+learnr2::question(
+  "Improve the plot. Put the unadjusted estimator at the top, add thick 50% intervals inside the thin 95% ones, color by estimator without a legend, label the panels by grade, and show the x-axis in points. Add a title, a subtitle that states the main finding, axis labels, and a caption. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: pre-test-adjustment-gain-scores-and-paired-comparisons-12-answer
 #| echo: true
 #| fig-alt: "Four-panel forest plot across Grades 1 to 4 showing point estimates, thick 50% intervals, and thin 95% intervals for Unadjusted, Gain Score, Pre-test ANCOVA, and Paired + Pre-test models relative to 0 pts. Adjusting for fall pre-test and school pairs narrows intervals by up to 68% and places all four grades' 95% intervals above zero, tapering from +8.73 pts in Grade 1 to +1.36 pts in Grade 4."
 est_order <- c("Unadjusted", "Gain Score", "Pre-test ANCOVA", "Paired + Pre-test")
@@ -627,9 +652,34 @@ est_comp |>
 
 ###
 
-Layering `50%` and `95%` uncertainty intervals prevents visual binary thresholding around `0 pts`: readers see both the core posterior-like concentration (`[7.71, 9.76]` in Grade `1` and `[0.96, 1.76]` in Grade `4` under `"Paired + Pre-test"`) and the full `95%` range.
+Showing 50% and 95% intervals together keeps readers from judging an effect only by whether its interval crosses zero. In Grade 1, the 50% interval of the paired model runs from 7.71 to 9.76.
 
-### Exercise 12
+### Exercise 13
+
+Describe what this graphic shows.
+
+```{r}
+#| label: pre-test-adjustment-gain-scores-and-paired-comparisons-13
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The graphic shows the estimated effect of the show on reading in each grade, from four models. Adjusting for the pre-test and the school pairs makes the intervals much narrower, and all of those intervals are above zero. The effect is largest in Grade 1 and smallest in Grade 4.
+
+###
+
+Grade 4 classes start near the test's ceiling of about 120, which leaves them little room to improve. A small average effect there can hide larger gains for weaker classes.
+
+### Exercise 14
 
 Commit `analysis.qmd` with the message below, and push.
 
@@ -640,7 +690,7 @@ Compare pre-test ANCOVA, gain scores, and paired estimates
 In the bash Terminal, run `git log --oneline -3`. CP/CR.
 
 ```{r}
-#| label: pre-test-adjustment-gain-scores-and-paired-comparisons-12
+#| label: pre-test-adjustment-gain-scores-and-paired-comparisons-14
 #| echo: false
 learnr2::question(
   "Commit analysis.qmd with the message below, and push. Compare pre-test ANCOVA, gain scores, and paired estimates In the bash Terminal, run git log --oneline -3. CP/CR.",
@@ -659,15 +709,15 @@ b4e91c2 (HEAD -> main, origin/main) Compare pre-test ANCOVA, gain scores, and pa
 
 ###
 
-Up to this point, our adjusted models forced parallel `pre_test` lines for treated and control classrooms within each grade. Allowing non-parallel slopes lets us test whether struggling readers benefited more than advanced classes—while avoiding the trap of conditioning on non-randomized or post-treatment variables.
+Every model so far assumes that the effect is the same for all classrooms in a grade. An *interaction* between treatment and `pre_test` lets the effect differ for weaker and stronger classes.
 
 ## Treatment interactions, teacher choices, and post-treatment pitfalls
 
-Causal effects often vary across baseline preparation $x_i$, requiring treatment-by-covariate interactions $y_i = \alpha + \tau_1 z_i + \beta x_i + \tau_2 z_i x_i + \epsilon_i$ and poststratification over a target population's $x_i$ distribution. This section fits treatment-by-pre-test interactions across Grades `1`–`4`, examines why `supp` (supplement versus replacement) reflects teacher choice rather than randomization, and demonstrates how conditioning on post-treatment mediators reverses positive causal effects.
+An effect can vary with a pre-treatment variable, which a regression captures with an interaction. This section also shows why adjusting for a variable that teachers chose, or one that treatment changed, does not give a causal estimate.
 
 ### Exercise 1
 
-Add a new working chunk to `analysis.qmd` that fits least-squares interaction models (`post_test` on `treatment`, `pre_test`, and their interaction) across Grades `1`–`4` both with raw `pre_test` and with grade-centered `pre_test - mean(pre_test)`. Print `grade`, `min_pre`, `max_pre`, `raw_trt`, `raw_trt_se`, `cen_trt`, `cen_trt_se`, `inter_slope`, and `inter_se`, rounded to `2` decimal places. Render.
+Start a new chunk that, for each `grade`, regresses `post_test` on `treatment`, `pre_test`, and their interaction, once with `pre_test` as it is and once centered at its grade mean. Show the treatment estimates from both, the interaction, and the range of `pre_test`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -675,7 +725,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: treatment-interactions-teacher-choices-and-post-treatment-pitfalls-1
 #| echo: false
 learnr2::question(
-  "Add a new working chunk to analysis.qmd that fits least-squares interaction models (post_test on treatment, pre_test, and their interaction) across Grades 1-4 both with raw pre_test and with grade-centered pre_test - mean(pre_test). Print grade, min_pre, max_pre, raw_trt, raw_trt_se, cen_trt, cen_trt_se, inter_slope, and inter_se, rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Start a new chunk that, for each grade, regresses post_test on treatment, pre_test, and their interaction, once with pre_test as it is and once centered at its grade mean. Show the treatment estimates from both, the interaction, and the range of pre_test. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -713,11 +763,11 @@ electric |>
 
 ###
 
-Without centering, `raw_trt` evaluates $\tau_1 + \tau_2 x$ at `pre_test = 0`—far below observed `min_pre` (`78.4` in Grade `4`)—producing an uninterpretable `17.4` (`raw_trt_se = 9.60`) in Grade `4` and `-0.72` (`7.46`) in Grade `3`. Subtracting each grade's mean `pre_test` leaves `inter_slope` unchanged (`-0.50`, `0.01`, `0.03`, `-0.15`) while anchoring `cen_trt` at the sample-average effect (`8.79`, `4.26`, `1.91`, `1.80` with tight `cen_trt_se` of `2.64`, `1.37`, `0.79`, `0.67`).
+Without centering, the treatment coefficient is the effect at a `pre_test` of 0, far below any real class. Centering makes it the effect for an average class, such as 1.80 in Grade 4, and leaves the interaction unchanged.
 
 ### Exercise 2
 
-Fit a Bayesian interaction regression on Grade `4` classrooms to propagate joint posterior uncertainty in the conditional treatment effect $\tau(x) = \tau_1 + \tau_2 x$. Replace the code in that chunk so it restricts `electric` to Grade `4` as `elec_g4`, fits `fit_g4_inter` (`post_test` on `treatment`, `pre_test`, and their interaction) with **rstanarm** using `2` chains, `1,000` iterations, `refresh = 0`, and `seed = 1`, and prints `fit_g4_inter` to `2` decimal places. Render.
+Replace the code in that chunk with `fit_g4_inter`, a Bayesian regression of `post_test` on `treatment`, `pre_test`, and their interaction, fit with **rstanarm** and a seed of 1 on the Grade 4 classrooms, `elec_g4`. Print it. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -725,7 +775,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: treatment-interactions-teacher-choices-and-post-treatment-pitfalls-2
 #| echo: false
 learnr2::question(
-  "Fit a Bayesian interaction regression on Grade 4 classrooms to propagate joint posterior uncertainty in the conditional treatment effect tau(x) = tau_1 + tau_2 * x. Replace the code in that chunk so it restricts electric to Grade 4 as elec_g4, fits fit_g4_inter (post_test on treatment, pre_test, and their interaction) with rstanarm using 2 chains, 1,000 iterations, refresh = 0, and seed = 1, and prints fit_g4_inter to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk with fit_g4_inter, a Bayesian regression of post_test on treatment, pre_test, and their interaction, fit with rstanarm and a seed of 1 on the Grade 4 classrooms, elec_g4. Print it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -752,11 +802,11 @@ print(fit_g4_inter, digits = 2)
 
 ###
 
-Weakly informative default priors gently regularize the uncentered Grade `4` `treatment` intercept from `17.4` (`SE = 9.60`) to `14.61` (`MAD_SD = 9.40`) and the `treatment:pre_test` slope from `-0.15` (`0.09`) to `-0.12` (`MAD_SD = 0.09`), with residual `sigma = 2.16` (`MAD_SD = 0.25`). Reading `14.61` or `-0.12` in isolation is misleading because their posterior draws are strongly negatively correlated across `pre_test` values between `78.4` and `120.`.
+The default priors pull the uncentered treatment coefficient only a little, from 17.4 to 14.61. Its draws are strongly correlated with those of the interaction, so reading either coefficient alone is misleading.
 
 ### Exercise 3
 
-Remove the print line from the `fit_g4_inter` model chunk so `elec_g4` and `fit_g4_inter` remain stored silently, then add a single working chunk below it evaluating posterior draws of $\tau_1 + \tau_2 x$ across `pre_test = c(85, 95, 105, 115)`. Summarize `median_effect`, `mad_sd`, `90%` credible bounds (`q05`, `q95`), and `prob_positive` (the share of draws above `0`), rounded to `2` decimal places. Render.
+Stop printing `fit_g4_inter`. In a new chunk, use its posterior draws to find the treatment effect at `pre_test` values of 85, 95, 105, and 115, each with a 90% interval and the chance that it is positive. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -764,7 +814,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: treatment-interactions-teacher-choices-and-post-treatment-pitfalls-3
 #| echo: false
 learnr2::question(
-  "Remove the print line from the fit_g4_inter model chunk so elec_g4 and fit_g4_inter remain stored silently, then add a single working chunk below it evaluating posterior draws of tau_1 + tau_2 * x across pre_test = c(85, 95, 105, 115). Summarize median_effect, mad_sd, 90% credible bounds (q05, q95), and prob_positive (the share of draws above 0), rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Stop printing fit_g4_inter. In a new chunk, use its posterior draws to find the treatment effect at pre_test values of 85, 95, 105, and 115, each with a 90% interval and the chance that it is positive. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -792,11 +842,11 @@ tibble(pre_test = c(85, 95, 105, 115)) |>
 
 ###
 
-Across Grade `4` classrooms, `median_effect` declines from `4.29` points (`90%` interval `[1.01, 7.43]`, `98%` positive) at `pre_test = 85` to `1.87` (`[0.81, 2.95]`, `100%` positive) near the sample center `105`, and down to `0.68` (`[-0.96, 2.24]`, `76%` positive) at `pre_test = 115`. Distinguish two separate quantities here: `4.29` down to `0.68` is effect heterogeneity across `pre_test`, whereas `mad_sd` (`2.06` at `85` vs `0.70` at `105`) reflects estimation uncertainty around the line.
+The effect falls from 4.29 points at a `pre_test` of 85 to 0.68 at 115. That decline is variation in the effect across classes, while the width of each interval is our uncertainty about it.
 
 ### Exercise 4
 
-Poststratify those Grade `4` posterior conditional-effect draws across three populations: `"Grade 4 sample classrooms (mean = 105.6)"` (averaging $\tau_1 + \tau_2 x_i$ over all `42` rows of `elec_g4` on each posterior draw), `"Lower-scoring target district (mean = 90.0)"`, and `"Higher-scoring target district (mean = 112.0)"` (recalling that in a linear interaction model, the population average of $\tau_1 + \tau_2 x$ equals $\tau_1 + \tau_2 \mu_x$). Replace the code in the working chunk to print `population`, `median_ate`, `mad_sd`, `q05`, and `q95` rounded to `2` decimal places. Render.
+Replace the code to average the Grade 4 effect over three populations: the 42 sample classrooms, a district with a mean `pre_test` of 90, and a district with a mean of 112. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -804,7 +854,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: treatment-interactions-teacher-choices-and-post-treatment-pitfalls-4
 #| echo: false
 learnr2::question(
-  "Poststratify those Grade 4 posterior conditional-effect draws across three populations: \"Grade 4 sample classrooms (mean = 105.6)\" (averaging tau_1 + tau_2 * x_i over all 42 rows of elec_g4 on each posterior draw), \"Lower-scoring target district (mean = 90.0)\", and \"Higher-scoring target district (mean = 112.0)\" (recalling that in a linear interaction model, the population average of tau_1 + tau_2 * x equals tau_1 + tau_2 * mu_x). Replace the code in the working chunk to print population, median_ate, mad_sd, q05, and q95 rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to average the Grade 4 effect over three populations: the 42 sample classrooms, a district with a mean pre_test of 90, and a district with a mean of 112. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -846,11 +896,11 @@ tibble(
 
 ###
 
-Averaging $\tau_1 + \tau_2 x_i$ over the `42` experimental classrooms yields `median_ate = 1.79` (`mad_sd = 0.68`, `90%` interval `[0.69, 2.87]`), matching constant-effect ANCOVA (`1.70`, `SE = 0.69`). When extrapolating externally via poststratification, a district whose fourth-graders enter at `90.0` expects more than triple the average gain (`3.69`, `[1.16, 6.15]`) of an affluent district already near the test ceiling at `112.0` (`1.04`, `[-0.35, 2.34]`).
+Averaged over the sample classrooms, the effect is 1.79, close to the model without an interaction. Poststratifying shows that the weaker district would expect more than three times the gain of the stronger one.
 
 ### Exercise 5
 
-Inspect the implementation indicator `supp` (`1` when a teacher used *The Electric Company* to supplement regular reading instruction, `0` when it replaced regular reading instruction). Replace the code in the working chunk to classify every row of `electric` into `"Control (supp is NA)"` (`treatment == 0`), `"Treated: Replace reading"` (`supp == 0`), or `"Treated: Supplement reading"` (`supp == 1`), and summarize `n_classes`, `mean_pre`, and `mean_post` by `grade` and `mode` (ordered by `grade` and `mode`, rounded to `2` decimal places). Render.
+Replace the code to sort classrooms into three groups: control, treated with the show replacing reading lessons (`supp` of 0), and treated with the show added to them (`supp` of 1). For each `grade` and group, show the number of classrooms and mean `pre_test` and `post_test`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -858,7 +908,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: treatment-interactions-teacher-choices-and-post-treatment-pitfalls-5
 #| echo: false
 learnr2::question(
-  "Inspect the implementation indicator supp (1 when a teacher used The Electric Company to supplement regular reading instruction, 0 when it replaced regular reading instruction). Replace the code in the working chunk to classify every row of electric into \"Control (supp is NA)\" (treatment == 0), \"Treated: Replace reading\" (supp == 0), or \"Treated: Supplement reading\" (supp == 1), and summarize n_classes, mean_pre, and mean_post by grade and mode (ordered by grade and mode, rounded to 2 decimal places). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to sort classrooms into three groups: control, treated with the show replacing reading lessons (supp of 0), and treated with the show added to them (supp of 1). For each grade and group, show the number of classrooms and mean pre_test and post_test. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -889,11 +939,11 @@ electric |>
 
 ###
 
-`supp` is missing (`NA`) across all `96` control classrooms (`21 + 34 + 20 + 21`) because control classes never watched the broadcast and therefore could neither supplement nor replace reading instruction with it. Within the `96` treated classrooms (`treatment == 1`), `61` teachers chose to show the series as a supplement (`14`, `20`, `15`, `12` across Grades `1`–`4`) while `35` used it as a replacement (`7`, `14`, `5`, `9`).
+`supp` is missing for all 96 control classrooms, since they never showed the series. Among the treated classrooms, teachers chose to add it to reading lessons in 61 and to use it in place of them in 35.
 
 ### Exercise 6
 
-Restrict `electric` to treated classrooms (`treatment == 1`) and compare unadjusted (`post_test` on `supp`) versus pre-test-adjusted (`post_test` on `supp` and `pre_test`) differences between supplement and replacement classrooms across Grades `1`–`4`. Replace the code in the working chunk to display `grade`, `n_treated`, `delta_pre` (mean `pre_test` for `supp == 1` minus `supp == 0`), `unadj_est`, `unadj_se`, `adj_est`, and `adj_se`, rounded to `2` decimal places. Render.
+Replace the code to compare supplement and replacement classrooms, among treated classrooms in each `grade`, with and without adjusting for `pre_test`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -901,7 +951,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: treatment-interactions-teacher-choices-and-post-treatment-pitfalls-6
 #| echo: false
 learnr2::question(
-  "Restrict electric to treated classrooms (treatment == 1) and compare unadjusted (post_test on supp) versus pre-test-adjusted (post_test on supp and pre_test) differences between supplement and replacement classrooms across Grades 1-4. Replace the code in the working chunk to display grade, n_treated, delta_pre (mean pre_test for supp == 1 minus supp == 0), unadj_est, unadj_se, adj_est, and adj_se, rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code to compare supplement and replacement classrooms, among treated classrooms in each grade, with and without adjusting for pre_test. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -935,11 +985,11 @@ electric |>
 
 ###
 
-Adjusting for `pre_test` substantially alters the raw `supp` differences—pulling `11.1` down to `5.92` (`adj_se = 4.44`) in Grade `1` and `-5.19` up to `-1.30` (`adj_se = 1.51`) in Grade `3`, where teachers in weaker-reading classrooms (`delta_pre = -5.68`) opted to supplement. Because teachers—not a coin flip—chose `supp`, even `adj_est` (`4.69`, `SE = 1.83` in Grade `2` vs `-0.32`, `SE = 1.17` in Grade `4`) remains an observational comparison susceptible to unmeasured teacher enthusiasm or instructional time, just like comparing non-randomized \$3 gift versus cash conditions across separate survey incentive experiments.
+Adjusting for `pre_test` changes the `supp` estimates a lot, from 11.1 to 5.92 in Grade 1. Teachers, not a coin flip, chose `supp`, so even the adjusted estimates are observational comparisons, open to differences such as teacher enthusiasm.
 
 ### Exercise 7
 
-Now test why you must never adjust directly for a post-treatment intermediate variable affected by treatment. Replace the code in the working chunk (setting `set.seed(1)`) to simulate `1,000` families in a randomized early-childhood trial (`x ~ Normal(0, 1)` pre-treatment covariate, `u ~ Normal(0, 1)` unmeasured baseline parenting skill, independent `treatment` indicator with probability `0.5`), where post-treatment parenting quality is `q = 0.30 + 0.20 * treatment + 0.15 * x + 0.25 * u + Normal(0, 0.10)` and child cognitive score is `y = 70 + 5.0 * treatment + 25.0 * q + 4.0 * x + 8.0 * u + Normal(0, 3.0)` (true total treatment effect `5.0 + 25.0 * 0.20 = 10.0` points). Compare the `treatment` coefficient (`estimate`, `std.error`, `conf.low`, `conf.high`) across `"Unadjusted"` (`y` on `treatment`), `"Pre-treatment adjusted"` (`y` on `treatment` and `x`), and `"Post-treatment adjusted"` (`y` on `treatment`, `x`, and `q`), rounded to `2` decimal places. Render.
+Replace the code so that, with a seed of 1, it simulates a randomized trial of 1,000 families in which treatment raises parenting quality `q`, and `q` raises the child's score `y`, for a total effect of 10 points. Compare the `treatment` estimate with no adjustment, adjusting for pre-treatment `x`, and adjusting for both `x` and `q`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -947,7 +997,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: treatment-interactions-teacher-choices-and-post-treatment-pitfalls-7
 #| echo: false
 learnr2::question(
-  "Now test why you must never adjust directly for a post-treatment intermediate variable affected by treatment. Replace the code in the working chunk (setting set.seed(1)) to simulate 1,000 families in a randomized early-childhood trial (x ~ Normal(0, 1) pre-treatment covariate, u ~ Normal(0, 1) unmeasured baseline parenting skill, independent treatment indicator with probability 0.5), where post-treatment parenting quality is q = 0.30 + 0.20 * treatment + 0.15 * x + 0.25 * u + Normal(0, 0.10) and child cognitive score is y = 70 + 5.0 * treatment + 25.0 * q + 4.0 * x + 8.0 * u + Normal(0, 3.0) (true total treatment effect 5.0 + 25.0 * 0.20 = 10.0 points). Compare the treatment coefficient (estimate, std.error, conf.low, conf.high) across \"Unadjusted\" (y on treatment), \"Pre-treatment adjusted\" (y on treatment and x), and \"Post-treatment adjusted\" (y on treatment, x, and q), rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code so that, with a seed of 1, it simulates a randomized trial of 1,000 families in which treatment raises parenting quality q, and q raises the child's score y, for a total effect of 10 points. Compare the treatment estimate with no adjustment, adjusting for pre-treatment x, and adjusting for both x and q. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -986,16 +1036,17 @@ bind_rows(
 
 ###
 
-Both `"Unadjusted"` (`9.30`, `SE = 1.10`) and `"Pre-treatment adjusted"` (`8.75`, `SE = 0.98`) recover the `+10.0` total effect within sampling variability, with pre-treatment `x` trimming the standard error cleanly. Conditioning on post-treatment `q` collapses the `treatment` estimate to `-0.64` (`95%` CI `[-1.18, -0.10]`), missing even the `+5.0` direct path because two families with identical observed `q` have systematically lower latent skill `u` when `treatment == 1` than when `treatment == 0`.
+Without adjusting for `q`, both estimates are near the true 10 points. Adjusting for `q`, which treatment changes, drops the estimate to -0.64, because treated and control families with the same `q` differ in an unmeasured parenting skill, `u`.
 
 ### Exercise 8
 
-Demonstrate that same post-treatment distortion using deterministic principal strata (`500` control and `500` treated families across three latent parenting types):
-1. `"Never improves parenting"` (`10%` of families): `high_parenting` is `0` under both control and treatment, and `child_score` rises from `60` to `70` (`+10`).
-2. `"Improves parenting if treated"` (`70%` of families): `high_parenting` rises from `0` under control to `1` under treatment, and `child_score` rises from `65` to `80` (`+15`).
-3. `"Always strong parenting"` (`20%` of families): `high_parenting` is `1` under both control and treatment, and `child_score` rises from `90` to `100` (`+10`).
+Replace the code with `trial_med`, 500 control and 500 treated families of three types:
 
-Replace the code in the working chunk to construct this `1,000`-row dataset `trial_med` and compare the `treatment` estimate and `std.error` across `"Unadjusted (total causal effect)"`, `"Adjusted for observed parenting"`, and `"Adjusted for latent principal stratum"`, rounded to `2` decimal places. Render.
+1. Never improves parenting, 10% of families: `high_parenting` is 0 in both arms, and `child_score` is 60 in control and 70 if treated.
+2. Improves parenting if treated, 70%: `high_parenting` is 0 in control and 1 if treated, and `child_score` is 65 and 80.
+3. Always strong parenting, 20%: `high_parenting` is 1 in both arms, and `child_score` is 90 and 100.
+
+Compare the `treatment` estimate with no adjustment, adjusting for `high_parenting`, and adjusting for the family type. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1003,7 +1054,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: treatment-interactions-teacher-choices-and-post-treatment-pitfalls-8
 #| echo: false
 learnr2::question(
-  "Demonstrate that same post-treatment distortion using deterministic principal strata (500 control and 500 treated families across three latent parenting types): 1) \"Never improves parenting\" (10% of families: high_parenting 0 -> 0, child_score 60 -> 70), 2) \"Improves parenting if treated\" (70% of families: high_parenting 0 -> 1, child_score 65 -> 80), and 3) \"Always strong parenting\" (20% of families: high_parenting 1 -> 1, child_score 90 -> 100). Replace the code in the working chunk to construct this 1,000-row dataset trial_med and compare the treatment estimate and std.error across \"Unadjusted (total causal effect)\", \"Adjusted for observed parenting\", and \"Adjusted for latent principal stratum\", rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code with trial_med, 500 control and 500 treated families of three types: 1) Never improves parenting, 10% of families: high_parenting is 0 in both arms, and child_score is 60 in control and 70 if treated. 2) Improves parenting if treated, 70%: high_parenting is 0 in control and 1 if treated, and child_score is 65 and 80. 3) Always strong parenting, 20%: high_parenting is 1 in both arms, and child_score is 90 and 100. Compare the treatment estimate with no adjustment, adjusting for high_parenting, and adjusting for the family type. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1051,11 +1102,11 @@ bind_rows(
 
 ###
 
-Every single child in `trial_med` gains `+10` or `+15` points from the intervention, giving an exact population average causal effect of `0.10 * 10 + 0.70 * 15 + 0.20 * 10 = 13.5` points (`SE = 0.61` unadjusted, or `0.07` if latent `stratum` were somehow known). Yet adding observed post-treatment `high_parenting` flips the `treatment` coefficient to `-1.62` (`SE = 0.53`), falsely implying that the program harms children!
+Every child gains 10 or 15 points from the program, an average of 13.5. Yet adjusting for `high_parenting`, which the program changes, gives -1.62, as if the program harmed children.
 
 ### Exercise 9
 
-Uncover the exact subgroup mismatch behind that `-1.62` estimate by summarizing `n_families`, `mean_score`, `pct_always_strong`, and `pct_never_improves` grouped by `high_parenting` and `treatment` in `trial_med` (keeping `trial_med` defined at the top of the working chunk and rounding numeric columns except counts to `2` decimal places). Render.
+Keep `trial_med` at the top of the chunk, and replace the comparison with a table for each combination of `high_parenting` and `treatment`. Show the number of families, their mean score, and the percentage who are always strong and who never improve. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1063,7 +1114,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: treatment-interactions-teacher-choices-and-post-treatment-pitfalls-9
 #| echo: false
 learnr2::question(
-  "Uncover the exact subgroup mismatch behind that -1.62 estimate by summarizing n_families, mean_score, pct_always_strong, and pct_never_improves grouped by high_parenting and treatment in trial_med (keeping trial_med defined at the top of the working chunk and rounding numeric columns except counts to 2 decimal places). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Keep trial_med at the top of the chunk, and replace the comparison with a table for each combination of high_parenting and treatment. Show the number of families, their mean score, and the percentage who are always strong and who never improve. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1110,11 +1161,11 @@ trial_med |>
 
 ###
 
-Among families observed with `high_parenting == 1`, all `100` control families (`100%`) come from `"Always strong parenting"` (`mean_score = 90`), whereas `350` of the `450` treated families moved up from the middle stratum (`pct_always_strong = 22.2%`, pulling `mean_score` down to `84.4`). Conditioning on an outcome of treatment destroys randomized balance by comparing elite control families against newly improved treated families.
+All 100 control families with strong parenting are the always-strong type, while most treated families with strong parenting were improved by the program. Adjusting for a result of treatment compares these unlike groups.
 
 ### Exercise 10
 
-Return to `electric` to summarize how predicted causal effects vary across the interquartile range of `pre_test` within each grade `1`–`4` before graphing the interaction lines. Replace the code in the working chunk to compute each grade's `25th` and `75th` `pre_test` percentiles (`q25_pre`, `q75_pre`) and the least-squares interaction model's implied treatment effect at both quartiles (`eff_q25`, `eff_q75`, and `eff_change = eff_q75 - eff_q25`), rounded to `2` decimal places. Render.
+Return to `electric`. Replace the code with the effect implied by each grade's interaction model at the 25th and 75th percentiles of `pre_test`, and the change between them. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1122,7 +1173,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: treatment-interactions-teacher-choices-and-post-treatment-pitfalls-10
 #| echo: false
 learnr2::question(
-  "Return to electric to summarize how predicted causal effects vary across the interquartile range of pre_test within each grade 1-4 before graphing the interaction lines. Replace the code in the working chunk to compute each grade's 25th and 75th pre_test percentiles (q25_pre, q75_pre) and the least-squares interaction model's implied treatment effect at both quartiles (eff_q25, eff_q75, and eff_change = eff_q75 - eff_q25), rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Return to electric. Replace the code with the effect implied by each grade's interaction model at the 25th and 75th percentiles of pre_test, and the change between them. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1156,11 +1207,11 @@ electric |>
 
 ###
 
-In Grades `2` and `3`, treatment and control lines stay nearly parallel across the interquartile range (`eff_q25` vs `eff_q75` of `4.23` vs `4.30` in Grade `2` and `1.79` vs `2.08` in Grade `3`). In Grade `4`, moving across a `6.5`-point interquartile span (`104.` to `111.`) cuts the implied treatment gain nearly in half from `2.03` down to `1.07` (`eff_change = -0.96`).
+In Grades 2 and 3, the effect barely changes across the middle half of classes. In Grade 4, it falls by nearly half, from 2.03 to 1.07 points.
 
 ### Exercise 11
 
-Replace the code in the working chunk with a rough four-panel scatterplot (`grade` facets with free x-axis scales so Grade `1`'s `8.8`–`20.1` subtest is not compressed) plotting `post_test` against `pre_test` colored by `"Control"` versus `"Treated"` and overlaid with separate linear regression lines (without confidence ribbons) for each group. Render.
+Replace the code with a scatterplot of `post_test` against `pre_test`, one panel for each `grade` with its own x-axis, colored by control and treated. Add a straight regression line for each group, with no confidence bands. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -1168,7 +1219,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: treatment-interactions-teacher-choices-and-post-treatment-pitfalls-11
 #| echo: false
 learnr2::question(
-  "Replace the code in the working chunk with a rough four-panel scatterplot (grade facets with free x-axis scales so Grade 1's 8.8-20.1 subtest is not compressed) plotting post_test against pre_test colored by \"Control\" versus \"Treated\" and overlaid with separate linear regression lines (without confidence ribbons) for each group. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace the code with a scatterplot of post_test against pre_test, one panel for each grade with its own x-axis, colored by control and treated. Add a straight regression line for each group, with no confidence bands. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1192,11 +1243,11 @@ electric |>
 
 ###
 
-Allowing separate x-axis scales per facet reveals how tightly spring reading scores track fall preparation inside every single grade—the exact geometric reason pre-test adjustment cut standard errors in half—while exposing the Grade `4` convergence as top classes approach `120`.
+Spring scores track fall scores closely in every grade, which is why adjusting for `pre_test` cut the standard errors. In Grade 4, the two lines meet as classes approach 120.
 
 ### Exercise 12
 
-Polish that four-grade interaction graphic into a publication-ready display. Label the groups `"Control Curriculum"` and `"Viewed Electric Company"` and the facets `"Grade 1"` through `"Grade 4"` (keeping free x-axis scales), include `95%` linear confidence ribbons alongside the classroom points, format both axes with `" pts"` suffixes, apply a minimal theme, and add a declarative title, a takeaway subtitle citing the `+8.8`-point Grade `1` and `+4.3`-point Grade `2` lifts plus the Grade `4` convergence near `120 pts`, readable axis and legend titles, and a source caption. Render.
+Improve the plot. Name the groups, label the panels by grade, add 95% confidence bands, and show both axes in points. Add a title, a subtitle that states the main finding, axis labels, and a caption. Give it a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -1204,7 +1255,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: treatment-interactions-teacher-choices-and-post-treatment-pitfalls-12
 #| echo: false
 learnr2::question(
-  "Polish that four-grade interaction graphic into a publication-ready display. Label the groups \"Control Curriculum\" and \"Viewed Electric Company\" and the facets \"Grade 1\" through \"Grade 4\" (keeping free x-axis scales), include 95% linear confidence ribbons alongside the classroom points, format both axes with \" pts\" suffixes, apply a minimal theme, and add a declarative title, a takeaway subtitle citing the +8.8-point Grade 1 and +4.3-point Grade 2 lifts plus the Grade 4 convergence near 120 pts, readable axis and legend titles, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Name the groups, label the panels by grade, add 95% confidence bands, and show both axes in points. Add a title, a subtitle that states the main finding, axis labels, and a caption. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1243,13 +1294,38 @@ electric |>
 
 ###
 
-Seeing all four grades' data points, slopes, and `95%` ribbons together guards against two classic causal misreadings: ignoring `pre_test` wastes massive predictive precision, while reading multiple regression coefficients without distinguishing randomized `treatment` from teacher-chosen `supp` or post-treatment mediators mistakes observational selection for causal effects.
+Adjusting for a pre-test sharpens the estimate from an experiment. Adjusting for a variable chosen by teachers or changed by treatment can mislead.
+
+### Exercise 13
+
+Describe what this graphic shows.
+
+```{r}
+#| label: treatment-interactions-teacher-choices-and-post-treatment-pitfalls-13
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The graphic shows each classroom's spring reading score against its fall score, by grade, for treated and control classes. The treated line is about 8.8 points higher in Grade 1 and 4.3 in Grade 2. In Grade 4, the gap shrinks toward zero near the 120-point ceiling.
+
+###
+
+Lines that are not parallel show an interaction: the effect depends on the pre-test. In Grade 4, the show helped weaker classes more than strong ones.
 
 ## Summary
 
-This tutorial covered "Chapter 19: Causal Inference Using Regression on the Treatment Variable" from [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/) by [Andrew Gelman](https://sites.stat.columbia.edu/gelman/), Jennifer Hill, and Aki Vehtari. You have learned how pre-treatment covariate adjustment, gain scores, matched-pair blocking, and treatment-by-covariate interactions sharpen experimental causal estimates, and why conditioning on teacher-selected modes or post-treatment mediators breaks causal validity.
+This tutorial covered Chapter 19: Causal Inference Using Regression on the Treatment Variable from [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/) by [Andrew Gelman](https://sites.stat.columbia.edu/gelman/), Jennifer Hill, and Aki Vehtari. You learned how a pre-test, gain scores, and matched pairs sharpen an experiment's estimate, how an effect can vary with the pre-test, and why adjusting for teacher choices or post-treatment variables goes wrong.
 
-For further reading on covariate adjustment and post-treatment bias in randomized experiments, see Winston Lin's [*Agnostic Notes on Regression Adjustments to Experimental Data: Reexamining Freedman's Critiques*](https://doi.org/10.1214/12-AOAS583) in *The Annals of Applied Statistics* and Jacob Montgomery, Brendan Nyhan, and Michelle Torres's [*How Conditioning on Posttreatment Variables Can Ruin Your Experiment and What to Do about It*](https://doi.org/10.1111/ajps.12357) in *American Journal of Political Science*.
+For more, see Winston Lin's [*Agnostic Notes on Regression Adjustments to Experimental Data: Reexamining Freedman's Critiques*](https://doi.org/10.1214/12-AOAS583) in *The Annals of Applied Statistics* and Jacob Montgomery, Brendan Nyhan, and Michelle Torres's [*How Conditioning on Posttreatment Variables Can Ruin Your Experiment and What to Do about It*](https://doi.org/10.1111/ajps.12357) in *American Journal of Political Science*.
 
 ### Exercise 1
 
@@ -1273,7 +1349,7 @@ Your answer should look like `https://github.com/your-github-username/regression
 
 ###
 
-Your finished Quarto analysis pairs grade-by-grade precision comparisons (`68%` tighter standard errors from combining `pre_test` and `pair_id` blocking across `192` *Electric Company* classrooms) with Bayesian interaction poststratification (`+3.69` vs `+1.04` points across target districts) and principal-strata simulations exposing post-treatment mediator bias (`+13.5` reversed to `-1.62`).
+Your report shows how a pre-test and matched pairs cut standard errors by up to 68% in the *Electric Company* experiment. It also shows how adjusting for a post-treatment variable turned a 13.5-point gain into -1.62.
 
 ### Exercise 2
 
@@ -1301,7 +1377,7 @@ Your answer should look like `https://your-github-username.github.io/regression-
 
 ###
 
-The next tutorial, "Observational Studies with All Confounders Assumed to Be Measured," extends regression, matching, and propensity-score weighting to settings where treatment assignment was never randomized.
+A regression coefficient on treatment is a causal estimate only when treatment was randomized and every other predictor was measured before it. Otherwise, it compares groups that may differ in other ways.
 
 ## Your Answers
 

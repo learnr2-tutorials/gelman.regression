@@ -36,7 +36,7 @@ learnr2::student_info()
 
 ## Introduction
 
-This tutorial covers "Chapter 7: Linear Regression with a Single Predictor" from [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/) by Andrew Gelman, Jennifer Hill & Aki Vehtari. You will learn how to fit and interpret a single-predictor Bayesian linear regression, evaluate election point forecasts and victory probabilities with normal approximations and simulated draws, check interval coverage through fake-data simulation, and formulate two-group comparisons as binary indicator regressions.
+This tutorial covers "Chapter 7: Linear Regression with a Single Predictor" from [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/) by Andrew Gelman, Jennifer Hill & Aki Vehtari. You will learn to fit and interpret a regression with one predictor, to forecast an election along with its uncertainty, and to compare two groups with a regression on an indicator. Open this tutorial in Chrome or Edge, so that its voice questions work.
 
 ### Exercise 1
 
@@ -74,7 +74,7 @@ analysis_files
 
 ###
 
-A single-predictor linear model writes each continuous outcome $y_i$ as a baseline intercept plus a constant slope times one input $x_i$, accompanied by an unexplained residual disturbance. Even in this compact $y_i = a + b x_i + \epsilon_i$ setting, checking parameter uncertainty, residual spread, and generative assumptions establishes habits needed for larger regression specifications.
+A regression with one predictor writes each outcome as an intercept plus a slope times the predictor, plus an error: $y_i = a + b x_i + \epsilon_i$. Checking the uncertainty, the residual spread, and the assumptions of this simple model builds habits for larger ones.
 
 ### Exercise 2
 
@@ -104,7 +104,7 @@ library(scales)
 
 ###
 
-Loading **tidyverse** attaches **[readr](https://readr.tidyverse.org/)**, **[dplyr](https://dplyr.tidyverse.org/)**, **[purrr](https://purrr.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)** for reading CSV files, transforming tables, iterating across simulated datasets, and plotting fitted lines. Pairing `stan_glm()` from **rstanarm** with `tidy()` and `glance()` from **broom** lets you compare Bayesian posterior summaries directly against classical least-squares benchmarks.
+**rstanarm** fits Bayesian regressions, and **broom** turns classical fits into tidy tables, so the two are easy to compare. **scales** formats axes as percentages.
 
 ### Exercise 3
 
@@ -131,11 +131,11 @@ analysis.html  analysis.qmd  data
 
 ###
 
-Storing raw inputs inside `data/` separates external data files from rendered HTML artifacts and Quarto source code. Every script in `analysis.qmd` can then read from a predictable relative path on any machine.
+This tutorial's election data come from the political scientist Douglas Hibbs. He showed that income growth before an election explains much of the incumbent party's vote.
 
 ## Predicting presidential vote share from economic growth
 
-Political scientist Douglas Hibbs showed that pre-election real personal income growth alone explains much of the postwar variation in U.S. incumbent-party vote totals. Fitting a Bayesian linear model to `16` presidential contests (`1952`–`2012`) quantifies the baseline vote at stagnant growth, the gain per percentage point of income growth, forecast probabilities at `2%` growth, and small-sample interval coverage under simulated truth.
+This section regresses the incumbent party's vote share on income growth for 16 presidential elections, 1952 to 2012, and uses the fit to forecast an election.
 
 ### Exercise 1
 
@@ -162,11 +162,11 @@ hibbs.csv
 
 ###
 
-Each observation in `hibbs.csv` records one U.S. presidential race from `1952` through `2012`, measuring weighted inflation-adjusted personal income growth (`growth`, in percentage points) over the preceding term alongside the White House party's percentage of the two-party popular vote (`vote`). Third-party ballots are excluded so `50%` marks an exact two-party popular-vote tie.
+Each row is one presidential election. `growth` is the income growth over the previous term, in percentage points, and `vote` is the incumbent party's share of the two-party vote, so 50% is an exact tie.
 
 ### Exercise 2
 
-Add a new chunk to `analysis.qmd` that reads `data/hibbs.csv` without column-type messages, creates `matchup = paste(inc_party_candidate, "vs.", other_candidate)` and `vote_margin = vote - 50`, and prints all `16` races ordered from highest to lowest `growth` (`year`, `matchup`, `growth`, `vote`, `vote_margin`). Render.
+Add a new chunk that reads `data/hibbs.csv` and prints all 16 elections from highest to lowest `growth`, showing each matchup of candidates and the vote margin above or below 50%. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -174,7 +174,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: predicting-presidential-vote-share-from-economic-growth-2
 #| echo: false
 learnr2::question(
-  "Add a new chunk to analysis.qmd that reads data/hibbs.csv without column-type messages, creates matchup = paste(inc_party_candidate, \"vs.\", other_candidate) and vote_margin = vote - 50, and prints all 16 races ordered from highest to lowest growth (year, matchup, growth, vote, vote_margin). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Add a new chunk that reads data/hibbs.csv and prints all 16 elections from highest to lowest growth, showing each matchup of candidates and the vote margin above or below 50%. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -197,11 +197,11 @@ read_csv("data/hibbs.csv", show_col_types = FALSE) |>
 
 ###
 
-Booming income growth above `3.6%` accompanied landslide incumbent-party victories in `1964` (`61.3%`), `1984` (`59.2%`), and `1972` (`61.8%`), whereas negative `-0.39%` growth in `1980` left `Carter` at `44.7%`. The two glaring departures among strong-growth years occurred during unpopular wars in Korea (`1952`, `Stevenson` at `44.6%` despite `2.40%` growth) and Vietnam (`1968`, `Humphrey` at `49.6%` despite `3.02%` growth).
+High growth went with landslides, and negative growth in 1980 left Carter at 44.7%. The two big exceptions among high-growth years, 1952 and 1968, came during unpopular wars in Korea and Vietnam.
 
 ### Exercise 3
 
-Replace the code in that chunk to fit `vote ~ growth` on `data/hibbs.csv` with `stan_glm()` using `chains = 2`, `iter = 1000`, `refresh = 0`, and `seed = 1`, printing the fitted summary to `2` decimal places. Render.
+Regress `vote` on `growth` with **rstanarm**, using 2 chains of 1,000 iterations, a seed of 1, and no progress messages. Print the fit to 2 decimal places. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -209,7 +209,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: predicting-presidential-vote-share-from-economic-growth-3
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk to fit vote ~ growth on data/hibbs.csv with stan_glm() using chains = 2, iter = 1000, refresh = 0, and seed = 1, printing the fitted summary to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Regress vote on growth with rstanarm, using 2 chains of 1,000 iterations, a seed of 1, and no progress messages. Print the fit to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -233,11 +233,11 @@ stan_glm(
 
 ###
 
-The posterior medians define the fitted line $\widehat{\text{Vote}} = 46.20 + 3.05 \cdot \text{Growth}$: at `0%` income growth an incumbent party is projected to lose with `46.20%` (`MAD_SD = 1.67`), while each `+1%` of growth adds `3.05` percentage points (`MAD_SD = 0.71`, placing `0` more than four standard errors away). Residual `sigma` equals `3.85` percentage points (`MAD_SD = 0.77`), meaning roughly `68%` of elections land within `±3.85` points of the line, and suppressing the intercept via `vote ~ -1 + growth` would nonsensically force `0%` vote at `0%` growth.
+The fitted line is $\widehat{\text{Vote}} = 46.20 + 3.05 \cdot \text{Growth}$, so each point of income growth adds about 3 points of vote share. The residual standard deviation of 3.85 means that about two-thirds of elections land within 3.85 points of the line.
 
 ### Exercise 4
 
-Check whether an analyst fitting this relationship *before* the `2008` election would have reached nearly the same `2008` forecast (`growth = 0.10%`). Replace the code in that chunk to compare ordinary least-squares fits (`lm(vote ~ growth)`) on pre-2008 races (`year < 2008`) versus all `16` races (`1952`–`2012`), summarizing `n_elections`, `intercept`, `slope`, `resid_sd`, `pred_inc_2008` (at `0.10%` growth), and `pred_obama_2008` (`100 - pred_inc_2008`). Render.
+Compare least-squares fits on the elections before 2008 and on all 16: their coefficients, their residual standard deviations, and their forecasts for 2008, when growth was 0.1%. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -245,7 +245,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: predicting-presidential-vote-share-from-economic-growth-4
 #| echo: false
 learnr2::question(
-  "Check whether an analyst fitting this relationship before the 2008 election would have reached nearly the same 2008 forecast (growth = 0.10%). Replace the code in that chunk to compare ordinary least-squares fits (lm(vote ~ growth)) on pre-2008 races (year < 2008) versus all 16 races (1952-2012), summarizing n_elections, intercept, slope, resid_sd, pred_inc_2008 (at 0.10% growth), and pred_obama_2008 (100 - pred_inc_2008). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Compare least-squares fits on the elections before 2008 and on all 16: their coefficients, their residual standard deviations, and their forecasts for 2008, when growth was 0.1%. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -275,11 +275,11 @@ bind_rows(
 
 ###
 
-Estimated solely from the `14` elections through `2004` ($\widehat{\text{Vote}} = 45.8 + 3.17 \cdot \text{Growth}$), near-zero `0.10%` income growth ahead of `2008` projected `46.1%` for Republican nominee `McCain` and `53.9%` for Democratic challenger `Obama`. `McCain` ultimately captured `46.32%` of the two-party vote, leaving the full `16`-election slope (`3.06`) and `2008` projection (`46.6%` incumbent, `53.4%` challenger) virtually unchanged.
+The 14 elections through 2004 forecast 46.1% for McCain in 2008, and he won 46.32%. Adding the later elections barely changes the line.
 
 ### Exercise 5
 
-Ahead of the `2016` race between incumbent-party Democrat Hillary Clinton and Republican Donald Trump, weighted income growth stood near `2%`. Replace the code in that chunk to fit `stan_glm(vote ~ growth, ...)` (`chains = 2`, `iter = 1000`, `refresh = 0`, `seed = 1`) and use its posterior median coefficients, `sigma()`, and `pnorm()` to print a one-row forecast table at `growth_pct = 2` with `point_forecast`, `resid_sigma`, `low_68`, `high_68`, and `win_prob` (`vote > 50`). Render.
+Income growth before the 2016 election was about 2%. Use the Bayesian fit to forecast the incumbent party's vote at 2% growth as a normal distribution: show its center, its standard deviation, a 68% interval, and the probability of a vote above 50%. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -287,7 +287,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: predicting-presidential-vote-share-from-economic-growth-5
 #| echo: false
 learnr2::question(
-  "Ahead of the 2016 race between incumbent-party Democrat Hillary Clinton and Republican Donald Trump, weighted income growth stood near 2%. Replace the code in that chunk to fit stan_glm(vote ~ growth, ...) (chains = 2, iter = 1000, refresh = 0, seed = 1) and use its posterior median coefficients, sigma(), and pnorm() to print a one-row forecast table at growth_pct = 2 with point_forecast, resid_sigma, low_68, high_68, and win_prob (vote > 50). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Income growth before the 2016 election was about 2%. Use the Bayesian fit to forecast the incumbent party's vote at 2% growth as a normal distribution: show its center, its standard deviation, a 68% interval, and the probability of a vote above 50%. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -320,11 +320,11 @@ tibble(
 
 ###
 
-Plugging `growth = 2` into $\widehat{\text{Vote}} = 46.20 + 3.05 \cdot \text{Growth}$ centers the normal forecast distribution at `52.3%` with standard deviation `3.85` points (`68%` band `[48.5%, 56.2%]`). Modeling election-specific shocks as approximately normal—reflecting many small campaign, candidate, and international disturbances—places `1 - pnorm(50, 52.3, 3.85) = 0.726` (`72.6%`) of the probability mass above `50%`.
+The forecast centers at 52.3% with a standard deviation of 3.85, which puts a 72.6% chance on a vote above 50%. Treating the forecast as normal reflects the many small shocks of a campaign.
 
 ### Exercise 6
 
-Treating `46.20`, `3.05`, and `3.85` as exact constants slightly understates forecast spread because the regression line itself is estimated from `16` observations. Replace the code in that chunk to compare the plug-in `pnorm()` calculation at `growth = 2` against simulated posterior draws (`set.seed(1)`) from `posterior_epred()` and `posterior_predict()` on the same `stan_glm()` fit, displaying `forecast_method`, `center`, `spread_sd`, `q05`, `q95`, and `win_prob`. Render.
+Compare that plug-in forecast with two sets of posterior simulations at 2% growth, with a seed of 1: one for the expected vote and one for a single election. Show each method's center, standard deviation, 90% interval, and probability of a vote above 50%. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -332,7 +332,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: predicting-presidential-vote-share-from-economic-growth-6
 #| echo: false
 learnr2::question(
-  "Treating 46.20, 3.05, and 3.85 as exact constants slightly understates forecast spread because the regression line itself is estimated from 16 observations. Replace the code in that chunk to compare the plug-in pnorm() calculation at growth = 2 against simulated posterior draws (set.seed(1)) from posterior_epred() and posterior_predict() on the same stan_glm() fit, displaying forecast_method, center, spread_sd, q05, q95, and win_prob. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Compare that plug-in forecast with two sets of posterior simulations at 2% growth, with a seed of 1: one for the expected vote and one for a single election. Show each method's center, standard deviation, 90% interval, and probability of a vote above 50%. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -372,11 +372,11 @@ tibble(
 
 ###
 
-Propagating intercept, slope, and `sigma` uncertainty inside `posterior_predict()` widens the single-election forecast standard deviation from `3.85` to `4.27` points (`90%` interval `[45.4%, 59.3%]`) and trims the popular-vote win probability from `0.726` to `0.714`. Hillary Clinton won `51.1%` of the `2016` two-party popular vote—comfortably inside that forecast distribution—yet lost the Electoral College, which requires state-level multilevel modeling rather than a national popular-vote regression.
+Simulating a single election adds the uncertainty in the line itself, which widens the standard deviation from 3.85 to 4.27. Hillary Clinton won 51.1% of the two-party vote in 2016, well inside that forecast.
 
 ### Exercise 7
 
-See why modeling continuous `vote` share is more informative than merely classifying winners and losers. Replace the code in that chunk to fit `lm(vote ~ growth)` on `data/hibbs.csv` and display `2008` (`McCain`), `1960` (`Nixon`), and `1984` (`Reagan`) ordered by `growth` with `inc_party_candidate`, `growth`, `vote`, `pred_vote`, `residual`, and `win_prob` (`1 - pnorm(50, pred_vote, sigma)`). Render.
+For the 1960, 1984, and 2008 elections, show the least-squares prediction of `vote`, the residual, and the probability that the incumbent party wins more than 50%. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -384,7 +384,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: predicting-presidential-vote-share-from-economic-growth-7
 #| echo: false
 learnr2::question(
-  "See why modeling continuous vote share is more informative than merely classifying winners and losers. Replace the code in that chunk to fit lm(vote ~ growth) on data/hibbs.csv and display 2008 (McCain), 1960 (Nixon), and 1984 (Reagan) ordered by growth with inc_party_candidate, growth, vote, pred_vote, residual, and win_prob (1 - pnorm(50, pred_vote, sigma)). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "For the 1960, 1984, and 2008 elections, show the least-squares prediction of vote, the residual, and the probability that the incumbent party wins more than 50%. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -410,11 +410,11 @@ hibbs |>
 
 ###
 
-A deterministic win-loss call discards vital distinctions across competitive regimes: `1960` (`0.85%` growth, `48.8%` predicted vs `49.9%` actual, `0.377` win probability) was a statistical coin flip, `2008` (`0.10%` growth, `46.6%` predicted, `0.180` win probability) left `McCain` an underdog with a real upset chance, and `1984` (`3.86%` growth, `58.1%` predicted vs `59.2%` actual, `0.984` win probability) posed a margin-forecasting challenge rather than any suspense about who would win.
+The 1960 election, with a win probability of 0.377, was close to a coin flip, while 1984, at 0.984, was never in doubt. Predicting the vote share says far more than predicting only the winner.
 
 ### Exercise 8
 
-Test the regression estimator under controlled fake-data conditions where the true parameters are known. Replace the code in that chunk to set `set.seed(1)`, fix `a_true = 46.2`, `b_true = 3.1`, and `sigma_true = 3.8`, simulate `y_fake = a_true + b_true * growth + rnorm(n(), 0, sigma_true)` across the `16` `growth` values in `data/hibbs.csv`, fit `lm(y_fake ~ growth)`, and print a one-row check table (`true_slope`, `est_slope`, `se_slope`, `cover_68`, `cover_95`, `est_intercept`, `est_sigma`). Render.
+With a seed of 1, simulate fake votes at the 16 real `growth` values from a true intercept of 46.2, slope of 3.1, and sigma of 3.8. Fit a least-squares regression and check whether intervals of 1 and 2 standard errors around the slope contain 3.1. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -422,7 +422,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: predicting-presidential-vote-share-from-economic-growth-8
 #| echo: false
 learnr2::question(
-  "Test the regression estimator under controlled fake-data conditions where the true parameters are known. Replace the code in that chunk to set set.seed(1), fix a_true = 46.2, b_true = 3.1, and sigma_true = 3.8, simulate y_fake = a_true + b_true * growth + rnorm(n(), 0, sigma_true) across the 16 growth values in data/hibbs.csv, fit lm(y_fake ~ growth), and print a one-row check table (true_slope, est_slope, se_slope, cover_68, cover_95, est_intercept, est_sigma). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "With a seed of 1, simulate fake votes at the 16 real growth values from a true intercept of 46.2, slope of 3.1, and sigma of 3.8. Fit a least-squares regression and check whether intervals of 1 and 2 standard errors around the slope contain 3.1. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -455,11 +455,11 @@ tibble(
 
 ###
 
-Without knowing `a_true`, `b_true`, or `sigma_true`, ordinary least squares recovers `est_slope = 2.82` (`se_slope = 0.713`), `est_intercept = 47.1`, and `est_sigma = 3.85` from just `16` noisy observations. Because `|3.1 - 2.82| = 0.28` is smaller than `0.713`, both `cover_68` and `cover_95` evaluate to `TRUE` in this single draw.
+From just 16 noisy points, least squares estimates the slope at 2.82, with a standard error of 0.713. The true slope is within one standard error of that, so both intervals contain it.
 
 ### Exercise 9
 
-Check whether those intervals achieve their advertised coverage across repeated samples when $n = 16$ (`df = 14`). Replace the code in that chunk to set `set.seed(1)`, simulate `500` fake datasets (`a_true = 46.2`, `b_true = 3.1`, `sigma_true = 3.8`) on the `16` `growth` values from `data/hibbs.csv`, fit `lm()` in each replicate, and summarize empirical slope coverage under normal multipliers (`±1` and `±2` SE) versus Student-$t$ critical values (`qt(0.84, df = 14)` and `qt(0.975, df = 14)`). Render.
+Repeat that fake-data check 500 times. Compare how often the slope intervals contain 3.1 when they use normal multipliers of 1 and 2 standard errors and when they use the matching multipliers from a t distribution with 14 degrees of freedom. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -467,7 +467,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: predicting-presidential-vote-share-from-economic-growth-9
 #| echo: false
 learnr2::question(
-  "Check whether those intervals achieve their advertised coverage across repeated samples when n = 16 (df = 14). Replace the code in that chunk to set set.seed(1), simulate 500 fake datasets (a_true = 46.2, b_true = 3.1, sigma_true = 3.8) on the 16 growth values from data/hibbs.csv, fit lm() in each replicate, and summarize empirical slope coverage under normal multipliers (+-1 and +-2 SE) versus Student-t critical values (qt(0.84, df = 14) and qt(0.975, df = 14)). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Repeat that fake-data check 500 times. Compare how often the slope intervals contain 3.1 when they use normal multipliers of 1 and 2 standard errors and when they use the matching multipliers from a t distribution with 14 degrees of freedom. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -500,11 +500,11 @@ map_dfr(1:500, \(s) {
 
 ###
 
-Across `500` simulated `16`-election worlds, naive `±2 SE` normal bounds capture `b_true = 3.1` only `92.4%` of the time (`0.924`) because estimating `sigma` with `14` degrees of freedom introduces extra tail variation. Replacing `2.00` with `qt(0.975, df = 14) = 2.14` restores empirical `95%` coverage right to target (`0.948`).
+With 16 points, the 2-standard-error interval contains the true slope only 92.4% of the time, because sigma is itself estimated. The t multiplier of 2.14 brings the coverage back to 94.8%.
 
 ### Exercise 10
 
-Make a rough plot of `vote` against `growth` from `data/hibbs.csv` displaying the fitted `lm(vote ~ growth)` line, a shaded `±1 sigma` (`68%` single-election predictive) ribbon around the line, a dashed horizontal line at `50`, a vertical dotted line at `growth = 2`, points, and `year` text labels. Render.
+Plot `vote` against `growth` with the least-squares line, a shaded band one residual standard deviation above and below it, a dashed line at 50%, a dotted line at 2% growth, and each point labeled by `year`. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -512,7 +512,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: predicting-presidential-vote-share-from-economic-growth-10
 #| echo: false
 learnr2::question(
-  "Make a rough plot of vote against growth from data/hibbs.csv displaying the fitted lm(vote ~ growth) line, a shaded +-1 sigma (68% single-election predictive) ribbon around the line, a dashed horizontal line at 50, a vertical dotted line at growth = 2, points, and year text labels. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Plot vote against growth with the least-squares line, a shaded band one residual standard deviation above and below it, a dashed line at 50%, a dotted line at 2% growth, and each point labeled by year. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -544,11 +544,11 @@ augment(fit_ols, data = hibbs) |>
 
 ###
 
-Shading `.fitted ± sigma` (`±3.76` points) visualizes what residual standard deviation means for individual election forecasts: `12` of the `16` postwar contests (`75%`) land inside the `68%` predictive band, while `1952`, `1968`, `1972`, and `1996` fall outside. Along the vertical `2%` growth benchmark, most of the shaded band sits above the `50%` majority line, matching the ~`73%` win probability.
+The band reaches 3.76 points on each side of the line, and 12 of the 16 elections fall inside it. At 2% growth, most of the band sits above 50%.
 
 ### Exercise 11
 
-Polish that scatterplot into a publication-ready chart. Format both axes with `label_percent(scale = 1)`, highlight the `2%` growth point forecast (`52.4%`) with a distinct marker, keep the `±1 sigma` predictive ribbon, fitted line, dashed `50%` threshold, points, and non-overlapping `year` labels, apply `theme_minimal()`, and add a title, a takeaway subtitle citing the `+3.06`-point slope, `±3.76`-point `68%` predictive band, and `52.4%` (`73%` win probability) forecast at `2%` growth, readable axis titles, and a source caption. Render.
+Finish the plot. Show both axes as percentages, mark the forecast at 2% growth, and keep the year labels from overlapping. Add a title, a subtitle that states the main finding, axis labels, and a caption giving the source. Give it a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -556,7 +556,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: predicting-presidential-vote-share-from-economic-growth-11
 #| echo: false
 learnr2::question(
-  "Polish that scatterplot into a publication-ready chart. Format both axes with label_percent(scale = 1), highlight the 2% growth point forecast (52.4%) with a distinct marker, keep the +-1 sigma predictive ribbon, fitted line, dashed 50% threshold, points, and non-overlapping year labels, apply theme_minimal(), and add a title, a takeaway subtitle citing the +3.06-point slope, +-3.76-point 68% predictive band, and 52.4% (73% win probability) forecast at 2% growth, readable axis titles, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Finish the plot. Show both axes as percentages, mark the forecast at 2% growth, and keep the year labels from overlapping. Add a title, a subtitle that states the main finding, axis labels, and a caption giving the source. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -603,9 +603,34 @@ augment(fit_ols, data = hibbs) |>
 
 ###
 
-Displaying the `±3.76`-point single-election predictive band rather than only the narrow mean-line ribbon keeps visual expectations honest: economic growth strongly tilts the odds (`73%` majority chance at `2%` growth), yet `±4`-point campaign and wartime swings remain normal.
+A band for single elections, not just the narrow band around the line, keeps expectations honest. Growth tilts the odds, but swings of 4 points are normal.
 
 ### Exercise 12
+
+Describe what this graphic shows.
+
+```{r}
+#| label: predicting-presidential-vote-share-from-economic-growth-12
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The graphic plots the incumbent party's vote share against income growth for 16 elections, with the fitted line and a band for single-election forecasts. Vote share rises 3.06 points per point of growth, and at 2% growth the forecast is 52.4%, with about a 73% chance of winning.
+
+###
+
+A forecast with no uncertainty would be a single point on the line. The band shows how far real elections stray from it.
+
+### Exercise 13
 
 Commit `analysis.qmd` with the message below, and push.
 
@@ -616,7 +641,7 @@ Predict presidential vote share and check interval coverage
 In the bash Terminal, run `git log --oneline -3`. CP/CR.
 
 ```{r}
-#| label: predicting-presidential-vote-share-from-economic-growth-12
+#| label: predicting-presidential-vote-share-from-economic-growth-13
 #| echo: false
 learnr2::question(
   "Commit analysis.qmd with the message below, and push. Predict presidential vote share and check interval coverage In the bash Terminal, run git log --oneline -3. CP/CR.",
@@ -634,15 +659,15 @@ a48d2c1 (HEAD -> main, origin/main) Predict presidential vote share and check in
 
 ###
 
-Predicting from a continuous input $x$ is only half of single-predictor regression's reach. Coding $x$ as `0` or `1` turns the exact same linear model machinery into a unified estimator for sample averages and two-group comparisons.
+A predictor coded 0 or 1 is called an indicator. A regression on an indicator is a comparison of two group averages.
 
 ## Formulating group comparisons as indicator regressions
 
-Sample means and two-group mean differences are exact algebraic special cases of linear regression on a constant term (`y ~ 1`) and on a binary `0`/`1` indicator predictor (`y ~ x`). Verifying this identity first on controlled simulated groups (`set.seed(1)`) and then on `hibbs.csv` (`above_2pct_growth`) shows how indicator variables bridge elementary group comparisons and multivariable regression adjustment.
+A regression on a constant gives a sample mean, and a regression on a 0/1 indicator gives a difference between two group means. This section checks both on fake data, then compares elections with high and low income growth.
 
 ### Exercise 1
 
-Add a new chunk to `analysis.qmd` that sets `set.seed(1)`, simulates `20` baseline observations `y_0 <- rnorm(20, mean = 2.0, sd = 5.0)`, and compares direct sample formulas (`mean(y_0)`, `sd(y_0) / sqrt(20)`, `sd(y_0)`) against intercept-only ordinary least squares `lm(y_0 ~ 1)` in a two-row tibble (`method`, `estimate`, `std_error`, `resid_sd`). Render.
+Add a new chunk that simulates 20 values from a normal distribution with mean 2 and standard deviation 5, with a seed of 1. Compare their mean, its standard error, and their standard deviation with the same numbers from a regression on a constant alone. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -650,7 +675,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: formulating-group-comparisons-as-indicator-regressions-1
 #| echo: false
 learnr2::question(
-  "Add a new chunk to analysis.qmd that sets set.seed(1), simulates 20 baseline observations y_0 <- rnorm(20, mean = 2.0, sd = 5.0), and compares direct sample formulas (mean(y_0), sd(y_0) / sqrt(20), sd(y_0)) against intercept-only ordinary least squares lm(y_0 ~ 1) in a two-row tibble (method, estimate, std_error, resid_sd). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Add a new chunk that simulates 20 values from a normal distribution with mean 2 and standard deviation 5, with a seed of 1. Compare their mean, its standard error, and their standard deviation with the same numbers from a regression on a constant alone. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -674,11 +699,11 @@ tibble(
 
 ###
 
-Regressing `y_0` on a constant `1` reproduces the sample mean (`2.95`), its standard error (`1.02`), and the sample standard deviation (`4.57`) to machine precision. Although the true data-generating mean and standard deviation were `2.0` and `5.0`, a `20`-observation draw naturally fluctuates by roughly `±1.02` around the population mean.
+The regression on a constant gives exactly the sample mean, 2.95, along with its standard error and the standard deviation. The true mean was 2, so this sample of 20 misses it by about one standard error.
 
 ### Exercise 2
 
-Extend that `set.seed(1)` simulation with a second group of `30` observations drawn from $\mathcal{N}(\mu_1 = 8.0, \sigma = 5.0)$ (true group difference `6.0`). Replace the code in that chunk to draw `y_0` (`20` rows) and `y_1` (`30` rows) in order after `set.seed(1)`, combine them into a `50`-row tibble `fake_groups` with binary indicator `x = c(rep(0L, 20), rep(1L, 30))` and outcome `y`, and summarize `n`, `group_mean`, `group_sd`, and `group_se` by `x`. Render.
+After the first 20 values, draw 30 more, with mean 8 and the same standard deviation. Stack both groups in one table with an indicator `x`, 0 or 1, and summarize each group's size, mean, standard deviation, and standard error. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -686,7 +711,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: formulating-group-comparisons-as-indicator-regressions-2
 #| echo: false
 learnr2::question(
-  "Extend that set.seed(1) simulation with a second group of 30 observations drawn from N(mu_1 = 8.0, sigma = 5.0) (true group difference 6.0). Replace the code in that chunk to draw y_0 (20 rows) and y_1 (30 rows) in order after set.seed(1), combine them into a 50-row tibble fake_groups with binary indicator x = c(rep(0L, 20), rep(1L, 30)) and outcome y, and summarize n, group_mean, group_sd, and group_se by x. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "After the first 20 values, draw 30 more, with mean 8 and the same standard deviation. Stack both groups in one table with an indicator x, 0 or 1, and summarize each group's size, mean, standard deviation, and standard error. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -716,11 +741,11 @@ fake_groups |>
 
 ###
 
-Coding `x = 0` for baseline observations (`n = 20`, `group_mean = 2.95`, `group_sd = 4.57`) and `x = 1` for comparison observations (`n = 30`, `group_mean = 8.20`, `group_sd = 3.91`) stacks both samples into a single regression-ready table. Subtracting the two group averages yields a sample difference of `8.20 - 2.95 = 5.25`, well within one standard error of the `6.0` true gap.
+The group means are 2.95 and 8.20, a difference of 5.25. The true difference, 6, is well within one standard error of that estimate.
 
 ### Exercise 3
 
-Verify that regressing `y` on the `0`/`1` indicator `x` equals computing the difference in group means. Replace the code in that chunk to recreate `fake_groups` (`set.seed(1)`) and compare three estimators in a tibble (`method`, `baseline_est`, `diff_est`, `diff_se`, `resid_sd`): direct difference-in-means with unpooled `SE = sqrt(var(y_0)/20 + var(y_1)/30)`, `lm(y ~ x)`, and flat-prior `stan_glm(y ~ x, prior = NULL, prior_aux = NULL, prior_intercept = NULL, chains = 2, iter = 1000, refresh = 0, seed = 1)`. Render.
+Show that regressing `y` on `x` gives the difference in group means. Compare the direct difference in means, with its unpooled standard error, against a least-squares regression and an **rstanarm** regression with flat priors. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -728,7 +753,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: formulating-group-comparisons-as-indicator-regressions-3
 #| echo: false
 learnr2::question(
-  "Verify that regressing y on the 0/1 indicator x equals computing the difference in group means. Replace the code in that chunk to recreate fake_groups (set.seed(1)) and compare three estimators in a tibble (method, baseline_est, diff_est, diff_se, resid_sd): direct difference-in-means with unpooled SE = sqrt(var(y_0)/20 + var(y_1)/30), lm(y ~ x), and flat-prior stan_glm(y ~ x, prior = NULL, prior_aux = NULL, prior_intercept = NULL, chains = 2, iter = 1000, refresh = 0, seed = 1). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Show that regressing y on x gives the difference in group means. Compare the direct difference in means, with its unpooled standard error, against a least-squares regression and an rstanarm regression with flat priors. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -770,19 +795,44 @@ tibble(
 
 ###
 
-Because a line with no other predictors passes straight through `(0, 2.95)` and `(1, 8.20)`, the `lm(y ~ x)` intercept (`2.95`) and slope (`5.25`) match $\bar{y}_0$ and $\bar{y}_1 - \bar{y}_0$ identically, with flat-prior `stan_glm()` (`2.97` and `5.28`) differing only by Monte Carlo simulation noise. Notice why `diff_se` is `1.21` under `lm()` versus `1.25` unpooled: linear regression pools a single `resid_sd = 4.18` across all `50` rows, whereas the unpooled formula weights the larger `SD` (`4.57`) in the smaller `n = 20` group more heavily.
+The intercept, 2.95, is the mean of group 0, and the slope, 5.25, is the difference in means. The regression's standard error is a little smaller than the unpooled one, because it pools one residual standard deviation across all 50 rows.
 
 ### Exercise 4
 
-Check whether **rstanarm**'s default weakly informative priors noticeably alter that `50`-row indicator regression compared with ordinary least squares. Replace the code in that chunk to recreate `fake_groups` (`set.seed(1)`), fit default-prior `stan_glm(y ~ x, data = fake_groups, chains = 2, iter = 1000, refresh = 0, seed = 1)`, and compare its intercept, slope, slope `SE`/`MAD_SD`, and residual `sigma` against `lm(y ~ x)`. Render.
-
-In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+In your own words, what do the intercept and the slope mean in a regression on a 0/1 indicator?
 
 ```{r}
 #| label: formulating-group-comparisons-as-indicator-regressions-4
 #| echo: false
 learnr2::question(
-  "Check whether rstanarm's default weakly informative priors noticeably alter that 50-row indicator regression compared with ordinary least squares. Replace the code in that chunk to recreate fake_groups (set.seed(1)), fit default-prior stan_glm(y ~ x, data = fake_groups, chains = 2, iter = 1000, refresh = 0, seed = 1), and compare its intercept, slope, slope SE/MAD_SD, and residual sigma against lm(y ~ x). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "In your own words, what do the intercept and the slope mean in a regression on a 0/1 indicator?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The intercept is the average outcome in the group coded 0. The slope is the difference between the two group averages, here 5.25.
+
+###
+
+Which group gets the 0 is a choice. Swapping the coding flips the sign of the slope and makes the intercept the other group's mean.
+
+### Exercise 5
+
+Fit the same regression with **rstanarm**'s default priors. Compare its intercept, slope, slope uncertainty, and residual standard deviation with those from least squares. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: formulating-group-comparisons-as-indicator-regressions-5
+#| echo: false
+learnr2::question(
+  "Fit the same regression with rstanarm's default priors. Compare its intercept, slope, slope uncertainty, and residual standard deviation with those from least squares. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -791,7 +841,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: formulating-group-comparisons-as-indicator-regressions-4-answer
+#| label: formulating-group-comparisons-as-indicator-regressions-5-answer
 #| echo: true
 set.seed(1)
 y_0 <- rnorm(20, mean = 2.0, sd = 5.0)
@@ -817,19 +867,19 @@ tibble(
 
 ###
 
-With `50` observations and moderate noise, default weakly informative priors yield nearly identical estimates (`intercept = 2.96` vs `2.95`, `slope = 5.29` vs `5.25`, `resid_sd = 4.26` vs `4.18`). Setting flat `NULL` priors is useful solely to demonstrate exact mathematical equivalence to classical least squares, whereas keeping default priors stabilizes real analyses when categories are sparse.
+With 50 observations, the default priors barely matter: the slope is 5.29 against 5.25. Flat priors only show the match with least squares, while default priors help when the data are sparse.
 
-### Exercise 5
+### Exercise 6
 
-Apply binary indicator coding to the `16` presidential elections in `data/hibbs.csv`. Replace the code in that chunk to read `data/hibbs.csv`, create `above_2pct_growth = if_else(growth > 2, 1L, 0L)`, and print all `16` rows ordered by `above_2pct_growth` and `growth` (`year`, `inc_party_candidate`, `growth`, `above_2pct_growth`, `vote`). Render.
+Mark each of the 16 elections in `data/hibbs.csv` with an indicator for growth above 2%. Print all 16, sorted by the indicator and then by `growth`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: formulating-group-comparisons-as-indicator-regressions-5
+#| label: formulating-group-comparisons-as-indicator-regressions-6
 #| echo: false
 learnr2::question(
-  "Apply binary indicator coding to the 16 presidential elections in data/hibbs.csv. Replace the code in that chunk to read data/hibbs.csv, create above_2pct_growth = if_else(growth > 2, 1L, 0L), and print all 16 rows ordered by above_2pct_growth and growth (year, inc_party_candidate, growth, above_2pct_growth, vote). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Mark each of the 16 elections in data/hibbs.csv with an indicator for growth above 2%. Print all 16, sorted by the indicator and then by growth. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -838,7 +888,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: formulating-group-comparisons-as-indicator-regressions-5-answer
+#| label: formulating-group-comparisons-as-indicator-regressions-6-answer
 #| echo: true
 read_csv("data/hibbs.csv", show_col_types = FALSE) |>
   mutate(above_2pct_growth = if_else(growth > 2, 1L, 0L)) |>
@@ -849,19 +899,19 @@ read_csv("data/hibbs.csv", show_col_types = FALSE) |>
 
 ###
 
-Splitting at `2%` income growth divides the postwar record evenly into `8` lower-growth elections (`above_2pct_growth = 0`, spanning `-0.39%` in `1980` to `1.72%` in `2004`) and `8` higher-growth elections (`above_2pct_growth = 1`, spanning `2.27%` in `1988` to `4.21%` in `1964`).
+The 2% cutoff splits the elections evenly, 8 with lower growth and 8 with higher growth.
 
-### Exercise 6
+### Exercise 7
 
-Compute the direct two-group comparison on `data/hibbs.csv` before running any regression. Replace the code in that chunk to summarize `n_elections`, `mean_growth`, `mean_vote`, `sd_vote`, and `se_vote` (`sd(vote) / sqrt(n())`) by `above_2pct_growth`, ordered from `0` to `1`, and add columns `diff_in_means` (`mean_vote[2] - mean_vote[1]`) and `unpooled_se` (`sqrt(sum(se_vote^2))`). Render.
+Compare the two groups of elections: the number in each, the mean growth, and the mean, standard deviation, and standard error of `vote`. Add the difference in mean vote and its unpooled standard error. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: formulating-group-comparisons-as-indicator-regressions-6
+#| label: formulating-group-comparisons-as-indicator-regressions-7
 #| echo: false
 learnr2::question(
-  "Compute the direct two-group comparison on data/hibbs.csv before running any regression. Replace the code in that chunk to summarize n_elections, mean_growth, mean_vote, sd_vote, and se_vote (sd(vote) / sqrt(n())) by above_2pct_growth, ordered from 0 to 1, and add columns diff_in_means (mean_vote[2] - mean_vote[1]) and unpooled_se (sqrt(sum(se_vote^2))). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Compare the two groups of elections: the number in each, the mean growth, and the mean, standard deviation, and standard error of vote. Add the difference in mean vote and its unpooled standard error. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -870,7 +920,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: formulating-group-comparisons-as-indicator-regressions-6-answer
+#| label: formulating-group-comparisons-as-indicator-regressions-7-answer
 #| echo: true
 read_csv("data/hibbs.csv", show_col_types = FALSE) |>
   mutate(above_2pct_growth = if_else(growth > 2, 1L, 0L)) |>
@@ -891,42 +941,11 @@ read_csv("data/hibbs.csv", show_col_types = FALSE) |>
 
 ###
 
-Incumbent parties averaged `49.3%` of the vote (`sd_vote = 3.35`, `se_vote = 1.19`) across the `8` races at or below `2%` growth versus `54.8%` (`sd_vote = 6.23`, `se_vote = 2.20`) across the `8` races above `2%` growth, yielding a direct difference in means of `+5.51` percentage points (`unpooled_se = 2.50`). Notice how Korean and Vietnam War losses (`44.6%` and `49.6%`) alongside `1964` and `1972` landslides (`61.3%` and `61.8%`) nearly double within-group spread when growth exceeds `2%`.
-
-### Exercise 7
-
-Fit the least-squares binary indicator regression `lm(vote ~ above_2pct_growth)` on `data/hibbs.csv` and display `tidy(..., conf.int = TRUE)` (`term`, `estimate`, `std.error`, `statistic`, `p.value`, `conf.low`, `conf.high`). Render.
-
-In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
-
-```{r}
-#| label: formulating-group-comparisons-as-indicator-regressions-7
-#| echo: false
-learnr2::question(
-  "Fit the least-squares binary indicator regression lm(vote ~ above_2pct_growth) on data/hibbs.csv and display tidy(..., conf.int = TRUE) (term, estimate, std.error, statistic, p.value, conf.low, conf.high). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
-  type = "reflection",
-  show_text = FALSE
-)
-```
-
-###
-
-```{r}
-#| label: formulating-group-comparisons-as-indicator-regressions-7-answer
-#| echo: true
-read_csv("data/hibbs.csv", show_col_types = FALSE) |>
-  mutate(above_2pct_growth = if_else(growth > 2, 1L, 0L)) |>
-  lm(vote ~ above_2pct_growth, data = _) |>
-  tidy(conf.int = TRUE)
-```
-
-###
-
-Every entry aligns with the two-sample difference: `(Intercept)` equals the `above_2pct_growth == 0` mean (`49.3%`), and the `above_2pct_growth` slope equals `+5.51` percentage points (`95%` CI `[0.141, 10.9]`, $p = 0.045$). Because both groups contain exactly `n = 8` elections, the pooled regression `std.error` (`2.50`) matches the unpooled two-sample standard error (`2.50`) to every decimal place ($s_p \sqrt{1/8 + 1/8} = \sqrt{(s_0^2 + s_1^2)/8}$).
+Incumbent parties averaged 49.3% with low growth and 54.8% with high growth, a difference of 5.51 points. The war years and the landslides make the high-growth group nearly twice as spread out.
 
 ### Exercise 8
 
-Fit the Bayesian indicator regression `stan_glm(vote ~ above_2pct_growth, ...)` (`chains = 2`, `iter = 1000`, `refresh = 0`, `seed = 1`) on `data/hibbs.csv` and summarize posterior draws of `above_2pct_growth` in a one-row tibble (`median_diff`, `mad_sd`, `q025`, `q975`, `resid_sigma`, and `prob_positive = mean(draws > 0)`). Render.
+Regress `vote` on the above-2% indicator with least squares. Show the coefficients with their standard errors, p-values, and 95% intervals. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -934,7 +953,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: formulating-group-comparisons-as-indicator-regressions-8
 #| echo: false
 learnr2::question(
-  "Fit the Bayesian indicator regression stan_glm(vote ~ above_2pct_growth, ...) (chains = 2, iter = 1000, refresh = 0, seed = 1) on data/hibbs.csv and summarize posterior draws of above_2pct_growth in a one-row tibble (median_diff, mad_sd, q025, q975, resid_sigma, and prob_positive = mean(draws > 0)). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Regress vote on the above-2% indicator with least squares. Show the coefficients with their standard errors, p-values, and 95% intervals. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -944,6 +963,37 @@ learnr2::question(
 
 ```{r}
 #| label: formulating-group-comparisons-as-indicator-regressions-8-answer
+#| echo: true
+read_csv("data/hibbs.csv", show_col_types = FALSE) |>
+  mutate(above_2pct_growth = if_else(growth > 2, 1L, 0L)) |>
+  lm(vote ~ above_2pct_growth, data = _) |>
+  tidy(conf.int = TRUE)
+```
+
+###
+
+The intercept, 49.3%, is the low-growth mean, and the slope, 5.51, is the difference in means. With 8 elections in each group, the regression's standard error matches the unpooled one exactly.
+
+### Exercise 9
+
+Fit the same indicator regression with **rstanarm**. Summarize the posterior draws of the slope by their median, MAD SD, and 95% interval, along with sigma and the probability that the slope is positive. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: formulating-group-comparisons-as-indicator-regressions-9
+#| echo: false
+learnr2::question(
+  "Fit the same indicator regression with rstanarm. Summarize the posterior draws of the slope by their median, MAD SD, and 95% interval, along with sigma and the probability that the slope is positive. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: formulating-group-comparisons-as-indicator-regressions-9-answer
 #| echo: true
 fit_ind_bayes <- read_csv("data/hibbs.csv", show_col_types = FALSE) |>
   mutate(above_2pct_growth = if_else(growth > 2, 1L, 0L)) |>
@@ -968,19 +1018,19 @@ tibble(
 
 ###
 
-Under weakly informative priors, the posterior median difference remains `+5.51` percentage points (`mad_sd = 2.64`, `resid_sigma = 5.13`), with `97.2%` of posterior draws (`0.972`) favoring a higher vote share when economic growth exceeds `2%` (`95%` credible interval `[-0.087, 10.5]`).
+The posterior median difference is 5.51 points, and 97.2% of the draws are positive. Even so, the 95% interval reaches just below zero.
 
-### Exercise 9
+### Exercise 10
 
-Quantify how much predictive resolution is lost by coarsening continuous `growth` into the binary indicator `above_2pct_growth`. Replace the code in that chunk to compare `glance()` summaries (`model`, `r.squared`, `adj.r.squared`, `sigma`, `AIC`) for `lm(vote ~ above_2pct_growth)` versus `lm(vote ~ growth)` on `data/hibbs.csv`. Render.
+Compare the indicator regression with the regression on `growth` itself by R-squared, adjusted R-squared, sigma, and AIC. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: formulating-group-comparisons-as-indicator-regressions-9
+#| label: formulating-group-comparisons-as-indicator-regressions-10
 #| echo: false
 learnr2::question(
-  "Quantify how much predictive resolution is lost by coarsening continuous growth into the binary indicator above_2pct_growth. Replace the code in that chunk to compare glance() summaries (model, r.squared, adj.r.squared, sigma, AIC) for lm(vote ~ above_2pct_growth) versus lm(vote ~ growth) on data/hibbs.csv. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Compare the indicator regression with the regression on growth itself by R-squared, adjusted R-squared, sigma, and AIC. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -989,7 +1039,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: formulating-group-comparisons-as-indicator-regressions-9-answer
+#| label: formulating-group-comparisons-as-indicator-regressions-10-answer
 #| echo: true
 hibbs_ind <- read_csv("data/hibbs.csv", show_col_types = FALSE) |>
   mutate(above_2pct_growth = if_else(growth > 2, 1L, 0L))
@@ -1003,19 +1053,19 @@ bind_rows(
 
 ###
 
-Indicator predictors are indispensable for genuinely categorical treatments or demographics, yet dichotomizing a continuous measure like `growth` treats `-0.39%` (`1980`) identically to `1.72%` (`2004`) and `2.27%` (`1988`) identically to `4.21%` (`1964`). Throwing away within-group variation slashes $R^2$ from `0.580` down to `0.257` and inflates residual `sigma` from `3.76` to `5.00` percentage points.
+Cutting `growth` into two groups treats -0.39% growth the same as 1.72%. It throws away so much information that R-squared falls from 0.580 to 0.257.
 
-### Exercise 10
+### Exercise 11
 
-Build a rough plot of `vote` against `above_2pct_growth` (`0` vs `1`) from `data/hibbs.csv` showing a dashed horizontal line at `50`, individual election points, larger group-mean points (`stat = "summary"`, `fun = mean`), and the least-squares indicator regression line (`geom_smooth(method = "lm", formula = y ~ x, se = FALSE)`) connecting the two group averages. Render.
+Plot `vote` against the indicator, with a point for each election, a larger point at each group mean, the least-squares line, and a dashed line at 50%. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: formulating-group-comparisons-as-indicator-regressions-10
+#| label: formulating-group-comparisons-as-indicator-regressions-11
 #| echo: false
 learnr2::question(
-  "Build a rough plot of vote against above_2pct_growth (0 vs 1) from data/hibbs.csv showing a dashed horizontal line at 50, individual election points, larger group-mean points (stat = \"summary\", fun = mean), and the least-squares indicator regression line (geom_smooth(method = \"lm\", formula = y ~ x, se = FALSE)) connecting the two group averages. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Plot vote against the indicator, with a point for each election, a larger point at each group mean, the least-squares line, and a dashed line at 50%. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1026,7 +1076,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: formulating-group-comparisons-as-indicator-regressions-10-answer
+#| label: formulating-group-comparisons-as-indicator-regressions-11-answer
 #| echo: true
 #| fig-alt: "Plot of incumbent-party vote share against binary indicator above_2pct_growth at x = 0 and x = 1 across 16 U.S. presidential elections, with a dashed line at 50, group-mean markers at 49.3 and 54.8, and an upward-sloping least-squares line passing directly through both group means."
 read_csv("data/hibbs.csv", show_col_types = FALSE) |>
@@ -1040,19 +1090,19 @@ read_csv("data/hibbs.csv", show_col_types = FALSE) |>
 
 ###
 
-Graphing `vote` directly over `x = 0` and `x = 1` makes the algebra unmistakable: the fitted regression line connects `(0, 49.3)` to `(1, 54.8)`, so a one-unit horizontal step from `0` to `1` rises by the exact `+5.51`-point difference in group means.
+The fitted line connects the two group means, 49.3 and 54.8, so a step from 0 to 1 rises by exactly the difference in means.
 
-### Exercise 11
+### Exercise 12
 
-Polish that indicator-regression figure into a publication-ready graphic. Label the horizontal ticks at `0` and `1` as `"0: Growth <= 2% (n = 8)"` and `"1: Growth > 2% (n = 8)"`, format the vertical axis with `label_percent(scale = 1)`, show dashed horizontal reference lines at the two group means (`49.3%` and `54.8%`) or at `50%`, add nudged `year` labels beside the election points, highlight the two group-mean markers and connecting regression line, apply `theme_minimal()`, and add a title, a takeaway subtitle citing the `49.3%` and `54.8%` group averages and identical `+5.51`-point indicator slope, readable axis titles, and a source caption. Render.
+Finish the plot. Label the two groups on the x-axis with their sizes, show the vote as a percentage, and label each point by `year`. Add a title, a subtitle that states the main finding, axis labels, and a caption giving the source. Give it a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: formulating-group-comparisons-as-indicator-regressions-11
+#| label: formulating-group-comparisons-as-indicator-regressions-12
 #| echo: false
 learnr2::question(
-  "Polish that indicator-regression figure into a publication-ready graphic. Label the horizontal ticks at 0 and 1 as \"0: Growth <= 2% (n = 8)\" and \"1: Growth > 2% (n = 8)\", format the vertical axis with label_percent(scale = 1), show dashed horizontal reference lines at the two group means (49.3% and 54.8%) or at 50%, add nudged year labels beside the election points, highlight the two group-mean markers and connecting regression line, apply theme_minimal(), and add a title, a takeaway subtitle citing the 49.3% and 54.8% group averages and identical +5.51-point indicator slope, readable axis titles, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Finish the plot. Label the two groups on the x-axis with their sizes, show the vote as a percentage, and label each point by year. Add a title, a subtitle that states the main finding, axis labels, and a caption giving the source. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1063,7 +1113,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: formulating-group-comparisons-as-indicator-regressions-11-answer
+#| label: formulating-group-comparisons-as-indicator-regressions-12-answer
 #| echo: true
 #| fig-alt: "Indicator-regression plot of U.S. incumbent-party vote share (45% to 62%) at x = 0 (Growth <= 2%, n = 8, mean 49.3%) and x = 1 (Growth > 2%, n = 8, mean 54.8%) with election year labels, a dashed 50% threshold, diamond group-mean markers, and the least-squares regression line connecting (0, 49.3%) to (1, 54.8%). The +5.51 percentage point slope of the fitted line equals the difference in group averages."
 hibbs_ind <- read_csv("data/hibbs.csv", show_col_types = FALSE) |>
@@ -1098,13 +1148,38 @@ hibbs_ind |>
 
 ###
 
-Expressing two-group comparisons inside `lm()` and `stan_glm()` is not merely an algebraic curiosity: once a group contrast lives inside a regression formula, adding continuous pre-treatment predictors extends a simple difference in means into covariate-adjusted regression.
+Once a group comparison is written as a regression, adding more predictors turns a simple difference in means into a comparison adjusted for those predictors.
+
+### Exercise 13
+
+Describe what this graphic shows.
+
+```{r}
+#| label: formulating-group-comparisons-as-indicator-regressions-13
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The graphic shows the incumbent party's vote share in 16 elections, split into 8 with growth at or below 2% and 8 with growth above 2%. The regression line connects the group means, 49.3% and 54.8%, so its slope is the 5.51-point difference.
+
+###
+
+The elections in each group spread widely around their mean. That spread is why the difference of 5.51 points has a standard error of 2.50.
 
 ## Summary
 
-This tutorial covered "Chapter 7: Linear Regression with a Single Predictor" from [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/) by Andrew Gelman, Jennifer Hill & Aki Vehtari. You have learned how to fit and interpret a single-predictor Bayesian linear regression, evaluate election point forecasts and victory probabilities with normal approximations and simulated draws, check interval coverage through fake-data simulation, and formulate two-group comparisons as binary indicator regressions.
+This tutorial covered "Chapter 7: Linear Regression with a Single Predictor" from [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/) by Andrew Gelman, Jennifer Hill & Aki Vehtari. You learned to fit and interpret a regression with one predictor, to forecast an election along with its uncertainty, and to compare two groups with a regression on an indicator.
 
-For further study on economic election forecasting and Bayesian linear regression in R, explore Douglas Hibbs's [*Bread and Peace Voting in U.S. Presidential Elections*](https://doi.org/10.1023/A:1005078124552) in *Public Choice* and the [**rstanarm** continuous-outcome modeling vignette](https://mc-stan.org/rstanarm/articles/continuous.html).
+For more, read Douglas Hibbs's [*Bread and Peace Voting in U.S. Presidential Elections*](https://doi.org/10.1023/A:1005078124552) in *Public Choice* and the [**rstanarm** continuous-outcome modeling vignette](https://mc-stan.org/rstanarm/articles/continuous.html).
 
 ### Exercise 1
 
@@ -1128,7 +1203,7 @@ Your answer should look like `https://github.com/your-github-username/single-pre
 
 ###
 
-Your completed report connects continuous election forecasting ($\widehat{\text{Vote}} = 46.20\% + 3.05 \cdot \text{Growth}$, `71.4%` posterior predictive win chance at `2%` growth), `500`-replicate Student-$t$ interval coverage (`94.8%` vs `92.4%` naive normal), and exact indicator-regression equivalence (`+5.51` percentage points above vs at or below `2%` growth).
+A forecast from a regression is a distribution, not a single number. Its spread comes from the uncertainty in the line and from the scatter of single elections around it.
 
 ### Exercise 2
 
@@ -1156,7 +1231,7 @@ Your answer should look like `https://your-github-username.github.io/single-pred
 
 ###
 
-The next tutorial, "Fitting Regression Models," examines how least squares, maximum likelihood, and Bayesian estimation choose regression lines, handle influential observations, and combine data with prior information.
+Sixteen elections leave a lot of uncertainty in any fitted line. A forecast from so few elections should always come with an interval or a probability.
 
 ## Your Answers
 

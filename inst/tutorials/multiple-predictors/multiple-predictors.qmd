@@ -32,7 +32,7 @@ learnr2::student_info()
 
 ## Introduction
 
-This tutorial covers Chapter 10: Linear Regression with Multiple Predictors from [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/) by [Andrew Gelman](https://sites.stat.columbia.edu/gelman/), Jennifer Hill, and Aki Vehtari. You will learn how to build, center, and interpret multiple-predictor and interaction regressions and how to propagate posterior uncertainty into district-by-district congressional election forecasts.
+This tutorial covers Chapter 10: Linear Regression with Multiple Predictors from [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/) by [Andrew Gelman](https://sites.stat.columbia.edu/gelman/), Jennifer Hill, and Aki Vehtari. You will build and interpret regressions with several predictors and an interaction, and use posterior simulations to forecast congressional elections district by district. Open this tutorial in Chrome or Edge, so that its voice questions work.
 
 ### Exercise 1
 
@@ -70,7 +70,7 @@ analysis_files
 
 ###
 
-Moving from a single predictor to $y_i = \beta_1 X_{i1} + \cdots + \beta_k X_{ik} + \epsilon_i$ makes every slope contingent on the remaining columns of the design matrix $X$. Each $\beta_j$ estimates the expected outcome difference between two observational units that differ by one unit on predictor $j$ while matching on every other included predictor.
+With several predictors, each coefficient compares two units that differ by one on that predictor and match on all the others. The meaning of a slope therefore depends on which other predictors are in the model.
 
 ### Exercise 2
 
@@ -101,7 +101,7 @@ library(scales)
 
 ###
 
-Loading **tidyverse** attaches **[readr](https://readr.tidyverse.org/)**, **[dplyr](https://dplyr.tidyverse.org/)**, **[tidyr](https://tidyr.tidyverse.org/)**, **[purrr](https://purrr.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)** for wrangling simulation draws and plotting regression lines, while **broom**, **broom.mixed**, and **scales** tidy model objects and format axis labels. Precompiled Hamiltonian Monte Carlo routines in **rstanarm** also ship `kidiq`, a National Longitudinal Survey of Youth subsample of `434` preschool test scores and maternal attributes.
+**rstanarm** ships `kidiq`, a subsample of 434 children from the National Longitudinal Survey of Youth, with their preschool test scores and facts about their mothers.
 
 ### Exercise 3
 
@@ -128,15 +128,15 @@ analysis.html  analysis.qmd  data
 
 ###
 
-Observational regressions directly support *predictive* interpretations comparing distinct individuals who share the same measured covariates rather than *counterfactual* claims about intervening on a single person. Causal within-person interpretations require explicit design or confounding assumptions beyond the regression algebra itself.
+A regression on observational data compares different people who share the same measured predictors. Saying what would happen if one person's predictor changed is a causal claim, and it needs more than the regression.
 
 ## Indicator variables, interactions, and centering
 
-Combining binary indicators with continuous covariates forces an analyst to choose between parallel subgroup lines and varying subgroup slopes. This section models preschool cognitive test scores (`kid_score`) in `kidiq` across maternal high-school graduation (`mom_hs`), maternal IQ (`mom_iq`), multi-category age brackets (`mom_age`), collinearity checks, and population weights.
+This section models children's test scores, `kid_score`, in `kidiq`, using whether the mother finished high school, `mom_hs`, and her IQ, `mom_iq`. It moves from parallel lines to an interaction, then centers, recodes, and weights the predictors.
 
 ### Exercise 1
 
-Add a new chunk to `analysis.qmd` that summarizes `kidiq` grouped by maternal high-school completion (`mom_hs`), reporting child count (`n`), mean and standard deviation of child test score (`mean_kid_score`, `sd_kid_score`), and mean and standard deviation of maternal IQ (`mean_mom_iq`, `sd_mom_iq`), ordered by `mom_hs` with summary statistics rounded to `1` decimal place. Render.
+Add a chunk to `analysis.qmd` that summarizes `kidiq` for each value of `mom_hs`: the number of children, and the mean and standard deviation of both `kid_score` and `mom_iq`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -144,7 +144,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: indicator-variables-interactions-and-centering-1
 #| echo: false
 learnr2::question(
-  "Add a new chunk to analysis.qmd that summarizes kidiq grouped by maternal high-school completion (mom_hs), reporting child count (n), mean and standard deviation of child test score (mean_kid_score, sd_kid_score), and mean and standard deviation of maternal IQ (mean_mom_iq, sd_mom_iq), ordered by mom_hs with summary statistics rounded to 1 decimal place. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Add a chunk to analysis.qmd that summarizes kidiq for each value of mom_hs: the number of children, and the mean and standard deviation of both kid_score and mom_iq. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -170,11 +170,11 @@ kidiq |>
 
 ###
 
-Children of mothers who completed high school (`n = 341`) average `89.3` (`SD = 19.0`) compared with `77.5` (`SD = 22.6`) among children whose mothers did not (`n = 93`), an unadjusted `11.8`-point gap. High-school graduates also score `10.3` points higher on the normed maternal test (`102.2` vs `91.9`), meaning a single-predictor schooling gap blends education with maternal test differences.
+Children of high-school graduates score 11.8 points higher on average. But their mothers also score 10.3 points higher on IQ, so this one gap mixes schooling with IQ.
 
 ### Exercise 2
 
-Replace the code in that chunk to fit three ordinary least-squares regressions predicting `kid_score` on `kidiq`—using `mom_hs` alone (`"Binary only"`), `mom_iq` alone (`"Continuous only"`), and both `mom_hs` and `mom_iq` additively (`"Additive both"`)—and stack their tidied terms into one table (`model`, `term`, `estimate`, `std.error`) rounded to `2` decimal places. Render.
+Replace the code in that chunk so that it fits three least-squares regressions of `kid_score`: on `mom_hs` alone, on `mom_iq` alone, and on both. Show their coefficients together in one table. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -182,7 +182,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: indicator-variables-interactions-and-centering-2
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk to fit three ordinary least-squares regressions predicting kid_score on kidiq---using mom_hs alone (\"Binary only\"), mom_iq alone (\"Continuous only\"), and both mom_hs and mom_iq additively (\"Additive both\")---and stack their tidied terms into one table (model, term, estimate, std.error) rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that it fits three least-squares regressions of kid_score: on mom_hs alone, on mom_iq alone, and on both. Show their coefficients together in one table. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -204,11 +204,11 @@ bind_rows(
 
 ###
 
-Adjusting for `mom_iq` cuts the expected `mom_hs` difference nearly in half from `11.8` (`SE = 2.32`) to `5.95` (`SE = 2.21`), while comparing two children with identical maternal schooling whose mothers differ by `10` IQ points predicts a `5.6`-point child score gap (`0.56` per point, `SE = 0.06`). Because observed `mom_iq` spans `71.0` to `138.9`, the additive intercept `25.7` (`SE = 5.88`) extrapolates to a nonexistent baseline where `mom_iq = 0` and `mom_hs = 0`.
+Adjusting for `mom_iq` cuts the `mom_hs` difference about in half, from 11.8 to 5.95 points. The intercept, 25.7, describes a mother with an IQ of 0, which no mother in the data has.
 
 ### Exercise 3
 
-Replace the code in that chunk to fit an ordinary least-squares regression of `kid_score` on `mom_hs`, `mom_iq`, and their product interaction on `kidiq`, displaying `term`, `estimate`, `std.error`, and `95%` confidence bounds (`conf.low`, `conf.high`) rounded to `2` decimal places. Render.
+Replace the code in that chunk so that it fits a least-squares regression of `kid_score` on `mom_hs`, `mom_iq`, and their interaction, with 95% intervals. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -216,7 +216,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: indicator-variables-interactions-and-centering-3
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk to fit an ordinary least-squares regression of kid_score on mom_hs, mom_iq, and their product interaction on kidiq, displaying term, estimate, std.error, and 95% confidence bounds (conf.low, conf.high) rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that it fits a least-squares regression of kid_score on mom_hs, mom_iq, and their interaction, with 95% intervals. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -235,11 +235,11 @@ lm(kid_score ~ mom_hs * mom_iq, data = kidiq) |>
 
 ###
 
-Relaxing the parallel-lines constraint reveals a `0.97` (`SE = 0.15`) `mom_iq` slope among children of non-graduates and a `-0.48` (`SE = 0.16`, `95%` CI `[-0.80, -0.17]`) slope difference for children of high-school graduates. At the same time, `(Intercept)` drops to `-11.5` (`SE = 13.8`) and `mom_hs` balloons to `51.3` (`SE = 15.3`) because both evaluate far outside the data at `mom_iq = 0`.
+The interaction lets the two groups have different slopes. The `mom_iq` slope is 0.97 for children of non-graduates and 0.48 smaller for children of graduates.
 
 ### Exercise 4
 
-Replace the code in that chunk to extract the implied subgroup `intercept` and `slope_mom_iq` for `mom_hs = 0` and `mom_hs = 1` from that uncentered interaction regression, alongside predicted child scores at maternal IQs of `80`, `100`, and `120` (`pred_iq_80`, `pred_iq_100`, `pred_iq_120`) rounded to `2` decimal places. Render.
+Replace the code in that chunk so that it shows the intercept and `mom_iq` slope that the interaction model implies for each value of `mom_hs`, along with predicted scores at a maternal IQ of 80, 100, and 120. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -247,7 +247,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: indicator-variables-interactions-and-centering-4
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk to extract the implied subgroup intercept and slope_mom_iq for mom_hs = 0 and mom_hs = 1 from that uncentered interaction regression, alongside predicted child scores at maternal IQs of 80, 100, and 120 (pred_iq_80, pred_iq_100, pred_iq_120) rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that it shows the intercept and mom_iq slope that the interaction model implies for each value of mom_hs, along with predicted scores at a maternal IQ of 80, 100, and 120. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -273,11 +273,11 @@ tibble(mom_hs = c(0, 1)) |>
 
 ###
 
-Substituting `mom_hs = 0` and `mom_hs = 1` produces two distinct subgroup equations: $\widehat{\text{Kid Score}} = -11.5 + 0.97 \cdot \text{Mom IQ}$ and $\widehat{\text{Kid Score}} = 39.8 + 0.48 \cdot \text{Mom IQ}$. At `mom_iq = 80`, children of high-school graduates average `12.6` points higher (`78.6` vs `66.0`), whereas at `mom_iq = 100` the gap narrows to `2.8` points (`88.2` vs `85.4`) and reverses above `mom_iq = 106`.
+The model gives two lines, one per group. At an IQ of 80, children of graduates score 12.6 points higher, but at 100 the gap is only 2.8 points.
 
 ### Exercise 5
 
-Replace the code in that chunk so it creates `kidiq_c` with maternal IQ centered at `100` (`c_mom_iq = mom_iq - 100`), fits a Bayesian interaction regression `fit_kidiq` of `kid_score` on `mom_hs`, `c_mom_iq`, and their interaction with **rstanarm** (`2` chains, `1,000` iterations, silent refresh, seed `1`), and displays `fit_kidiq` to `2` decimal places. Render.
+Replace the code in that chunk so that it centers `mom_iq` at 100, saves the data as `kidiq_c`, and fits a Bayesian version of the interaction model with **rstanarm**, `fit_kidiq`. Print it. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -285,7 +285,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: indicator-variables-interactions-and-centering-5
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk so it creates kidiq_c with maternal IQ centered at 100 (c_mom_iq = mom_iq - 100), fits a Bayesian interaction regression fit_kidiq of kid_score on mom_hs, c_mom_iq, and their interaction with rstanarm (2 chains, 1,000 iterations, silent refresh, seed 1), and displays fit_kidiq to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that it centers mom_iq at 100, saves the data as kidiq_c, and fits a Bayesian version of the interaction model with rstanarm, fit_kidiq. Print it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -313,19 +313,44 @@ print(fit_kidiq, digits = 2)
 
 ###
 
-Centering `mom_iq` around its population norm of `100` preserves the `0.97` (`MAD_SD = 0.15`) non-graduate slope, `-0.49` (`MAD_SD = 0.17`) interaction difference, and `18.02` (`MAD_SD = 0.57`) residual standard deviation while making both main effects directly readable at `mom_iq = 100`. Children of non-graduate mothers with `mom_iq = 100` average `85.43` (`MAD_SD = 2.10`), and children of graduate mothers with `mom_iq = 100` score `2.79` (`MAD_SD = 2.29`) points higher.
+Centering at 100 leaves the slopes and `sigma` unchanged, but the intercept and the `mom_hs` effect now describe a mother with an IQ of 100. There, children of non-graduates average 85.43 and children of graduates score 2.79 points higher.
 
 ### Exercise 6
 
-Remove the display line from that `fit_kidiq` model chunk so `kidiq_c` and `fit_kidiq` stay stored silently, then add a new working chunk below it (`set.seed(1)`) evaluating posterior expected-mean draws and single-child predictive draws across `mom_hs = c(0, 1)` and `mom_iq = c(85, 100, 115)` (`c_mom_iq = mom_iq - 100`), printing `mom_hs`, `mom_iq`, posterior `median`, expected-mean `90%` bounds (`epred_q05`, `epred_q95`), and single-child `90%` bounds (`pred_q05`, `pred_q95`) rounded to `1` decimal place. Render.
-
-In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+In your own words, what does centering maternal IQ at 100 change in the model?
 
 ```{r}
 #| label: indicator-variables-interactions-and-centering-6
 #| echo: false
 learnr2::question(
-  "Remove the display line from that fit_kidiq model chunk so kidiq_c and fit_kidiq stay stored silently, then add a new working chunk below it (set.seed(1)) evaluating posterior expected-mean draws and single-child predictive draws across mom_hs = c(0, 1) and mom_iq = c(85, 100, 115) (c_mom_iq = mom_iq - 100), printing mom_hs, mom_iq, posterior median, expected-mean 90% bounds (epred_q05, epred_q95), and single-child 90% bounds (pred_q05, pred_q95) rounded to 1 decimal place. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "In your own words, what does centering maternal IQ at 100 change in the model?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The slopes stay the same, but the intercept and the high-school effect now describe a mother with an IQ of 100. Before centering, they described a mother with an IQ of 0, which no mother in the data has.
+
+###
+
+A coefficient is easiest to read when it describes a typical case. Centering at the population norm, 100, or at the sample mean does exactly that.
+
+### Exercise 7
+
+Remove the printing from that chunk, so that it only stores `kidiq_c` and `fit_kidiq`. In a new chunk below it, show 90% intervals for the expected score and for a single child, in each group, at a maternal IQ of 85, 100, and 115. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: indicator-variables-interactions-and-centering-7
+#| echo: false
+learnr2::question(
+  "Remove the printing from that chunk, so that it only stores kidiq_c and fit_kidiq. In a new chunk below it, show 90% intervals for the expected score and for a single child, in each group, at a maternal IQ of 85, 100, and 115. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -334,7 +359,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: indicator-variables-interactions-and-centering-6-answer
+#| label: indicator-variables-interactions-and-centering-7-answer
 #| echo: true
 set.seed(1)
 iq_grid <- expand_grid(mom_hs = c(0, 1), mom_iq = c(85, 100, 115)) |>
@@ -357,19 +382,19 @@ iq_grid |>
 
 ###
 
-At `mom_iq = 85`, subgroup expected means separate cleanly (`71.0` with `90%` band `[67.4, 74.3]` for `mom_hs = 0` versus `81.1` with `[78.6, 83.5]` for `mom_hs = 1`). Individual child `90%` forecast intervals remain roughly `60` points wide (`[40.8, 102.0]` and `[52.6, 110.0]`) because child-to-child residual scatter ($\hat{\sigma} = 18.02$) dominates parameter uncertainty.
+At an IQ of 85, the two groups' expected scores separate cleanly, 71.0 against 81.1. But each child's 90% interval is about 60 points wide, because children vary so much around the line.
 
-### Exercise 7
+### Exercise 8
 
-Replace the code in the working chunk to classify `mom_age` in `kidiq_c` into three brackets (`"17-20"` for `20` and under, `"21-24"` for `21` to `24`, and `"25-29"` for `25` and older) and compare two ordinary least-squares regressions of `kid_score` on `c_mom_iq`, `mom_hs`, and maternal age bracket—first using `"17-20"` as the reference category and second using `"25-29"` as the reference category—printing `baseline`, `term`, `estimate`, and `std.error` rounded to `2` decimal places. Render.
+Replace the code in the working chunk so that it groups `mom_age` into brackets of 17 to 20, 21 to 24, and 25 to 29, and adds them to a least-squares regression on `c_mom_iq` and `mom_hs`. Fit it with the youngest, then the oldest, bracket as the baseline. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: indicator-variables-interactions-and-centering-7
+#| label: indicator-variables-interactions-and-centering-8
 #| echo: false
 learnr2::question(
-  "Replace the code in the working chunk to classify mom_age in kidiq_c into three brackets (\"17-20\" for 20 and under, \"21-24\" for 21 to 24, and \"25-29\" for 25 and older) and compare two ordinary least-squares regressions of kid_score on c_mom_iq, mom_hs, and maternal age bracket---first using \"17-20\" as the reference category and second using \"25-29\" as the reference category---printing baseline, term, estimate, and std.error rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in the working chunk so that it groups mom_age into brackets of 17 to 20, 21 to 24, and 25 to 29, and adds them to a least-squares regression on c_mom_iq and mom_hs. Fit it with the youngest, then the oldest, bracket as the baseline. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -378,7 +403,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: indicator-variables-interactions-and-centering-7-answer
+#| label: indicator-variables-interactions-and-centering-8-answer
 #| echo: true
 kidiq_age <- kidiq_c |>
   mutate(
@@ -408,19 +433,19 @@ bind_rows(
 
 ###
 
-A `3`-level categorical factor expands into `2` indicator columns measured against the omitted baseline, and switching that baseline from `"17-20"` to `"25-29"` leaves `c_mom_iq` (`0.57`, `SE = 0.06`) and `mom_hs` (`5.64`, `SE = 2.26`) unchanged. Only `(Intercept)` shifts by `+1.97` (`81.3` to `83.3`), flipping `age_25-29 = 1.97` (`SE = 2.54`) into `age_17-20 = -1.97` (`SE = 2.54`) and shifting `age_21-24` from `1.06` to `-0.91`.
+A factor with 3 levels becomes 2 indicators, each compared with the baseline. Switching the baseline changes only the intercept and the age terms, while the `c_mom_iq` and `mom_hs` coefficients stay at 0.57 and 5.64.
 
-### Exercise 8
+### Exercise 9
 
-Replace the code in the working chunk (`set.seed(1)`) to add two diagnostic columns to `kidiq_c`—an exact complement indicator `mom_no_hs = 1 - mom_hs` and a noisy duplicate predictor `c_mom_iq_dup` equal to `c_mom_iq` plus standard-deviation-`2` normal noise—and stack tidied ordinary least-squares results (`model`, `term`, `estimate`, `std.error`) across `"Clean additive"` (`mom_hs + c_mom_iq`), `"Exact collinearity"` (`mom_hs + mom_no_hs + c_mom_iq`), and `"Near collinearity"` (`mom_hs + c_mom_iq + c_mom_iq_dup`) rounded to `2` decimal places. Render.
+Replace the code in the working chunk so that it compares three least-squares fits: the model on `mom_hs` and `c_mom_iq`, the same model plus the exact opposite of `mom_hs`, and the same model plus a slightly noisy copy of `c_mom_iq`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: indicator-variables-interactions-and-centering-8
+#| label: indicator-variables-interactions-and-centering-9
 #| echo: false
 learnr2::question(
-  "Replace the code in the working chunk (set.seed(1)) to add two diagnostic columns to kidiq_c---an exact complement indicator mom_no_hs = 1 - mom_hs and a noisy duplicate predictor c_mom_iq_dup equal to c_mom_iq plus standard-deviation-2 normal noise---and stack tidied ordinary least-squares results (model, term, estimate, std.error) across \"Clean additive\" (mom_hs + c_mom_iq), \"Exact collinearity\" (mom_hs + mom_no_hs + c_mom_iq), and \"Near collinearity\" (mom_hs + c_mom_iq + c_mom_iq_dup) rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in the working chunk so that it compares three least-squares fits: the model on mom_hs and c_mom_iq, the same model plus the exact opposite of mom_hs, and the same model plus a slightly noisy copy of c_mom_iq. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -429,7 +454,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: indicator-variables-interactions-and-centering-8-answer
+#| label: indicator-variables-interactions-and-centering-9-answer
 #| echo: true
 set.seed(1)
 kidiq_col <- kidiq_c |>
@@ -452,19 +477,19 @@ bind_rows(
 
 ###
 
-Because `mom_hs + mom_no_hs - 1 = 0` for every row, the likelihood forms a flat ridge along which `mom_no_hs` is nonidentified (`estimate = NA`). Under near collinearity (`c_mom_iq` and `c_mom_iq_dup`), both predictors remain mathematically identified, yet `c_mom_iq`'s standard error explodes more than sevenfold from `0.06` to `0.45` as `0.86` and `-0.29` split the underlying `0.56` slope.
+The exact opposite of `mom_hs` carries no new information, so its coefficient is `NA`. The noisy copy can be estimated, but the standard error on `c_mom_iq` jumps from 0.06 to 0.45.
 
-### Exercise 9
+### Exercise 10
 
-Replace the code in the working chunk to construct normalized survey poststratification weights `w` (mean `1`) on `kidiq_c` matching a target population where `40%` of mothers lack high-school diplomas (`mom_hs == 0`) and `60%` hold diplomas (`mom_hs == 1`), then compare unweighted and `w`-weighted least-squares additive regressions of `kid_score` on `mom_hs` and `c_mom_iq` (`weighting`, `term`, `estimate`, `std.error`) rounded to `2` decimal places. Render.
+Replace the code in the working chunk so that it weights the sample to match a population in which 40% of mothers did not finish high school. Compare the unweighted and weighted fits of `kid_score` on `mom_hs` and `c_mom_iq`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: indicator-variables-interactions-and-centering-9
+#| label: indicator-variables-interactions-and-centering-10
 #| echo: false
 learnr2::question(
-  "Replace the code in the working chunk to construct normalized survey poststratification weights w (mean 1) on kidiq_c matching a target population where 40% of mothers lack high-school diplomas (mom_hs == 0) and 60% hold diplomas (mom_hs == 1), then compare unweighted and w-weighted least-squares additive regressions of kid_score on mom_hs and c_mom_iq (weighting, term, estimate, std.error) rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in the working chunk so that it weights the sample to match a population in which 40% of mothers did not finish high school. Compare the unweighted and weighted fits of kid_score on mom_hs and c_mom_iq. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -473,7 +498,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: indicator-variables-interactions-and-centering-9-answer
+#| label: indicator-variables-interactions-and-centering-10-answer
 #| echo: true
 kidiq_w <- kidiq_c |>
   mutate(
@@ -495,19 +520,19 @@ bind_rows(
 
 ###
 
-Upweighting non-graduate mothers from their `21.4%` (`93 / 434`) sample share to `40%` pulls the pooled additive `c_mom_iq` slope up from `0.56` to `0.64` and trims `mom_hs` from `5.95` to `5.15`. Weighted regression matters most when an unmodeled interaction (`0.97` vs `0.48` subgroup slopes) causes the average population line to depend on group proportions.
+Only 21.4% of the sample's mothers lack a diploma, so weighting counts each of them more heavily. That raises the `c_mom_iq` slope from 0.56 to 0.64, because this model leaves out the interaction.
 
-### Exercise 10
+### Exercise 11
 
-Replace the code in the working chunk with a rough scatterplot of `kid_score` against `mom_iq` from `kidiq_c` colored by maternal high-school status and overlaid with the two subgroup posterior-median regression lines from `fit_kidiq`. Render.
+Replace the code in the working chunk with a rough scatterplot of `kid_score` against `mom_iq`, colored by `mom_hs`, with the two fitted lines from `fit_kidiq`. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: indicator-variables-interactions-and-centering-10
+#| label: indicator-variables-interactions-and-centering-11
 #| echo: false
 learnr2::question(
-  "Replace the code in the working chunk with a rough scatterplot of kid_score against mom_iq from kidiq_c colored by maternal high-school status and overlaid with the two subgroup posterior-median regression lines from fit_kidiq. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace the code in the working chunk with a rough scatterplot of kid_score against mom_iq, colored by mom_hs, with the two fitted lines from fit_kidiq. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -518,7 +543,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: indicator-variables-interactions-and-centering-10-answer
+#| label: indicator-variables-interactions-and-centering-11-answer
 #| echo: true
 #| fig-alt: "Scatterplot of 434 preschool cognitive test scores against maternal IQ colored by whether the mother completed high school, overlaid with two non-parallel Bayesian posterior-median regression lines. The line for children of mothers without high school rises almost twice as steeply as the line for children of high-school graduates, crossing near maternal IQ 106."
 grid_kid <- expand_grid(
@@ -545,19 +570,19 @@ grid_kid |>
 
 ###
 
-Overlaying the fitted interaction lines directly on the raw data shows why parallel additive lines misrepresent the lower end of maternal IQ: below `mom_iq = 90`, children of mothers without diplomas fall sharply behind, whereas above `mom_iq = 105` the two groups overlap closely.
+The lines are not parallel. Below an IQ of about 90, children of non-graduates fall well behind, while above about 105 the two groups overlap.
 
-### Exercise 11
+### Exercise 12
 
-Polish that child test-score interaction graphic into a publication-ready figure. Label the two maternal education groups `"Completed High School"` and `"Did Not Complete High School"`, layer `90%` posterior expected-line ribbons and posterior-median lines from `fit_kidiq` across each group's observed `mom_iq` span alongside a vertical dashed reference line at `mom_iq = 100` and semi-transparent data points, apply a minimal theme with the legend on top, and add a declarative title, a takeaway subtitle citing the `0.97` versus `0.48` slopes, readable axis labels, and a source caption. Render.
+Improve the plot. Name the two groups in words, add a 90% band around each line, and mark an IQ of 100. Add a title, axis labels, a subtitle that states the main finding, and a caption giving the source. Give it a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: indicator-variables-interactions-and-centering-11
+#| label: indicator-variables-interactions-and-centering-12
 #| echo: false
 learnr2::question(
-  "Polish that child test-score interaction graphic into a publication-ready figure. Label the two maternal education groups \"Completed High School\" and \"Did Not Complete High School\", layer 90% posterior expected-line ribbons and posterior-median lines from fit_kidiq across each group's observed mom_iq span alongside a vertical dashed reference line at mom_iq = 100 and semi-transparent data points, apply a minimal theme with the legend on top, and add a declarative title, a takeaway subtitle citing the 0.97 versus 0.48 slopes, readable axis labels, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Name the two groups in words, add a 90% band around each line, and mark an IQ of 100. Add a title, axis labels, a subtitle that states the main finding, and a caption giving the source. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -568,7 +593,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: indicator-variables-interactions-and-centering-11-answer
+#| label: indicator-variables-interactions-and-centering-12-answer
 #| echo: true
 #| fig-alt: "Scatterplot of child cognitive test scores against maternal IQ for 434 children in the National Longitudinal Survey of Youth, showing 90% Bayesian expected-line ribbons and posterior-median lines for mothers who completed high school and mothers who did not. The non-graduate slope of 0.97 points per maternal IQ point is roughly double the 0.48 graduate slope, narrowing the gap from 12.6 points at IQ 80 to 2.8 points at the dashed IQ 100 norm."
 hs_labels <- c(
@@ -641,9 +666,34 @@ ggplot(plot_lines, aes(x = mom_iq, y = med, color = hs_group, fill = hs_group)) 
 
 ###
 
-Restricting each subgroup ribbon to its observed `mom_iq` range avoids visual extrapolation into empty cells (`mom_iq > 130` for non-graduates), while the dashed `mom_iq = 100` line marks the exact vertical slice where `fit_kidiq` reads off `85.43` and `+2.79`.
+Each band stops at the edge of its group's data, so the plot does not extrapolate. No mother without a diploma, for instance, has an IQ above 130.
 
-### Exercise 12
+### Exercise 13
+
+Describe what this graphic shows.
+
+```{r}
+#| label: indicator-variables-interactions-and-centering-13
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The graphic plots children's test scores against their mothers' IQ, with a line and 90% band for mothers who did and did not finish high school. Scores rise 0.97 points per IQ point for children of non-graduates, but only 0.48 for children of graduates.
+
+###
+
+With an interaction like this one, there is no single effect of finishing high school. The size of the gap depends on the mother's IQ.
+
+### Exercise 14
 
 Commit `analysis.qmd` with the message below, and push.
 
@@ -654,7 +704,7 @@ Model interaction and centering on child test scores
 In the bash Terminal, run `git log --oneline -3`. CP/CR.
 
 ```{r}
-#| label: indicator-variables-interactions-and-centering-12
+#| label: indicator-variables-interactions-and-centering-14
 #| echo: false
 learnr2::question(
   "Commit analysis.qmd with the message below, and push. Model interaction and centering on child test scores In the bash Terminal, run git log --oneline -3. CP/CR.",
@@ -673,11 +723,11 @@ multiple-predictors $ git log --oneline -3
 
 ###
 
-Every model in this first analysis evaluated uncertainty on a single dataset (`kidiq`). Predicting a future wave of `435` congressional contests requires combining multiple district predictors with simulation draws across new predictor matrices $\tilde{X}$.
+Every model so far was fit and read on one dataset. A forecast applies a fitted model to new predictor values, here for all 435 House districts in a later election.
 
 ## Forecasting congressional elections with multiple predictors
 
-District-level U.S. House elections depend jointly on baseline district partisanship and personal incumbency advantage, complicated by dozens of uncontested seats each cycle. This section fits a multiple-predictor Bayesian forecast on `1986` and `1988` House outcomes (`435` districts), checks cross-cycle parameter shifts, and simulates `1990` district intervals, chamber-wide seat totals, and single-vote tie probabilities.
+U.S. House results depend on a district's past vote and on whether an incumbent runs, and dozens of seats go uncontested each cycle. This section fits a forecast on the 1986 and 1988 elections in 435 districts and checks it against 1990.
 
 ### Exercise 1
 
@@ -704,11 +754,11 @@ congress.csv
 
 ###
 
-Compiled across all `435` U.S. House districts in `1986`, `1988`, and `1990`, `congress.csv` pairs incumbency codes (`-1` Republican incumbent seeking reelection, `0` open seat, `+1` Democratic incumbent seeking reelection) with raw Democratic shares of the two-party vote (`v86`, `v88`, `v90`) and imputed shares (`v86_adj`, `v88_adj`, `v90_adj`).
+`congress.csv` covers all 435 House districts in 1986, 1988, and 1990. Incumbency is coded -1 for a Republican incumbent, 0 for an open seat, and 1 for a Democratic incumbent.
 
 ### Exercise 2
 
-Add a new chunk to `analysis.qmd` that reads `data/congress.csv` silently and summarizes the `1986`, `1988`, and `1990` House elections across all `435` districts: counts of uncontested Republican seats (`uncontested_rep`, vote share equal to `0`), contested races (`contested`, strictly between `0` and `1`), and uncontested Democratic seats (`uncontested_dem`, vote share equal to `1`), alongside mean raw Democratic vote share (`mean_raw`) and mean adjusted vote share (`mean_adj`) rounded to `3` decimal places. Render.
+Add a chunk to `analysis.qmd` that reads `data/congress.csv` and, for each of 1986, 1988, and 1990, counts the contested seats and the seats left uncontested by each party, and shows the mean raw and adjusted Democratic vote share. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -716,7 +766,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: forecasting-congressional-elections-with-multiple-predictors-2
 #| echo: false
 learnr2::question(
-  "Add a new chunk to analysis.qmd that reads data/congress.csv silently and summarizes the 1986, 1988, and 1990 House elections across all 435 districts: counts of uncontested Republican seats (uncontested_rep, vote share equal to 0), contested races (contested, strictly between 0 and 1), and uncontested Democratic seats (uncontested_dem, vote share equal to 1), alongside mean raw Democratic vote share (mean_raw) and mean adjusted vote share (mean_adj) rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Add a chunk to analysis.qmd that reads data/congress.csv and, for each of 1986, 1988, and 1990, counts the contested seats and the seats left uncontested by each party, and shows the mean raw and adjusted Democratic vote share. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -747,11 +797,11 @@ tibble(
 
 ###
 
-Roughly one-sixth of the U.S. House went uncontested each cycle: `73` seats in `1986` (`18` Republican, `55` Democratic), `78` in `1988` (`18` Republican, `60` Democratic), and `86` in `1990` (`37` Republican, `49` Democratic). Replacing boundary spikes at `0.00` and `1.00` with `0.25` and `0.75` approximates underlying two-party support had a challenger entered and brings mean Democratic vote share from `0.570` down to `0.544` in `1988`.
+About one seat in six went uncontested each cycle, with a vote share of exactly 0 or 1. The adjusted shares replace those with 0.25 and 0.75, a rough guess at the vote had a challenger run.
 
 ### Exercise 3
 
-Replace the code in that chunk to group `data/congress.csv` by `1988` incumbency status (`inc88`: `-1` Republican incumbent, `0` open seat, `1` Democratic incumbent), reporting district count (`n_districts`), contested `1988` race count (`contested_88`), mean `1986` adjusted vote (`mean_v86_adj`), mean `1988` adjusted vote (`mean_v88_adj`), and the proportion of seats won by Democrats (`dem_win_share`, `v88_adj > 0.5`) ordered by `inc88` and rounded to `3` decimal places. Render.
+Replace the code in that chunk so that it summarizes the 1988 election by `inc88`: the number of districts and of contested races, the mean adjusted vote in 1986 and 1988, and the share of seats Democrats won. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -759,7 +809,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: forecasting-congressional-elections-with-multiple-predictors-3
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk to group data/congress.csv by 1988 incumbency status (inc88: -1 Republican incumbent, 0 open seat, 1 Democratic incumbent), reporting district count (n_districts), contested 1988 race count (contested_88), mean 1986 adjusted vote (mean_v86_adj), mean 1988 adjusted vote (mean_v88_adj), and the proportion of seats won by Democrats (dem_win_share, v88_adj > 0.5) ordered by inc88 and rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that it summarizes the 1988 election by inc88: the number of districts and of contested races, the mean adjusted vote in 1986 and 1988, and the share of seats Democrats won. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -785,11 +835,11 @@ read_csv("data/congress.csv", show_col_types = FALSE) |>
 
 ###
 
-Incumbents dominated `1988` House elections: Democrats won `99.2%` (`243` of `245`) of seats defended by Democratic incumbents (`mean_v88_adj = 0.697`) and just `2.5%` (`4` of `160`) of seats defended by Republican incumbents (`mean_v88_adj = 0.316`). Only `30` districts were open (`inc88 = 0`, `27` contested), splitting `40.0%` Democratic (`mean_v88_adj = 0.501`) and separating personal incumbency from `1986` baseline vote (`mean_v86_adj = 0.470`).
+Incumbents dominated in 1988. Democrats won 243 of the 245 seats their incumbents defended, and only 4 of the 160 that Republican incumbents defended.
 
 ### Exercise 4
 
-Replace the code in that chunk so it stores `data/congress.csv` in `congress`, fits a Bayesian linear regression `fit_cong88` of `v88_adj` on `v86_adj` and `inc88` with **rstanarm** (`2` chains, `1,000` iterations, silent refresh, seed `1`), and displays `fit_cong88` to `3` decimal places. Render.
+Replace the code in that chunk so that it saves the data as `congress` and fits a Bayesian regression of `v88_adj` on `v86_adj` and `inc88` with **rstanarm**, `fit_cong88`. Print it. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -797,7 +847,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: forecasting-congressional-elections-with-multiple-predictors-4
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk so it stores data/congress.csv in congress, fits a Bayesian linear regression fit_cong88 of v88_adj on v86_adj and inc88 with rstanarm (2 chains, 1,000 iterations, silent refresh, seed 1), and displays fit_cong88 to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that it saves the data as congress and fits a Bayesian regression of v88_adj on v86_adj and inc88 with rstanarm, fit_cong88. Print it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -824,11 +874,11 @@ print(fit_cong88, digits = 3)
 
 ###
 
-Holding `1986` adjusted vote constant (`v86_adj` slope `0.519`, `MAD_SD = 0.031`), each unit step on `inc88` shifts `1988` Democratic vote share by `0.097` (`9.7` percentage points, `MAD_SD = 0.006`), implying a `19.4`-point swing between a Republican incumbent (`-1`) and a Democratic incumbent (`+1`). Residual standard deviation $\hat{\sigma} = 0.067$ (`MAD_SD = 0.002`) indicates district outcomes scatter by roughly `6.7` percentage points around the linear predictor.
+Holding the 1986 vote constant, each step in `inc88` adds 9.7 points to the Democratic share, a swing of 19.4 points from a Republican to a Democratic incumbent. Districts scatter about 6.7 points around the line.
 
 ### Exercise 5
 
-Remove the display line from that `fit_cong88` chunk so `congress` and `fit_cong88` remain stored silently, then add a new working chunk below it comparing three ordinary least-squares `1988` specifications—`"Adjusted (all 435)"` (`v88_adj` on `v86_adj` and `inc88`), `"Contested 1988 only"` (the `357` contested `1988` races), and `"Raw unadjusted (all 435)"` (`v88` on `v86` and `inc88`)—reporting `specification`, `n_districts`, `intercept`, `slope_past_vote`, `slope_inc`, and residual standard deviation `sigma` rounded to `3` decimal places. Render.
+Remove the printing from that chunk, so that it only stores `congress` and `fit_cong88`. In a new chunk below it, compare three least-squares fits for 1988: on the adjusted shares, on the contested races only, and on the raw shares. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -836,7 +886,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: forecasting-congressional-elections-with-multiple-predictors-5
 #| echo: false
 learnr2::question(
-  "Remove the display line from that fit_cong88 chunk so congress and fit_cong88 remain stored silently, then add a new working chunk below it comparing three ordinary least-squares 1988 specifications---\"Adjusted (all 435)\" (v88_adj on v86_adj and inc88), \"Contested 1988 only\" (the 357 contested 1988 races), and \"Raw unadjusted (all 435)\" (v88 on v86 and inc88)---reporting specification, n_districts, intercept, slope_past_vote, slope_inc, and residual standard deviation sigma rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Remove the printing from that chunk, so that it only stores congress and fit_cong88. In a new chunk below it, compare three least-squares fits for 1988: on the adjusted shares, on the contested races only, and on the raw shares. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -872,11 +922,11 @@ tibble(
 
 ###
 
-Imputing `0.25` and `0.75` keeps the `435`-district fit (`slope_past_vote = 0.521`, `slope_inc = 0.096`, `sigma = 0.067`) tightly aligned with the `357` genuinely contested `1988` races (`0.531`, `0.087`, and identical `sigma = 0.067`). Feeding raw `0` and `1` spikes directly into linear regression nearly doubles `sigma` to `0.131` and inflates apparent incumbency advantage to `0.137` because unopposed incumbents receive artificial `100%` totals.
+The fit on adjusted shares nearly matches the fit on contested races alone. The raw shares, with their spikes at 0 and 1, nearly double `sigma` to 0.131 and inflate the incumbency effect.
 
 ### Exercise 6
 
-Replace the code in the working chunk to compare cross-sectional least-squares fits across two consecutive election transitions—`"1986 -> 1988"` (`v88_adj` on `v86_adj` and `inc88`) and `"1988 -> 1990"` (`v90_adj` on `v88_adj` and `inc90`)—aligning predictor names as `past_vote` and `incumbency` and printing `cycle`, `term`, `estimate`, `std.error`, `conf.low`, and `conf.high` rounded to `3` decimal places. Render.
+Replace the code in the working chunk so that it fits the same least-squares model to two pairs of elections, 1988 on 1986 and 1990 on 1988, and shows both sets of coefficients with 95% intervals. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -884,7 +934,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: forecasting-congressional-elections-with-multiple-predictors-6
 #| echo: false
 learnr2::question(
-  "Replace the code in the working chunk to compare cross-sectional least-squares fits across two consecutive election transitions---\"1986 -> 1988\" (v88_adj on v86_adj and inc88) and \"1988 -> 1990\" (v90_adj on v88_adj and inc90)---aligning predictor names as past_vote and incumbency and printing cycle, term, estimate, std.error, conf.low, and conf.high rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in the working chunk so that it fits the same least-squares model to two pairs of elections, 1988 on 1986 and 1990 on 1988, and shows both sets of coefficients with 95% intervals. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -913,11 +963,11 @@ bind_rows(
 
 ###
 
-Fitting identical models across consecutive waves—the "secret weapon" of repeated cross-sectional regression—shows `past_vote` persistence remaining stable (`0.521` vs `0.513`) while `incumbency` drops sharply from `0.096` (`95%` CI `[0.083, 0.110]`) in `1988` to `0.066` (`[0.049, 0.082]`) in the anti-incumbent `1990` midterm alongside a `+0.015` intercept shift (`0.238` to `0.253`). Forecasting `1990` strictly from `fit_cong88` omits these election-level parameter shifts.
+Fitting the same model to each election in turn, a method sometimes called the secret weapon, shows what changes. The past vote's effect stays near 0.52, but the incumbency effect falls from 0.096 to 0.066 in 1990.
 
 ### Exercise 7
 
-Replace the code in the working chunk (`set.seed(1)`) to generate `1990` district-by-district posterior predictive simulations from `fit_cong88` plugging in `v88_adj` as prior vote share and `inc90` as incumbency, then display the `8` districts whose posterior median forecast sits closest to `0.500` (`district`, `inc90`, `v88_adj`, `pred_median`, `pred_sd`, `q05`, `q95`, `v90_adj`) rounded to `3` decimal places. Render.
+Replace the code in the working chunk so that it uses `fit_cong88` to simulate the 1990 vote in every district, from the 1988 vote and 1990 incumbency. Show the 8 districts whose median forecast is closest to 50%, with their actual results. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -925,7 +975,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: forecasting-congressional-elections-with-multiple-predictors-7
 #| echo: false
 learnr2::question(
-  "Replace the code in the working chunk (set.seed(1)) to generate 1990 district-by-district posterior predictive simulations from fit_cong88 plugging in v88_adj as prior vote share and inc90 as incumbency, then display the 8 districts whose posterior median forecast sits closest to 0.500 (district, inc90, v88_adj, pred_median, pred_sd, q05, q95, v90_adj) rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in the working chunk so that it uses fit_cong88 to simulate the 1990 vote in every district, from the 1988 vote and 1990 incumbency. Show the 8 districts whose median forecast is closest to 50%, with their actual results. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -958,11 +1008,11 @@ congress |>
 
 ###
 
-All `8` closest `1990` forecasts are open seats (`inc90 = 0`), led by `district = 147` (`pred_median = 0.532`, `actual = 0.511`) and `district = 434` (`pred_median = 0.465`, `actual = 0.608`). Every district carries `pred_sd` of `0.066` to `0.068`—barely above $\hat{\sigma} = 0.067$ because $n = 435$ pins down the regression plane tightly—yielding `90%` district intervals roughly `22` percentage points wide (such as `[0.413, 0.634]`).
+All 8 of the closest races are open seats. Each district's 90% interval is about 22 points wide, almost all of it from the district-level noise, `sigma`.
 
 ### Exercise 8
 
-Replace the code in the working chunk (`set.seed(1)`) to summarize those `435`-district `1990` predictive draws into an `8`-row summary table (`metric`, `value` rounded to `3` decimal places): median, standard deviation, `5th` percentile, and `95th` percentile of total simulated Democratic seats (`pred > 0.5` summed within each draw), actual `1990` Democratic seats (`v90_adj > 0.5`), `50%` and `90%` district interval coverage across all `435` seats, and `90%` interval coverage across the `349` contested `1990` seats. Render.
+Replace the code in the working chunk so that it counts, in each simulation, the seats Democrats win in 1990. Compare that total with the actual one, and show how often the district intervals contain the actual result. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -970,7 +1020,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: forecasting-congressional-elections-with-multiple-predictors-8
 #| echo: false
 learnr2::question(
-  "Replace the code in the working chunk (set.seed(1)) to summarize those 435-district 1990 predictive draws into an 8-row summary table (metric, value rounded to 3 decimal places): median, standard deviation, 5th percentile, and 95th percentile of total simulated Democratic seats (pred > 0.5 summed within each draw), actual 1990 Democratic seats (v90_adj > 0.5), 50% and 90% district interval coverage across all 435 seats, and 90% interval coverage across the 349 contested 1990 seats. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in the working chunk so that it counts, in each simulation, the seats Democrats win in 1990. Compare that total with the actual one, and show how often the district intervals contain the actual result. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1020,11 +1070,11 @@ tibble(
 
 ###
 
-Summing binary indicators $\sum_{i=1}^{435} I(\tilde{y}_i > 0.5)$ within each posterior draw propagates shared parameter correlations across all `435` races, yielding `260` predicted Democratic seats (`SD = 2.48`, `90%` interval `[256, 264]`). Democrats actually won `267` seats—just outside `[256, 264]`—and empirical `90%` district coverage reached `81.4%` overall (`79.4%` among contested seats) because `fit_cong88` excluded national election-to-election partisan swings.
+Counting seats within each simulation forecasts 260 Democratic seats, but Democrats won 267. The 90% district intervals held only 81.4% of results, because the model leaves out national swings between elections.
 
 ### Exercise 9
 
-Replace the code in the working chunk (`set.seed(1)`) to estimate the probability of a single-vote tie (`0.5` plus or minus `1 / (2 * 200,000)` assuming `200,000` voters per district) across the `5` closest `1990` toss-up districts plus safe `district = 1`, comparing raw draw share inside that narrow tie band (`direct_sim`), draw share inside `[0.45, 0.55]` scaled by `0.10 * 200,000` (`coarse_sim`), the `432`-degree-of-freedom Student-$t$ probability (`analytic_t`, rounded to `7` decimal places), and `one_in_n` (`1 / analytic_t` rounded to whole numbers). Render.
+Replace the code in the working chunk so that it estimates the chance of a tie decided by one vote, among 200,000 voters, in the 5 closest districts and in district 1. Compare a direct count of draws, a wider window, and a t distribution. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1032,7 +1082,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: forecasting-congressional-elections-with-multiple-predictors-9
 #| echo: false
 learnr2::question(
-  "Replace the code in the working chunk (set.seed(1)) to estimate the probability of a single-vote tie (0.5 plus or minus 1 / (2 * 200,000) assuming 200,000 voters per district) across the 5 closest 1990 toss-up districts plus safe district = 1, comparing raw draw share inside that narrow tie band (direct_sim), draw share inside [0.45, 0.55] scaled by 0.10 * 200,000 (coarse_sim), the 432-degree-of-freedom Student-t probability (analytic_t, rounded to 7 decimal places), and one_in_n (1 / analytic_t rounded to whole numbers). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in the working chunk so that it estimates the chance of a tie decided by one vote, among 200,000 voters, in the 5 closest districts and in district 1. Compare a direct count of draws, a wider window, and a t distribution. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1080,11 +1130,11 @@ dist_all |>
 
 ###
 
-Counting raw simulation hits inside a `0.000005`-wide interval (`direct_sim`) returns `0` across all `1,000` draws even in dead-even open seats. Combining simulation moments (`pred_mean`, `pred_sd`) with coarse window scaling (`coarse_sim`) or the $t_{432}$ predictive density (`analytic_t`) smoothly distinguishes a `1`-in-`36,942` decisive-vote chance in toss-up `district = 147` from a `1`-in-`14,877,895` chance in safe `district = 1` (`pred_mean = 0.738`).
+A one-vote window is so narrow that no draw lands in it, so the direct count is 0. The smoother methods give about 1 in 36,942 for the closest district and 1 in 14,877,895 for district 1.
 
 ### Exercise 10
 
-Replace the code in the working chunk (`set.seed(1)`) with a rough three-panel scatterplot of `1990` adjusted Democratic vote share (`v90_adj`) against `1988` adjusted vote share (`v88_adj`) faceted by `1990` incumbency (`-1`, `0`, `1`), layering out-of-sample `90%` posterior predictive ribbons and median lines from `fit_cong88` plus a dashed horizontal line at `0.5`. Render.
+Replace the code in the working chunk with a rough plot of `v90_adj` against `v88_adj`, one panel per value of `inc90`, with the 90% forecast band and median line from `fit_cong88` and a dashed line at 0.5. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -1092,7 +1142,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: forecasting-congressional-elections-with-multiple-predictors-10
 #| echo: false
 learnr2::question(
-  "Replace the code in the working chunk (set.seed(1)) with a rough three-panel scatterplot of 1990 adjusted Democratic vote share (v90_adj) against 1988 adjusted vote share (v88_adj) faceted by 1990 incumbency (-1, 0, 1), layering out-of-sample 90% posterior predictive ribbons and median lines from fit_cong88 plus a dashed horizontal line at 0.5. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace the code in the working chunk with a rough plot of v90_adj against v88_adj, one panel per value of inc90, with the 90% forecast band and median line from fit_cong88 and a dashed line at 0.5. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1133,11 +1183,11 @@ grid_c90 |>
 
 ###
 
-Faceting by `inc90` separates the additive `+0.097` incumbency step across panels while making visible both the horizontal `y = 0.25` and `y = 0.75` bands of imputed uncontested `1990` seats and the steeper scatter among open seats (`inc90 = 0`).
+Each panel shifts the band up by the incumbency effect. The flat rows of points at 0.25 and 0.75 are the uncontested seats.
 
 ### Exercise 11
 
-Polish that `1990` congressional forecast graphic into a publication-ready figure (`set.seed(1)`). Order the three panels `"Republican Incumbent"`, `"Open Seat"`, and `"Democratic Incumbent"`, distinguish `"Contested 1990 Race"` from `"Uncontested (Imputed 25% / 75%)"` by point color over the `90%` predictive ribbon, posterior-median forecast line, and dashed `50%` majority threshold, format both axes as percentages, apply a minimal theme with top legend, and add a declarative title, a takeaway subtitle citing `81.4%` empirical `90%` coverage and `260` predicted versus `267` actual Democratic seats, readable axis labels, and a source caption. Render.
+Improve the plot. Name the panels in words, color contested and uncontested races differently, and show both axes as percentages. Add a title, axis labels, a subtitle that states the main finding, and a caption giving the source. Give it a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -1145,7 +1195,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: forecasting-congressional-elections-with-multiple-predictors-11
 #| echo: false
 learnr2::question(
-  "Polish that 1990 congressional forecast graphic into a publication-ready figure (set.seed(1)). Order the three panels \"Republican Incumbent\", \"Open Seat\", and \"Democratic Incumbent\", distinguish \"Contested 1990 Race\" from \"Uncontested (Imputed 25% / 75%)\" by point color over the 90% predictive ribbon, posterior-median forecast line, and dashed 50% majority threshold, format both axes as percentages, apply a minimal theme with top legend, and add a declarative title, a takeaway subtitle citing 81.4% empirical 90% coverage and 260 predicted versus 267 actual Democratic seats, readable axis labels, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Name the panels in words, color contested and uncontested races differently, and show both axes as percentages. Add a title, axis labels, a subtitle that states the main finding, and a caption giving the source. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1223,13 +1273,38 @@ ggplot(ribbon_df, aes(x = v88_adj, y = med)) +
 
 ###
 
-Out-of-sample visual checking exposes two structural realities that summary tables hide: `1990` Republican incumbents sit slightly above the `1988`-calibrated forecast line (driving the `267` vs `260` Democratic seat miss), and `86` uncontested `1990` races form horizontal shelves at `25%` and `75%` whose true latent uncertainty exceeds point imputation.
+Republican incumbents' districts sit slightly above the forecast line in 1990, which drives the miss of 267 seats against 260. The uncontested races, plotted at 25% and 75%, are less certain than single points suggest.
+
+### Exercise 12
+
+Describe what this graphic shows.
+
+```{r}
+#| label: forecasting-congressional-elections-with-multiple-predictors-12
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The graphic plots each district's 1990 Democratic vote share against its 1988 share, in three panels by incumbency, with the 1988 model's 90% forecast band. The band captures 81.4% of districts, and the model forecasts 260 Democratic seats against 267 won.
+
+###
+
+Checking a forecast against an election the model never saw is an out-of-sample test. Coverage below the nominal 90% signals that the model leaves something out.
 
 ## Summary
 
-This tutorial covered Chapter 10: Linear Regression with Multiple Predictors from [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/) by [Andrew Gelman](https://sites.stat.columbia.edu/gelman/), Jennifer Hill, and Aki Vehtari. You have learned how to build, center, and interpret multiple-predictor and interaction regressions and how to propagate posterior uncertainty into district-by-district congressional election forecasts.
+This tutorial covered Chapter 10: Linear Regression with Multiple Predictors from [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/) by [Andrew Gelman](https://sites.stat.columbia.edu/gelman/), Jennifer Hill, and Aki Vehtari. You built and interpreted regressions with several predictors and an interaction, and used posterior simulations to forecast the 1990 House elections district by district.
 
-For further reading on incumbency advantage, district-level election simulation, and Bayesian multiple regression, see Andrew Gelman and Gary King's [*Estimating Incumbency Advantage without Bias*](https://gking.harvard.edu/files/abs/inc-abs.shtml) in the *American Journal of Political Science* and the [**rstanarm** continuous-outcome regression vignette](https://mc-stan.org/rstanarm/articles/continuous.html).
+For more, read Andrew Gelman and Gary King's [*Estimating Incumbency Advantage without Bias*](https://gking.harvard.edu/files/abs/inc-abs.shtml) and the [**rstanarm** continuous-outcome regression vignette](https://mc-stan.org/rstanarm/articles/continuous.html).
 
 ### Exercise 1
 
@@ -1253,7 +1328,7 @@ Your answer should look like `https://github.com/your-github-username/multiple-p
 
 ###
 
-Your finished Quarto analysis pairs centered child-score interaction curves (`0.97` vs `0.48` maternal IQ slopes around `85.43` at `mom_iq = 100`) with `435`-district `1990` House posterior predictive simulations (`260` predicted seats with `90%` band `[256, 264]` against `267` actual seats).
+Your finished analysis shows a maternal IQ slope of 0.97 for children of non-graduates against 0.48 for children of graduates, and a House forecast of 260 Democratic seats against 267 actually won.
 
 ### Exercise 2
 
@@ -1281,7 +1356,7 @@ Your answer should look like `https://your-github-username.github.io/multiple-pr
 
 ###
 
-Evaluating residual patterns, model assumptions, $R^2$, and leave-one-out cross-validation builds directly on the multiple-predictor design matrices and posterior predictive checks developed here.
+Checking a model's intervals against outcomes it was not fit to, as you did for 1990, is the heart of model evaluation. A 90% interval should hold about 90% of those outcomes.
 
 ## Your Answers
 

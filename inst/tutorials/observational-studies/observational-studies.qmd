@@ -32,7 +32,7 @@ learnr2::student_info()
 
 ## Introduction
 
-This tutorial covers "Chapter 20: Observational Studies with All Confounders Assumed to Be Measured" from [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/) by [Andrew Gelman](https://sites.stat.columbia.edu/gelman/), Jennifer Hill, and Aki Vehtari. You will learn how to diagnose confounding, baseline imbalance, and missing overlap in nonexperimental data and how to estimate average treatment effects on the treated using regression, subclassification, propensity score matching, and inverse probability weighting.
+This tutorial covers "Chapter 20: Observational Studies with All Confounders Assumed to Be Measured" from [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/) by [Andrew Gelman](https://sites.stat.columbia.edu/gelman/), Jennifer Hill, and Aki Vehtari. You will learn to check whether treated and comparison groups are comparable, and to estimate a treatment effect with regression, subclassification, matching, and weighting. Open this tutorial in Chrome or Edge, so that its voice questions work.
 
 ### Exercise 1
 
@@ -70,7 +70,7 @@ analysis_files
 
 ###
 
-In nonexperimental studies, treatment exposure reflects eligibility rules, clinical need, or personal choice rather than a coin flip, so raw differences between groups blend causal effects with pre-treatment selection bias. Adjusting for pre-treatment predictors identifies causal effects only under *ignorability* ($y^0, y^1 \perp z \mid x$), the untestable structural assumption that potential outcomes are independent of treatment assignment within cells of measured confounders $x$.
+In an observational study, people choose or qualify for treatment, so a raw difference between groups mixes the treatment effect with differences that were there beforehand. Adjusting for pre-treatment variables removes this only under *ignorability*, the assumption that we have measured every confounder.
 
 ### Exercise 2
 
@@ -101,7 +101,7 @@ library(scales)
 
 ###
 
-Attaching **tidyverse** loads **[readr](https://readr.tidyverse.org/)**, **[dplyr](https://dplyr.tidyverse.org/)**, **[tidyr](https://tidyr.tidyverse.org/)**, **[purrr](https://purrr.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)** for wrangling and graphing observational cohorts, while **broom** tidies regression summaries and **scales** formats numeric tick labels. **MatchIt** and **WeightIt** restructure comparison groups through propensity score matching and inverse probability weighting before outcome modeling, with **[cobalt](https://ngreifer.github.io/cobalt/)** serving as a companion diagnostic toolkit in larger workflows.
+**MatchIt** builds a comparison group by pairing each treated person with similar untreated people. **WeightIt** does the same job by giving each untreated person a weight instead.
 
 ### Exercise 3
 
@@ -128,11 +128,11 @@ analysis.html  analysis.qmd  data
 
 ###
 
-Even when ignorability holds, observational comparisons confront two distinct empirical obstacles: *imbalance* (different covariate means or spreads across treatment groups) and *lack of complete overlap* (covariate regions containing observations from only one group). Imbalance makes estimates sensitive to functional-form misspecification, whereas missing overlap forces parametric models to extrapolate across regions with zero empirical counterfactuals.
+Even when ignorability holds, the groups can show *imbalance*, differing on average in a pre-treatment variable, or *lack of overlap*, with some values of that variable found in only one group.
 
 ## Confounding, imbalance, and lack of overlap
 
-Evaluating an intensive early-childhood intervention against a general-population survey cohort shows how targeted eligibility creates severe baseline confounding and missing overlap. This section explores `4,381` children in `cc2.csv`, decomposes omitted variable bias, compares nonparametric subclassification estimands across maternal schooling, and visualizes how linear regressions extrapolate across unsupported birthweights.
+This section compares 4,381 children in `cc2.csv`: children in an intensive early-childhood program and children from a national survey. The program's eligibility rules make the two groups very different before treatment begins.
 
 ### Exercise 1
 
@@ -159,11 +159,11 @@ cc2.csv
 
 ###
 
-Constructed by pairing `290` premature low-birthweight participants from the Infant Health and Development Program (`treat == 1`) with `4,091` children from the National Longitudinal Survey of Youth (`treat == 0`), `cc2.csv` provides a benchmarked observational study where the original randomized trial estimated a `+7.4`-point cognitive gain at age `3`. Severely low-birthweight infants at or below `1,500` grams were excluded before release, and incomplete records were filled using a single model-based imputation.
+`cc2.csv` pairs 290 premature, low-birthweight children from the Infant Health and Development Program (IHDP) with a comparison group from the National Longitudinal Survey of Youth (NLSY). The original IHDP experiment found a 7.4-point gain in test scores, a benchmark for our estimates.
 
 ### Exercise 2
 
-Add a new chunk to `analysis.qmd` that reads `data/cc2.csv` without column-type messages, prints a one-row table of its total `rows` and `cols`, and previews the column-by-column structure of `13` core variables (`treat`, `ppvtr.36`, `bw`, `preterm`, `dayskidh`, `momage`, `age`, `b.marr`, `educ`, `black`, `hispanic`, `first`, and `prenatal`) without printing all `64` columns. Render.
+Add a new chunk that reads `data/cc2.csv` without the column-type message, prints its number of rows and columns, and shows the structure of 13 variables: `treat`, `ppvtr.36`, `bw`, `preterm`, `dayskidh`, `momage`, `age`, `b.marr`, `educ`, `black`, `hispanic`, `first`, and `prenatal`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -171,7 +171,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: confounding-imbalance-and-lack-of-overlap-2
 #| echo: false
 learnr2::question(
-  "Add a new chunk to analysis.qmd that reads data/cc2.csv without column-type messages, prints a one-row table of its total rows and cols, and previews the column-by-column structure of 13 core variables (treat, ppvtr.36, bw, preterm, dayskidh, momage, age, b.marr, educ, black, hispanic, first, and prenatal) without printing all 64 columns. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Add a new chunk that reads data/cc2.csv without the column-type message, prints its number of rows and columns, and shows the structure of 13 variables: treat, ppvtr.36, bw, preterm, dayskidh, momage, age, b.marr, educ, black, hispanic, first, and prenatal. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -194,11 +194,11 @@ cc2 |>
 
 ###
 
-Across `4,381` children and `64` recorded columns, `ppvtr.36` measures the age-`3` Peabody Picture Vocabulary Test cognitive score, while neonatal health indicators capture birthweight in grams (`bw`), weeks born prematurely (`preterm`), and days in the hospital after birth (`dayskidh`). Family background columns record maternal age (`momage`), marriage at birth (`b.marr`), four-category maternal education (`educ`, from `1` below high school to `4` college graduate), race/ethnicity indicators, first-born status (`first`), and prenatal care (`prenatal`).
+`ppvtr.36`, the outcome, is a child's score on a vocabulary test at age 3. `bw` is birthweight in grams, `preterm` is weeks born early, `dayskidh` is days in hospital after birth, and `educ` runs from 1, less than high school, to 4, college graduate.
 
 ### Exercise 3
 
-Replace the code in the working chunk to summarize baseline differences between `treat == 1` and `treat == 0` (ordered with `treat == 1` first), reporting child count `n`, mean age-`3` score `mean_iq` (`1` decimal), mean birthweight `mean_bw` (`0` decimals), percentage at or below `2,500` grams `pct_lbw` (`1` decimal), mean weeks premature `preterm_wk` (`1` decimal), mean hospital stay `hosp_days` (`1` decimal), percentage married `pct_marr` (`1` decimal), and percentage without a high school diploma `pct_lths` (`educ == 1`, `1` decimal). Render.
+Replace the code in the working chunk with a table comparing the two `treat` groups: their size, average test score, average birthweight, share at or below 2,500 grams, weeks premature, days in hospital, and shares of mothers married and without a high school diploma. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -206,7 +206,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: confounding-imbalance-and-lack-of-overlap-3
 #| echo: false
 learnr2::question(
-  "Replace the code in the working chunk to summarize baseline differences between treat == 1 and treat == 0 (ordered with treat == 1 first), reporting child count n, mean age-3 score mean_iq (1 decimal), mean birthweight mean_bw (0 decimals), percentage at or below 2,500 grams pct_lbw (1 decimal), mean weeks premature preterm_wk (1 decimal), mean hospital stay hosp_days (1 decimal), percentage married pct_marr (1 decimal), and percentage without a high school diploma pct_lths (educ == 1, 1 decimal). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in the working chunk with a table comparing the two treat groups: their size, average test score, average birthweight, share at or below 2,500 grams, weeks premature, days in hospital, and shares of mothers married and without a high school diploma. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -234,11 +234,11 @@ read_csv("data/cc2.csv", show_col_types = FALSE) |>
 
 ###
 
-Although the raw difference in `mean_iq` is `+6.1` points (`92.1` vs `86.0`), every single IHDP infant (`100.0%`) weighed `2,500` grams or less (`mean_bw = 2009` g, `6.1` weeks premature, `14.7` hospital days) compared with only `7.3%` of comparison children (`mean_bw = 3335` g, `1.2` weeks premature, `4.2` hospital days). Treated mothers were also much less likely to be married at birth (`43.1%` vs `68.7%`) and more likely to lack a high school diploma (`43.4%` vs `30.1%`), creating strong downward selection bias against the treated group.
+The treated children score 92.1 on average, against 86.0, even though every one of them weighed 2,500 grams or less at birth. Their poorer health at birth and family background bias the raw comparison against the program.
 
 ### Exercise 4
 
-Split `cc2.csv` by the `2,500`-gram eligibility cutoff (`"Low BW (<= 2,500 g)"` vs `"Normal BW (> 2,500 g)"`) and `treat`, summarizing `n`, `mean_bw` (`0` decimals), mean weeks premature `preterm` (`1` decimal), `mean_iq` (`1` decimal), and `sd_iq` (`1` decimal), ordered by birthweight stratum and descending `treat`. Render.
+Replace the code in the working chunk to compare the two `treat` groups within each birthweight group, at or below 2,500 grams and above it. Show the number of children, average birthweight, weeks premature, and the mean and standard deviation of test scores. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -246,7 +246,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: confounding-imbalance-and-lack-of-overlap-4
 #| echo: false
 learnr2::question(
-  "Split cc2.csv by the 2,500-gram eligibility cutoff (\"Low BW (<= 2,500 g)\" vs \"Normal BW (> 2,500 g)\") and treat, summarizing n, mean_bw (0 decimals), mean weeks premature preterm (1 decimal), mean_iq (1 decimal), and sd_iq (1 decimal), ordered by birthweight stratum and descending treat. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in the working chunk to compare the two treat groups within each birthweight group, at or below 2,500 grams and above it. Show the number of children, average birthweight, weeks premature, and the mean and standard deviation of test scores. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -274,11 +274,11 @@ read_csv("data/cc2.csv", show_col_types = FALSE) |>
 
 ###
 
-Separating birthweight at `2,500` grams exposes why the raw `+6.1`-point comparison was severely understated: untreated low-birthweight children (`n = 300`) average only `80.7` on `ppvtr.36`, sitting `5.8` points below normal-birthweight controls (`86.5`, `n = 3,791`) and `11.4` points below treated IHDP infants (`92.1`)! At the same time, zero treated infants appear in the `"Normal BW (> 2,500 g)"` row, leaving `3,791` of `4,091` controls (`92.7%`) outside the treated birthweight range.
+Among low-birthweight children, the untreated average only 80.7 points, against 92.1 for the treated, a much larger gap than the raw comparison shows. The normal-birthweight rows hold no treated children at all.
 
 ### Exercise 5
 
-Verify the exact omitted-variable-bias formula $\beta_1^* = \beta_1 + \beta_2 \gamma_1$ using `treat` ($z$) and birthweight in kilograms `bw_kg = bw / 1000` ($x$). Fit three linear regressions—`ppvtr.36` on `treat` ($\beta_1^*$), `ppvtr.36` on `treat` and `bw_kg` ($\beta_1$ and $\beta_2$), and `bw_kg` on `treat` ($\gamma_1$)—and print a one-row table containing `naive_b1`, `adj_b1`, `bw_b2`, `diff_g1`, `ovb` ($\beta_2 \gamma_1$), and `sum_check` ($\beta_1 + \beta_2 \gamma_1$) rounded to `2` decimal places. Render.
+Replace the code in the working chunk to show how leaving out birthweight, in kilograms, biases the estimate for `treat`. Use three regressions, and print a one-row table of their coefficients, the bias, and a check that the numbers add up. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -286,7 +286,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: confounding-imbalance-and-lack-of-overlap-5
 #| echo: false
 learnr2::question(
-  "Verify the exact omitted-variable-bias formula beta_1* = beta_1 + beta_2 * gamma_1 using treat (z) and birthweight in kilograms bw_kg = bw / 1000 (x). Fit three linear regressions---ppvtr.36 on treat (beta_1*), ppvtr.36 on treat and bw_kg (beta_1 and beta_2), and bw_kg on treat (gamma_1)---and print a one-row table containing naive_b1, adj_b1, bw_b2, diff_g1, ovb (beta_2 * gamma_1), and sum_check (beta_1 + beta_2 * gamma_1) rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in the working chunk to show how leaving out birthweight, in kilograms, biases the estimate for treat. Use three regressions, and print a one-row table of their coefficients, the bias, and a check that the numbers add up. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -316,11 +316,11 @@ tibble(
 
 ###
 
-Each additional kilogram of birthweight predicts `+3.66` cognitive points (`bw_b2 = 3.66`) while IHDP infants weighed `1.33` kilograms less on average (`diff_g1 = -1.33`), generating `-4.85` points of negative omitted variable bias that pulls `adj_b1` (`10.9`) down to `naive_b1` (`6.09`). A pre-treatment variable confounds the treatment estimate only when it both predicts the outcome ($\beta_2 \neq 0$) and differs across treatment groups ($\gamma_1 \neq 0$).
+A variable confounds the treatment estimate only if it both predicts the outcome and differs between the groups. Birthweight does both, and leaving it out pulls the estimate down from 10.9 to 6.09 points.
 
 ### Exercise 6
 
-Contrast imbalance against lack of overlap across three pre-treatment variables: `bw`, `educ`, and child assessment `age` (in months). Replace the code in the working chunk to pivot those three columns and summarize each variable's treated and control means (`mean_tr`, `mean_ct`), treated and control ranges (`min_tr`, `max_tr`, `min_ct`, `max_ct`), and the percentage of control children falling outside `[min_tr, max_tr]` (`pct_out`), rounded to `1` decimal place. Render.
+Replace the code in the working chunk to compare the two `treat` groups on `bw`, `educ`, and `age`. For each variable, show each group's mean and range, and the percentage of comparison children outside the treated range. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -328,7 +328,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: confounding-imbalance-and-lack-of-overlap-6
 #| echo: false
 learnr2::question(
-  "Contrast imbalance against lack of overlap across three pre-treatment variables: bw, educ, and child assessment age (in months). Replace the code in the working chunk to pivot those three columns and summarize each variable's treated and control means (mean_tr, mean_ct), treated and control ranges (min_tr, max_tr, min_ct, max_ct), and the percentage of control children falling outside [min_tr, max_tr] (pct_out), rounded to 1 decimal place. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in the working chunk to compare the two treat groups on bw, educ, and age. For each variable, show each group's mean and range, and the percentage of comparison children outside the treated range. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -362,11 +362,11 @@ read_csv("data/cc2.csv", show_col_types = FALSE) |>
 
 ###
 
-Imbalance and missing overlap behave independently across these three covariates: `educ` enjoys complete overlap across categories `1` to `4` (`pct_out = 0%`) despite differing group shares, whereas `age` has nearly identical group means (`56.7` vs `56.4` months) yet `90.1%` of NLSY children fall outside the narrow `[52.4, 60.9]` IHDP birth-cohort window (`3` to `106` months). Birthweight (`bw`) suffers from both severe mean imbalance (`2009` vs `3335` g) and `92.7%` non-overlap (`max_ct = 7598` g vs `max_tr = 2500` g).
+`age` has almost equal means in the two groups, yet 90.1% of comparison children fall outside the treated range, which is lack of overlap without imbalance. `educ` is the reverse, with different group shares but full overlap.
 
 ### Exercise 7
 
-Perform nonparametric subclassification across the four maternal education levels (`educ` = `1` to `4`). Replace the code in the working chunk to compute `n_treat`, `n_ctrl`, treated and control `ppvtr.36` means (`mean_tr`, `mean_ct`), within-subclass difference `diff`, and standard error `se` ($\sqrt{s_1^2 / n_1 + s_0^2 / n_0}$) for each `educ` level, ordered from `1` to `4` with non-count columns rounded to `1` decimal place. Render.
+Replace the code in the working chunk to estimate the treatment effect separately within each level of `educ`, from 1 to 4. For each level, show the number of treated and comparison children, each group's mean test score, the difference, and its standard error. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -374,7 +374,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: confounding-imbalance-and-lack-of-overlap-7
 #| echo: false
 learnr2::question(
-  "Perform nonparametric subclassification across the four maternal education levels (educ = 1 to 4). Replace the code in the working chunk to compute n_treat, n_ctrl, treated and control ppvtr.36 means (mean_tr, mean_ct), within-subclass difference diff, and standard error se (sqrt(s_1^2 / n_1 + s_0^2 / n_0)) for each educ level, ordered from 1 to 4 with non-count columns rounded to 1 decimal place. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in the working chunk to estimate the treatment effect separately within each level of educ, from 1 to 4. For each level, show the number of treated and comparison children, each group's mean test score, the difference, and its standard error. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -403,11 +403,11 @@ read_csv("data/cc2.csv", show_col_types = FALSE) |>
 
 ###
 
-Every education stratum holds at least `34` treated and `332` control children and shows a positive child-care difference without imposing any linear slope, ranging from `+9.3` (`se = 1.5`) when mothers did not finish high school (`educ == 1`) to `+4.1` (`se = 1.9`) for high school graduates (`educ == 2`) and `+4.6` (`se = 2.3`) for college graduates (`educ == 4`). Because effects vary across strata, combining them requires choosing whose education distribution defines the target population.
+This is *subclassification*, comparing treated and comparison children within groups that share a value of a confounder. The effect is positive at every level, from 9.3 points for mothers without a high school diploma to 4.1 for high school graduates.
 
 ### Exercise 8
 
-Combine those four unrounded education-specific subclass estimates via poststratification to compute three causal estimands: `"ATE (All children)"` (weighted by `n_treat + n_ctrl`), `"ATT (Treated children)"` (weighted by `n_treat`), and `"ATC (Control children)"` (weighted by `n_ctrl`), printing `estimand`, `estimate`, and `se` ($\sqrt{\sum p_k^2 \cdot \text{se}_k^2}$) rounded to `2` decimal places. Render.
+Replace the code in the working chunk to combine the four education estimates into an average effect for all children, for the treated children, and for the comparison children, weighting by each group's counts. Show each estimate and its standard error. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -415,7 +415,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: confounding-imbalance-and-lack-of-overlap-8
 #| echo: false
 learnr2::question(
-  "Combine those four unrounded education-specific subclass estimates via poststratification to compute three causal estimands: \"ATE (All children)\" (weighted by n_treat + n_ctrl), \"ATT (Treated children)\" (weighted by n_treat), and \"ATC (Control children)\" (weighted by n_ctrl), printing estimand, estimate, and se (sqrt(sum(p_k^2 * se_k^2))) rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in the working chunk to combine the four education estimates into an average effect for all children, for the treated children, and for the comparison children, weighting by each group's counts. Show each estimate and its standard error. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -453,17 +453,11 @@ bind_rows(
 
 ###
 
-Weighting by the treated education profile yields `ATT = 7.03` (`se = 0.96`) versus `ATC = 6.42` (`se = 1.04`) because `126` of `290` IHDP mothers (`43.4%`) belong to the `educ == 1` subgroup where gains are largest (`+9.3`). Targeting the ATT matches the policy goal of an intervention designed specifically for premature low-birthweight infants, though subclassifying on `educ` alone leaves neonatal prematurity unadjusted and cross-classifying `10`+ confounders would create empty cells.
+The average effect on the treated, the *ATT*, is 7.03, while the effect on the comparison children, the *ATC*, is 6.42. The ATT is the one that matters here, because the program was designed for premature, low-birthweight infants.
 
 ### Exercise 9
 
-Compare four ordinary least-squares regressions of `ppvtr.36` on `treat`:
-1. `"1. Unadjusted (full)"`: `treat` alone on all `4,381` children.
-2. `"2. + Birthweight (full)"`: `treat + bw`.
-3. `"3. + Confounders (full)"`: `treat + bw + preterm + dayskidh + momage + b.marr + factor(educ) + black + hispanic + first + prenatal`.
-4. `"4. + Confounders (bw <= 2500)"`: that same confounder model restricted to `bw <= 2500`.
-
-Print `model`, `n`, `estimate`, `std.error`, `conf.low`, and `conf.high` (`95%` confidence bounds) for `treat`, rounded to `1` decimal place. Render.
+Replace the code in the working chunk to compare four regression estimates of the effect of `treat` on `ppvtr.36`: alone, with `bw`, with every variable from Exercise 2 except `age`, and that last model among children at or below 2,500 grams. Show each sample size, estimate, standard error, and 95% confidence interval. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -471,7 +465,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: confounding-imbalance-and-lack-of-overlap-9
 #| echo: false
 learnr2::question(
-  "Compare four ordinary least-squares regressions of ppvtr.36 on treat: 1) \"1. Unadjusted (full)\" (treat alone on all 4,381 children), 2) \"2. + Birthweight (full)\" (treat + bw), 3) \"3. + Confounders (full)\" (treat + bw + preterm + dayskidh + momage + b.marr + factor(educ) + black + hispanic + first + prenatal), and 4) \"4. + Confounders (bw <= 2500)\" (that same confounder model restricted to bw <= 2500). Print model, n, estimate, std.error, conf.low, and conf.high (95% confidence bounds) for treat, rounded to 1 decimal place. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in the working chunk to compare four regression estimates of the effect of treat on ppvtr.36: alone, with bw, with every variable from Exercise 2 except age, and that last model among children at or below 2,500 grams. Show each sample size, estimate, standard error, and 95% confidence interval. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -509,11 +503,11 @@ list(
 
 ###
 
-Adjusting for neonatal fragility and family background nearly doubles the estimated treatment slope from `+6.1` (`95%` CI `[3.7, 8.5]`) to `+11.6` (`[9.1, 14.0]`) on the full sample and `+10.9` (`[7.8, 14.0]`) among the `590` low-birthweight children. Full-sample regression (`+11.6`) overshoots the `+7.4` experimental benchmark by `4.2` points because `3,791` normal-birthweight controls dominate the fitted covariate slopes and extrapolate linearly into the low-birthweight region.
+Adjusting for the confounders nearly doubles the estimate, from 6.1 to 11.6 points. That overshoots the 7.4-point experimental benchmark, because the many normal-birthweight children drive the fitted slopes, which the model then extends to low birthweights.
 
 ### Exercise 10
 
-Quantify how missing overlap inflates extrapolation uncertainty when treatment slopes are allowed to vary with birthweight (`ppvtr.36 ~ treat * bw`). Fit that interacted model on `cc2.csv` and evaluate the predicted treatment-minus-control difference `diff`, its standard error `se`, and its `95%` confidence interval (`conf.low`, `conf.high`) at four birthweights: `2009` g (`"Treated mean (supported)"`), `2500` g (`"Eligibility cutoff"`), `3335` g (`"Control mean (extrapolated)"`), and `4000` g (`"High BW (extrapolated)"`), rounded to `1` decimal place. Render.
+Replace the code in the working chunk to fit a regression of `ppvtr.36` on `treat`, `bw`, and their interaction. Show the estimated treatment effect, its standard error, and its 95% confidence interval at birthweights of 2,009, 2,500, 3,335, and 4,000 grams. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -521,7 +515,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: confounding-imbalance-and-lack-of-overlap-10
 #| echo: false
 learnr2::question(
-  "Quantify how missing overlap inflates extrapolation uncertainty when treatment slopes are allowed to vary with birthweight (ppvtr.36 ~ treat * bw). Fit that interacted model on cc2.csv and evaluate the predicted treatment-minus-control difference diff, its standard error se, and its 95% confidence interval (conf.low, conf.high) at four birthweights: 2009 g (\"Treated mean (supported)\"), 2500 g (\"Eligibility cutoff\"), 3335 g (\"Control mean (extrapolated)\"), and 4000 g (\"High BW (extrapolated)\"), rounded to 1 decimal place. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in the working chunk to fit a regression of ppvtr.36 on treat, bw, and their interaction. Show the estimated treatment effect, its standard error, and its 95% confidence interval at birthweights of 2,009, 2,500, 3,335, and 4,000 grams. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -561,11 +555,11 @@ tibble(
 
 ###
 
-At the `2,009`-gram treated mean where both groups have observations, the fitted gap is `+10.9` points with `se = 1.4` (`[8.1, 13.7]`), whereas projecting the treated line out to the `3,335`-gram control mean quadruples `se` to `5.6` (`[3.2, 25.3]`) and widens at `4,000` grams to `se = 8.4` (`[-0.4, 32.3]`). Adding interactions does not rescue regions with zero overlap: it replaces untestable parallel-line assumptions with equally untestable linear extrapolations.
+At 2,009 grams, where both groups have children, the standard error is 1.4. At 3,335 grams, where there are no treated children, it is 5.6, because the model can only extend a straight line into a region with no data.
 
 ### Exercise 11
 
-Make a rough scatterplot of `ppvtr.36` against `bw` colored by treatment group (`"IHDP (Treated)"` vs `"NLSY (Comparison)"`), overlaying separate linear regression lines (without confidence ribbons) for each group and a dashed vertical line at the `2,500`-gram eligibility cutoff. Render.
+Replace the code in the working chunk with a scatterplot of `ppvtr.36` against `bw`, colored by treatment group, with a straight-line fit for each group, without confidence bands, and a dashed vertical line at 2,500 grams. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -573,7 +567,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: confounding-imbalance-and-lack-of-overlap-11
 #| echo: false
 learnr2::question(
-  "Make a rough scatterplot of ppvtr.36 against bw colored by treatment group (\"IHDP (Treated)\" vs \"NLSY (Comparison)\"), overlaying separate linear regression lines (without confidence ribbons) for each group and a dashed vertical line at the 2,500-gram eligibility cutoff. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace the code in the working chunk with a scatterplot of ppvtr.36 against bw, colored by treatment group, with a straight-line fit for each group, without confidence bands, and a dashed vertical line at 2,500 grams. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -597,11 +591,11 @@ read_csv("data/cc2.csv", show_col_types = FALSE) |>
 
 ###
 
-Plotting outcomes directly against birthweight turns overlap and extrapolation into geometry: every IHDP point stops abruptly at the dashed `2,500`-gram boundary, while the dense cloud of `3,791` NLSY comparison children stretches from `2,500` to `7,598` grams without a single treated counterfactual.
+Every treated child sits at or left of the dashed line, while the comparison children stretch out to 7,598 grams. To the right of the line, there is no treated child to compare with.
 
 ### Exercise 12
 
-Polish that birthweight-overlap scatterplot into a publication-ready chart. Order the legend `"IHDP Intervention (n = 290)"` in blue (`#1d4ed8`) and `"NLSY Comparison (n = 4,091)"` in gray (`#9ca3af`) with higher point opacity on the smaller treated group so low-birthweight points stand out clearly, keep the separate linear fits and dashed `2,500`-gram cutoff, format the x-axis with comma-separated gram labels (`"2,000 g"`, `"4,000 g"`), apply `theme_minimal()` with the legend at the top, and add a title, a takeaway subtitle citing the `92.7%` of comparison children above `2,500` g and the shift from `+6.1` unadjusted to `+11.6` confounder-adjusted, readable axis labels, and a source caption. Render.
+Improve the plot. Make the treated points stand out, give each group's size in the legend, show the x-axis in grams, and add a title, axis labels, a subtitle that states the main finding, and a source caption. Give it a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -609,7 +603,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: confounding-imbalance-and-lack-of-overlap-12
 #| echo: false
 learnr2::question(
-  "Polish that birthweight-overlap scatterplot into a publication-ready chart. Order the legend \"IHDP Intervention (n = 290)\" in blue (#1d4ed8) and \"NLSY Comparison (n = 4,091)\" in gray (#9ca3af) with higher point opacity on the smaller treated group so low-birthweight points stand out clearly, keep the separate linear fits and dashed 2,500-gram cutoff, format the x-axis with comma-separated gram labels (\"2,000 g\", \"4,000 g\"), apply theme_minimal() with the legend at the top, and add a title, a takeaway subtitle citing the 92.7% of comparison children above 2,500 g and the shift from +6.1 unadjusted to +11.6 confounder-adjusted, readable axis labels, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Make the treated points stand out, give each group's size in the legend, show the x-axis in grams, and add a title, axis labels, a subtitle that states the main finding, and a source caption. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -650,9 +644,34 @@ read_csv("data/cc2.csv", show_col_types = FALSE) |>
 
 ###
 
-Because `92.7%` of comparison children lie to the right of `2,500` grams, any regression fit to all `4,381` rows leans heavily on normal-birthweight data to estimate how premature low-birthweight infants would have scored without the program. Restructuring the comparison sample first through matching or weighting focuses outcome modeling on comparable low-birthweight counterfactuals.
+Because 92.7% of comparison children weigh more than 2,500 grams, a regression on all 4,381 children relies mostly on children unlike the treated ones. Matching and weighting build a comparison group that looks like the treated group before any outcome is modeled.
 
 ### Exercise 13
+
+Describe what this graphic shows.
+
+```{r}
+#| label: confounding-imbalance-and-lack-of-overlap-13
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The graphic plots age-3 test scores against birthweight for the program children and the comparison children. Every program child weighed 2,500 grams or less, while 92.7% of comparison children weighed more. Adjusting for confounders raises the estimated effect from 6.1 to 11.6 points.
+
+###
+
+Plotting the outcome against the main confounder, colored by group, is a quick check for overlap. Before trusting an adjusted estimate, look for regions where only one group has data.
+
+### Exercise 14
 
 Commit `analysis.qmd` with the message below, and push.
 
@@ -663,7 +682,7 @@ Diagnose confounding and birthweight overlap in IHDP data
 In the bash Terminal, run `git log --oneline -3`. CP/CR.
 
 ```{r}
-#| label: confounding-imbalance-and-lack-of-overlap-13
+#| label: confounding-imbalance-and-lack-of-overlap-14
 #| echo: false
 learnr2::question(
   "Commit analysis.qmd with the message below, and push. Diagnose confounding and birthweight overlap in IHDP data In the bash Terminal, run git log --oneline -3. CP/CR.",
@@ -682,15 +701,15 @@ observational-studies $ git log --oneline -3
 
 ###
 
-When researchers adjust simultaneously for birthweight, prematurity, hospital days, maternal age, marriage, education, and race/ethnicity, exact cell-by-cell subclassification collapses. The propensity score $e(x) = \Pr(z = 1 \mid x)$ compresses those covariates into a single scalar summary with the balancing property that if $y^0, y^1 \perp z \mid x$, then $y^0, y^1 \perp z \mid e(x)$.
+With many confounders, subclassification runs out of children, because most combinations of values are empty. The *propensity score*, a child's probability of treatment given the confounders, combines them all into one number that we can match or weight on.
 
 ## Propensity score matching and inverse probability weighting
 
-Restructuring an observational dataset before fitting an outcome regression separates study *design* (building balanced, overlapping groups without looking at the outcome $y$) from *estimation*. This section walks through the five-step propensity score workflow using **MatchIt** and **WeightIt**, checking standardized mean differences before estimating the average treatment effect on the treated (ATT) alongside the `+7.4`-point experimental benchmark.
+This section builds comparison groups with **MatchIt** and **WeightIt** and checks their balance before estimating the effect on the treated. That design step never looks at the outcome, `ppvtr.36`.
 
 ### Exercise 1
 
-Start a new working chunk in `analysis.qmd` that reads `data/cc2.csv`, fits a logistic propensity score regression for `treat ~ bw + preterm + dayskidh + momage + b.marr + factor(educ) + black + hispanic + first`, and summarizes predicted probabilities (`mean_ps`, `2` decimals) and log-odds propensity scores (`min_lgt`, `med_lgt`, `max_lgt`, `1` decimal) by `treat` (ordered `1` then `0`), plus `n_outside` counting how many treated infants exceed the highest control logit score and how many controls fall below the lowest treated logit score. Render.
+Start a new chunk that reads `data/cc2.csv` and fits a logistic regression of `treat` on every variable from the last section's Exercise 2 except `age` and `prenatal`. For each `treat` group, summarize the predicted probabilities and their log-odds, and count the children outside the other group's range. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -698,7 +717,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: propensity-score-matching-and-inverse-probability-weighting-1
 #| echo: false
 learnr2::question(
-  "Start a new working chunk in analysis.qmd that reads data/cc2.csv, fits a logistic propensity score regression for treat ~ bw + preterm + dayskidh + momage + b.marr + factor(educ) + black + hispanic + first, and summarizes predicted probabilities (mean_ps, 2 decimals) and log-odds propensity scores (min_lgt, med_lgt, max_lgt, 1 decimal) by treat (ordered 1 then 0), plus n_outside counting how many treated infants exceed the highest control logit score and how many controls fall below the lowest treated logit score. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Start a new chunk that reads data/cc2.csv and fits a logistic regression of treat on every variable from the last section's Exercise 2 except age and prenatal. For each treat group, summarize the predicted probabilities and their log-odds, and count the children outside the other group's range. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -742,19 +761,44 @@ cc2_ps |>
 
 ###
 
-Examining propensity scores on the log-odds (`logit`) scale spreads out extreme probabilities near `0` and `1`: treated infants center at `med_lgt = 0.6` (`mean_ps = 0.61`) while comparison children center at `med_lgt = -7.2` (`mean_ps = 0.03`), with `3,521` of `4,091` controls (`86.1%`) falling below the lowest treated score (`-4.0`) and `6` extreme treated infants exceeding the highest control score (`4.2`). Notice that predictive classification accuracy is never the goal of a propensity score model—an ideal randomized trial has zero predictive power, and a model that predicted `treat` perfectly (`0` vs `1`) would declare zero overlap!
+Each child's predicted probability is a propensity score, the chance of treatment given the confounders. On the log-odds scale, 3,521 of the 4,091 comparison children score below every treated child.
 
 ### Exercise 2
 
-Replace the code in the working chunk to perform 1-to-1 nearest-neighbor logistic propensity score matching *without* replacement targeting `"ATT"` on that same confounder formula with **MatchIt**, printing the matched and unmatched sample-size summary table. Render.
-
-In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+In your own words, what is a propensity score?
 
 ```{r}
 #| label: propensity-score-matching-and-inverse-probability-weighting-2
 #| echo: false
 learnr2::question(
-  "Replace the code in the working chunk to perform 1-to-1 nearest-neighbor logistic propensity score matching without replacement targeting \"ATT\" on that same confounder formula with MatchIt, printing the matched and unmatched sample-size summary table. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "In your own words, what is a propensity score?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+A propensity score is a person's probability of getting the treatment, given the confounders. It combines many confounders into one number, so we can match or weight on it instead of on each confounder separately.
+
+###
+
+A propensity score model is not judged by how well it predicts `treat`. A model that predicted it perfectly would leave no overlap at all, while in a randomized experiment it would predict nothing.
+
+### Exercise 3
+
+Replace the code in the working chunk to match each treated child with one comparison child who has a similar propensity score, using the same confounders and **MatchIt**, without reusing any comparison child. Print the table of matched and unmatched sample sizes. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: propensity-score-matching-and-inverse-probability-weighting-3
+#| echo: false
+learnr2::question(
+  "Replace the code in the working chunk to match each treated child with one comparison child who has a similar propensity score, using the same confounders and MatchIt, without reusing any comparison child. Print the table of matched and unmatched sample sizes. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -763,7 +807,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: propensity-score-matching-and-inverse-probability-weighting-2-answer
+#| label: propensity-score-matching-and-inverse-probability-weighting-3-answer
 #| echo: true
 cc2 <- read_csv("data/cc2.csv", show_col_types = FALSE)
 ps_form <- treat ~ bw + preterm + dayskidh + momage + b.marr +
@@ -775,19 +819,19 @@ summary(m_nn)$nn
 
 ###
 
-Targeting the ATT keeps all `290` IHDP infants intact as the inferential group, pairs each with one distinct comparison child (`290` matched controls, weight `1`), and discards the remaining `3,801` unmatched controls (weight `0`). Checking covariate balance before touching `ppvtr.36` tests whether `290` unique comparison children actually suffice to mirror the treated distribution.
+Matching keeps all 290 treated children, pairs each with one comparison child, and sets the other 3,801 comparison children aside. None of this has used `ppvtr.36`, so we can check balance before looking at any outcome.
 
-### Exercise 3
+### Exercise 4
 
-Audit covariate balance before and after 1-to-1 matching without replacement. Replace the code in the working chunk to extract all `13` rows of `m_nn`'s balance summary (`distance` plus `12` confounder terms), printing `term`, `mean_tr` (treated mean), `ctrl_raw` (unmatched control mean), `ctrl_nn` (matched control mean), `smd_raw` (unmatched standardized mean difference), and `smd_nn` (matched standardized mean difference) rounded to `2` decimal places. Render.
+Replace the code in the working chunk with a table of balance before and after matching. For each of the 13 terms, show the treated mean, the comparison mean before and after matching, and the standardized mean difference before and after. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: propensity-score-matching-and-inverse-probability-weighting-3
+#| label: propensity-score-matching-and-inverse-probability-weighting-4
 #| echo: false
 learnr2::question(
-  "Audit covariate balance before and after 1-to-1 matching without replacement. Replace the code in the working chunk to extract all 13 rows of m_nn's balance summary (distance plus 12 confounder terms), printing term, mean_tr (treated mean), ctrl_raw (unmatched control mean), ctrl_nn (matched control mean), smd_raw (unmatched standardized mean difference), and smd_nn (matched standardized mean difference) rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in the working chunk with a table of balance before and after matching. For each of the 13 terms, show the treated mean, the comparison mean before and after matching, and the standardized mean difference before and after. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -796,7 +840,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: propensity-score-matching-and-inverse-probability-weighting-3-answer
+#| label: propensity-score-matching-and-inverse-probability-weighting-4-answer
 #| echo: true
 cc2 <- read_csv("data/cc2.csv", show_col_types = FALSE)
 ps_form <- treat ~ bw + preterm + dayskidh + momage + b.marr +
@@ -817,19 +861,19 @@ tibble(
 
 ###
 
-Standardizing mean differences by the treated standard deviation shows dramatic progress alongside a critical remaining flaw: `bw` shrinks from `-4.68` SDs (`2009` vs `3335` g) to `-0.82` SDs (`2009` vs `2242` g) and `preterm` drops from `2.55` to `0.67` SDs (`6.07` vs `4.79` weeks), yet both remain far outside the conventional `0.10`-SD target! Because only `300` low-birthweight controls exist in `cc2.csv`, greedy 1-to-1 matching *without* replacement quickly exhausts premature low-birthweight controls and pairs later treated infants with heavier, healthier children.
+A *standardized mean difference* is the gap between the group means divided by the treated group's standard deviation, and analysts aim for less than 0.1. Matching shrinks the gap in `bw` from -4.68 to -0.82, still far from that target.
 
-### Exercise 4
+### Exercise 5
 
-Test two remedies for that reservoir bottleneck—1-to-1 matching *with* replacement (`replace = TRUE`) and 1-to-1 matching without replacement inside a `0.2`-SD propensity-score caliper (`caliper = 0.2`)—comparing `"Unmatched"`, `"1:1 No Replace"`, `"1:1 With Replace"`, and `"1:1 Caliper 0.2"` on matched treated count `n_tr`, effective control sample size `ess_ctrl` (`1` decimal), `bw_smd`, `preterm_smd`, and maximum absolute covariate imbalance `max_smd` (`2` decimals). Render.
+Replace the code in the working chunk to compare four designs: unmatched, the first match, matching with replacement, and matching within a 0.2 caliper. Show the treated children kept, the effective number of comparison children, and the balance on `bw`, `preterm`, and the worst covariate. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: propensity-score-matching-and-inverse-probability-weighting-4
+#| label: propensity-score-matching-and-inverse-probability-weighting-5
 #| echo: false
 learnr2::question(
-  "Test two remedies for that reservoir bottleneck---1-to-1 matching with replacement (replace = TRUE) and 1-to-1 matching without replacement inside a 0.2-SD propensity-score caliper (caliper = 0.2)---comparing \"Unmatched\", \"1:1 No Replace\", \"1:1 With Replace\", and \"1:1 Caliper 0.2\" on matched treated count n_tr, effective control sample size ess_ctrl (1 decimal), bw_smd, preterm_smd, and maximum absolute covariate imbalance max_smd (2 decimals). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in the working chunk to compare four designs: unmatched, the first match, matching with replacement, and matching within a 0.2 caliper. Show the treated children kept, the effective number of comparison children, and the balance on bw, preterm, and the worst covariate. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -838,7 +882,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: propensity-score-matching-and-inverse-probability-weighting-4-answer
+#| label: propensity-score-matching-and-inverse-probability-weighting-5-answer
 #| echo: true
 cc2 <- read_csv("data/cc2.csv", show_col_types = FALSE)
 ps_form <- treat ~ bw + preterm + dayskidh + momage + b.marr +
@@ -874,19 +918,19 @@ list(
 
 ###
 
-Allowing replacement (`"1:1 With Replace"`) keeps all `290` treated infants while reusing `122` close controls (`ess_ctrl = 68.6`), cutting `bw_smd` from `-0.82` to `+0.14`, `preterm_smd` from `0.67` to `-0.04`, and `max_smd` to `0.16`—a classic bias-variance trade-off where lower bias comes with smaller effective control size. Enforcing `"1:1 Caliper 0.2"` without replacement achieves `max_smd = 0.15` (`bw_smd = -0.02`) at the cost of dropping `120` of the `290` treated infants (`n_tr = 170`).
+Matching with replacement keeps all 290 treated children and brings the worst imbalance down to 0.16, but reusing comparison children shrinks the effective sample. The caliper balances as well but drops 120 treated children.
 
-### Exercise 5
+### Exercise 6
 
-Profile the `170` retained IHDP infants (`in_caliper == TRUE`) against the `120` dropped IHDP infants (`in_caliper == FALSE`) from that `0.2`-caliper match, summarizing `n`, `mean_bw` (`0` decimals), `preterm` (`1` decimal), `hosp_days` (`1` decimal), `pct_black` (`1` decimal), and `mean_iq` (`1` decimal). Render.
+Replace the code in the working chunk to compare the 170 treated children kept by the caliper match with the 120 it dropped. Show the number of children, average birthweight, weeks premature, days in hospital, percentage Black, and average test score. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: propensity-score-matching-and-inverse-probability-weighting-5
+#| label: propensity-score-matching-and-inverse-probability-weighting-6
 #| echo: false
 learnr2::question(
-  "Profile the 170 retained IHDP infants (in_caliper == TRUE) against the 120 dropped IHDP infants (in_caliper == FALSE) from that 0.2-caliper match, summarizing n, mean_bw (0 decimals), preterm (1 decimal), hosp_days (1 decimal), pct_black (1 decimal), and mean_iq (1 decimal). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in the working chunk to compare the 170 treated children kept by the caliper match with the 120 it dropped. Show the number of children, average birthweight, weeks premature, days in hospital, percentage Black, and average test score. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -895,7 +939,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: propensity-score-matching-and-inverse-probability-weighting-5-answer
+#| label: propensity-score-matching-and-inverse-probability-weighting-6-answer
 #| echo: true
 cc2 <- read_csv("data/cc2.csv", show_col_types = FALSE)
 ps_form <- treat ~ bw + preterm + dayskidh + momage + b.marr +
@@ -919,19 +963,19 @@ cc2 |>
 
 ###
 
-The `120` discarded IHDP infants are substantially lighter (`1871` vs `2106` g), more premature (`6.7` vs `5.6` weeks), and longer hospitalized (`16.9` vs `13.1` days) than the `170` retained infants. Whenever caliper trimming drops unsupported treated units, the estimand silently shifts from the full ATT to a common-support subset ATT, so analysts must report who was excluded.
+The dropped children were lighter, more premature, and longer in hospital than those kept. A caliper changes the question to the effect on treated children who have good matches, so a report must say who was left out.
 
-### Exercise 6
+### Exercise 7
 
-Instead of discrete pair matching, reweight the `590` birthweight-supported infants (`bw <= 2500`, containing all `290` treated children and `300` low-birthweight controls) with **WeightIt** using logistic inverse probability of treatment weights (`method = "glm"`, `estimand = "ATT"`), and print the weight summary of the fitted object. Render.
+Replace the code in the working chunk to weight, rather than match, the children at or below 2,500 grams. Use **WeightIt** with the same confounders to target the effect on the treated, and print a summary of the weights. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: propensity-score-matching-and-inverse-probability-weighting-6
+#| label: propensity-score-matching-and-inverse-probability-weighting-7
 #| echo: false
 learnr2::question(
-  "Instead of discrete pair matching, reweight the 590 birthweight-supported infants (bw <= 2500, containing all 290 treated children and 300 low-birthweight controls) with WeightIt using logistic inverse probability of treatment weights (method = \"glm\", estimand = \"ATT\"), and print the weight summary of the fitted object. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in the working chunk to weight, rather than match, the children at or below 2,500 grams. Use WeightIt with the same confounders to target the effect on the treated, and print a summary of the weights. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -940,7 +984,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: propensity-score-matching-and-inverse-probability-weighting-6-answer
+#| label: propensity-score-matching-and-inverse-probability-weighting-7-answer
 #| echo: true
 cc2_lbw <- read_csv("data/cc2.csv", show_col_types = FALSE) |>
   filter(bw <= 2500)
@@ -954,19 +998,19 @@ summary(w_glm)
 
 ###
 
-For ATT estimation, every treated infant receives weight `1` while each control child receives normalized odds weight $\hat{p}_i / (1 - \hat{p}_i)$ (compared with $1/\hat{p}_i$ and $1/(1 - \hat{p}_i)$ when targeting the overall ATE). Restricting to `bw <= 2500` avoids zero-overlap normal-birthweight controls, yet control weights still span `0.016` to `27.554` (`Coef of Var = 2.075`), compressing `300` unweighted controls down to an effective sample size of `56.71`.
+Weighting for the effect on the treated leaves treated children alone and gives each comparison child a weight based on its odds of treatment. A few large weights, up to 27.554, mean the 300 comparison children count as only 56.71.
 
-### Exercise 7
+### Exercise 8
 
-Compare three weighting schemes on `cc2_lbw` (`bw <= 2500`)—`"Unweighted LBW"` (uniform weights `1`), `"Logistic IPW"` (`method = "glm"`), and `"Entropy Balance"` (`method = "ebal"`, which directly optimizes exact moment balance)—reporting effective control size `ess_ctrl` (`1` decimal), maximum control weight `max_wt` (`1` decimal), `bw_smd`, `preterm_smd`, and `max_smd` across all `12` confounder indicators (`2` decimals, standardized by treated SDs). Render.
+Replace the code in the working chunk to compare three weighting schemes for the children at or below 2,500 grams: no weights, the logistic weights, and entropy balancing. Show the effective number of comparison children, the largest weight, and the balance on `bw`, `preterm`, and the worst covariate. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: propensity-score-matching-and-inverse-probability-weighting-7
+#| label: propensity-score-matching-and-inverse-probability-weighting-8
 #| echo: false
 learnr2::question(
-  "Compare three weighting schemes on cc2_lbw (bw <= 2500)---\"Unweighted LBW\" (uniform weights 1), \"Logistic IPW\" (method = \"glm\"), and \"Entropy Balance\" (method = \"ebal\", which directly optimizes exact moment balance)---reporting effective control size ess_ctrl (1 decimal), maximum control weight max_wt (1 decimal), bw_smd, preterm_smd, and max_smd across all 12 confounder indicators (2 decimals, standardized by treated SDs). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in the working chunk to compare three weighting schemes for the children at or below 2,500 grams: no weights, the logistic weights, and entropy balancing. Show the effective number of comparison children, the largest weight, and the balance on bw, preterm, and the worst covariate. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -975,7 +1019,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: propensity-score-matching-and-inverse-probability-weighting-7-answer
+#| label: propensity-score-matching-and-inverse-probability-weighting-8-answer
 #| echo: true
 cc2_lbw <- read_csv("data/cc2.csv", show_col_types = FALSE) |>
   filter(bw <= 2500)
@@ -1024,26 +1068,19 @@ list(
 
 ###
 
-Main-effects `"Logistic IPW"` cuts `bw_smd` from `-0.65` to `+0.10` yet overshoots on `preterm_smd` (`-0.53`) because one extreme control receives weight `27.6`. `"Entropy Balance"` solves directly for smooth weights that match all `12` treated covariate means (`max_smd = 0.00`), cutting `max_wt` more than in half to `12.1` and lifting `ess_ctrl` from `56.7` to `87.2`.
+*Entropy balancing* finds weights that match the treated mean of every confounder exactly, so the worst imbalance falls to 0.00. Its largest weight is 12.1, against 27.6 for the logistic weights, which keeps more effective comparison children.
 
-### Exercise 8
+### Exercise 9
 
-Proceed to Step 5—estimating the ATT on `ppvtr.36` after restructuring—across five specifications:
-1. `"1:1 No Replace (diff)"`: weighted difference in means on `m_nn` matched data.
-2. `"1:1 No Replace (+ covs)"`: weighted regression adjusting for all `9` propensity covariates on `m_nn` matched data.
-3. `"1:1 With Replace (+ covs)"`: weighted covariate-adjusted regression on `m_rep` matched data.
-4. `"Logistic IPW (LBW, + covs)"`: weighted covariate-adjusted regression using `w_glm` on `cc2_lbw`.
-5. `"Entropy Balance (LBW, + covs)"`: weighted covariate-adjusted regression using `w_ebal` on `cc2_lbw`.
-
-Print `estimator`, `estimate`, `std.error`, `conf.low`, and `conf.high` (`95%` CI) for `treat`, rounded to `1` decimal place. Render.
+Replace the code in the working chunk to estimate the effect of `treat` on `ppvtr.36` from the matched and weighted data, adjusting for the confounders in a regression. Include a simple difference in means for the first match. Show each estimate, its standard error, and its 95% confidence interval. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: propensity-score-matching-and-inverse-probability-weighting-8
+#| label: propensity-score-matching-and-inverse-probability-weighting-9
 #| echo: false
 learnr2::question(
-  "Proceed to Step 5---estimating the ATT on ppvtr.36 after restructuring---across five specifications: 1) \"1:1 No Replace (diff)\" (weighted difference in means on m_nn matched data), 2) \"1:1 No Replace (+ covs)\" (weighted regression adjusting for all 9 propensity covariates on m_nn matched data), 3) \"1:1 With Replace (+ covs)\" (weighted covariate-adjusted regression on m_rep matched data), 4) \"Logistic IPW (LBW, + covs)\" (weighted covariate-adjusted regression using w_glm on cc2_lbw), and 5) \"Entropy Balance (LBW, + covs)\" (weighted covariate-adjusted regression using w_ebal on cc2_lbw). Print estimator, estimate, std.error, conf.low, and conf.high (95% CI) for treat, rounded to 1 decimal place. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in the working chunk to estimate the effect of treat on ppvtr.36 from the matched and weighted data, adjusting for the confounders in a regression. Include a simple difference in means for the first match. Show each estimate, its standard error, and its 95% confidence interval. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1052,7 +1089,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: propensity-score-matching-and-inverse-probability-weighting-8-answer
+#| label: propensity-score-matching-and-inverse-probability-weighting-9-answer
 #| echo: true
 cc2 <- read_csv("data/cc2.csv", show_col_types = FALSE)
 cc2_lbw <- filter(cc2, bw <= 2500)
@@ -1090,19 +1127,19 @@ list(
 
 ###
 
-Combining propensity restructuring with regression adjustment cleans up residual covariate gaps and consistently recovers a large positive ATT between `+9.4` (`95%` CI `[5.1, 13.7]`) and `+11.2` (`[7.7, 14.7]`), up sharply from the confounded `+6.1` raw difference. Still, even `+9.4` sits `2.0` points above the `+7.4` randomized benchmark because we have not yet accounted for where these children lived!
+Combining matching or weighting with regression gives estimates between 9.4 and 11.2 points. Even the lowest is above the experimental benchmark of 7.4.
 
-### Exercise 9
+### Exercise 10
 
-Test how geographic confounding explains that remaining gap: all `290` IHDP children lived in `8` intervention states (`!st99`, where `1,173` NLSY controls also reside, while `2,918` NLSY controls lived in non-IHDP states `st99 == TRUE`). Filter `cc2.csv` to `!st99` (`n = 1,463`), add state indicators `factor(b.state)` to both 1-to-1 ATT matching (`m_8st`) and the outcome regression, and compare `"OLS + State FE (n = 1,463)"` against `"1:1 Match + State FE (n = 580)"` alongside `benchmark = 7.4`, rounded to `1` decimal place. Render.
+Replace the code in the working chunk to account for state. Keep only children in the 8 states where the program ran (`st99` is false), and add birth state, `b.state`, to both the matching and the outcome regression. Compare plain regression with matching, alongside the 7.4 benchmark. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: propensity-score-matching-and-inverse-probability-weighting-9
+#| label: propensity-score-matching-and-inverse-probability-weighting-10
 #| echo: false
 learnr2::question(
-  "Test how geographic confounding explains that remaining gap: all 290 IHDP children lived in 8 intervention states (!st99, where 1,173 NLSY controls also reside, while 2,918 NLSY controls lived in non-IHDP states st99 == TRUE). Filter cc2.csv to !st99 (n = 1,463), add state indicators factor(b.state) to both 1-to-1 ATT matching (m_8st) and the outcome regression, and compare \"OLS + State FE (n = 1,463)\" against \"1:1 Match + State FE (n = 580)\" alongside benchmark = 7.4, rounded to 1 decimal place. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in the working chunk to account for state. Keep only children in the 8 states where the program ran (st99 is false), and add birth state, b.state, to both the matching and the outcome regression. Compare plain regression with matching, alongside the 7.4 benchmark. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1111,7 +1148,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: propensity-score-matching-and-inverse-probability-weighting-9-answer
+#| label: propensity-score-matching-and-inverse-probability-weighting-10-answer
 #| echo: true
 cc2_8st <- read_csv("data/cc2.csv", show_col_types = FALSE) |>
   filter(!st99)
@@ -1144,19 +1181,19 @@ list(
 
 ###
 
-Because local child-care options and test-score norms vary sharply across states, matching within the `8` IHDP states plus covariate adjustment pulls the estimated ATT to `+8.5` (`se = 2.1`, `95%` CI `[4.3, 12.6]`)—well within one standard error of the `+7.4` experimental benchmark—whereas unmatched OLS with state fixed effects stays inflated at `+11.3` (`se = 1.7`). Defining the counterfactual state (what alternative care untreated children actually experienced locally) is just as essential to causal inference as defining the treatment itself.
+Matching within the program states brings the estimate to 8.5 points, close to the 7.4 benchmark, while plain regression stays at 11.3. Child-care options differ from state to state, so where a child lived is a confounder too.
 
-### Exercise 10
+### Exercise 11
 
-Build a wide `12`-row covariate-balance summary table comparing absolute standardized mean differences (`2` decimals, in treated SD units) across `unmatched` (`n = 4,381`), `match_no_rep` (1-to-1 without replacement), `match_rep` (1-to-1 with replacement), and `ipw_lbw` (`w_glm` on `bw <= 2500`), using readable covariate labels and ordering from largest to smallest `unmatched` imbalance. Render.
+Replace the code in the working chunk with a wide table of the absolute standardized mean differences for all 12 covariates under four designs: unmatched, the first match, matching with replacement, and the logistic weights. Use readable covariate names, and sort from most to least unmatched imbalance. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: propensity-score-matching-and-inverse-probability-weighting-10
+#| label: propensity-score-matching-and-inverse-probability-weighting-11
 #| echo: false
 learnr2::question(
-  "Build a wide 12-row covariate-balance summary table comparing absolute standardized mean differences (2 decimals, in treated SD units) across unmatched (n = 4,381), match_no_rep (1-to-1 without replacement), match_rep (1-to-1 with replacement), and ipw_lbw (w_glm on bw <= 2500), using readable covariate labels and ordering from largest to smallest unmatched imbalance. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in the working chunk with a wide table of the absolute standardized mean differences for all 12 covariates under four designs: unmatched, the first match, matching with replacement, and the logistic weights. Use readable covariate names, and sort from most to least unmatched imbalance. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1165,7 +1202,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: propensity-score-matching-and-inverse-probability-weighting-10-answer
+#| label: propensity-score-matching-and-inverse-probability-weighting-11-answer
 #| echo: true
 cc2 <- read_csv("data/cc2.csv", show_col_types = FALSE)
 cc2_lbw <- filter(cc2, bw <= 2500)
@@ -1210,19 +1247,19 @@ tibble(
 
 ###
 
-Across all `12` pre-treatment indicators, `unmatched` gaps tower at `4.68` SDs (`Birthweight (g)`), `2.55` SDs (`Weeks Premature`), and `0.93` SDs (`Days in Hospital`), and `match_no_rep` still leaves `0.82`, `0.67`, and `0.40` SDs on those three clinical predictors. By contrast, `match_rep` compresses every single covariate at or below `0.16` SDs, while `ipw_lbw` brings `Birthweight (g)` to `0.10` SDs alongside a `0.53`-SD residual gap on `Weeks Premature`.
+Before matching, birthweight is out of balance by 4.68 standard deviations and weeks premature by 2.55. Matching with replacement brings every covariate to 0.16 or below.
 
-### Exercise 11
+### Exercise 12
 
-Make a rough Love plot (horizontal dot plot) of those `12` absolute standardized mean differences across `"Unmatched (n = 4,381)"`, `"1:1 Match (No Replace)"`, `"Logistic IPW (LBW)"`, and `"1:1 Match (With Replace)"`, adding a dashed vertical reference line at `0.1`. Render.
+Replace the code in the working chunk with a *Love plot*: a dot plot of those absolute standardized mean differences, one row per covariate and one color per design, with a dashed vertical line at 0.1. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: propensity-score-matching-and-inverse-probability-weighting-11
+#| label: propensity-score-matching-and-inverse-probability-weighting-12
 #| echo: false
 learnr2::question(
-  "Make a rough Love plot (horizontal dot plot) of those 12 absolute standardized mean differences across \"Unmatched (n = 4,381)\", \"1:1 Match (No Replace)\", \"Logistic IPW (LBW)\", and \"1:1 Match (With Replace)\", adding a dashed vertical reference line at 0.1. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace the code in the working chunk with a Love plot: a dot plot of those absolute standardized mean differences, one row per covariate and one color per design, with a dashed vertical line at 0.1. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1233,7 +1270,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: propensity-score-matching-and-inverse-probability-weighting-11-answer
+#| label: propensity-score-matching-and-inverse-probability-weighting-12-answer
 #| echo: true
 #| fig-alt: "Dot plot of absolute standardized mean differences (0 to 4.7) across 12 baseline covariates colored by four adjustment methods, with a dashed vertical line at 0.1. Unmatched points stretch out to 4.68 on Birthweight (g) and 2.55 on Weeks Premature, whereas matched and weighted points cluster tightly near the 0.1 threshold on the left."
 cc2 <- read_csv("data/cc2.csv", show_col_types = FALSE)
@@ -1281,19 +1318,19 @@ ggplot(bal_df, aes(x = abs_smd, y = covariate, color = method)) +
 
 ###
 
-Alphabetical y-axis ordering scatters neonatal and demographic predictors randomly, making it harder to trace how each method tames the largest baseline confounders. Sorting covariates from largest to smallest unmatched imbalance turns a Love plot into an instant visual audit of study design quality.
+The covariates are in alphabetical order, which scatters the largest imbalances around the plot. Sorting them from largest to smallest unmatched imbalance makes it easy to see how much each design helps.
 
-### Exercise 12
+### Exercise 13
 
-Polish that Love plot into a publication-ready balance diagnostic. Order `covariate` from largest unmatched imbalance at the top (`"Birthweight (g)"` at `4.68` SDs) down to smallest at the bottom (`"Some College"` at `0.07` SDs), encode the four methods by both color and point shape in a two-row top legend, keep the dashed `0.10`-SD balance guideline, apply `theme_minimal()`, and add a title, a takeaway subtitle citing compression from `4.68` SDs below `0.16` SDs under matching with replacement, a clear x-axis title (`y = NULL`), and a source caption. Render.
+Improve the plot. Sort the covariates with the largest unmatched imbalance at the top, show each design by both color and shape, and put the legend at the top. Add a title, an x-axis label, a subtitle that states the main finding, and a source caption. Give it a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: propensity-score-matching-and-inverse-probability-weighting-12
+#| label: propensity-score-matching-and-inverse-probability-weighting-13
 #| echo: false
 learnr2::question(
-  "Polish that Love plot into a publication-ready balance diagnostic. Order covariate from largest unmatched imbalance at the top (\"Birthweight (g)\" at 4.68 SDs) down to smallest at the bottom (\"Some College\" at 0.07 SDs), encode the four methods by both color and point shape in a two-row top legend, keep the dashed 0.10-SD balance guideline, apply theme_minimal(), and add a title, a takeaway subtitle citing compression from 4.68 SDs below 0.16 SDs under matching with replacement, a clear x-axis title (y = NULL), and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Sort the covariates with the largest unmatched imbalance at the top, show each design by both color and shape, and put the legend at the top. Add a title, an x-axis label, a subtitle that states the main finding, and a source caption. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1304,7 +1341,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: propensity-score-matching-and-inverse-probability-weighting-12-answer
+#| label: propensity-score-matching-and-inverse-probability-weighting-13-answer
 #| echo: true
 #| fig-alt: "Dot plot of Absolute Standardized Mean Difference (Treated SD Units, 0 to 4.7) across 12 covariates ordered from Birthweight (g) at the top to Some College at the bottom, comparing Unmatched (n = 4,381), 1:1 Match (No Replace), Logistic IPW (LBW), and 1:1 Match (With Replace) by color and shape against a dashed vertical guideline at 0.10. Matching with replacement compresses all 12 covariate gaps from up to 4.68 SDs down below 0.16 SDs around the 0.10 target threshold."
 cc2 <- read_csv("data/cc2.csv", show_col_types = FALSE)
@@ -1382,13 +1419,38 @@ bal_df |>
 
 ###
 
-Choosing a matching or weighting design strictly from outcome-blind balance diagnostics prevents specification shopping on p-values or treatment effect sizes. Even perfect balance on observed covariates, however, guards only against measured confounding and never proves that unmeasured confounders were absent.
+Choosing a design by its balance, before looking at the outcome, protects against picking the method that gives the answer you hoped for. Even perfect balance covers only measured confounders, never unmeasured ones.
+
+### Exercise 14
+
+Describe what this graphic shows.
+
+```{r}
+#| label: propensity-score-matching-and-inverse-probability-weighting-14
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The graphic shows how far apart the treated and comparison groups are on 12 covariates under four designs. Before matching, the gap in birthweight is 4.68 standard deviations. Matching with replacement brings every gap below 0.16, near the 0.10 target.
+
+###
+
+A Love plot is the usual way to report balance in a matching or weighting study. The **[cobalt](https://ngreifer.github.io/cobalt/)** package, a companion to **MatchIt** and **WeightIt**, draws one from a fitted object.
 
 ## Summary
 
-This tutorial covered "Chapter 20: Observational Studies with All Confounders Assumed to Be Measured" from [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/) by [Andrew Gelman](https://sites.stat.columbia.edu/gelman/), Jennifer Hill, and Aki Vehtari. You have learned how to diagnose confounding, baseline imbalance, and missing overlap in nonexperimental data and how to estimate average treatment effects on the treated using regression, subclassification, propensity score matching, and inverse probability weighting.
+This tutorial covered "Chapter 20: Observational Studies with All Confounders Assumed to Be Measured" from [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/) by [Andrew Gelman](https://sites.stat.columbia.edu/gelman/), Jennifer Hill, and Aki Vehtari. You learned to check treated and comparison groups for imbalance and overlap, and to estimate a treatment effect with regression, subclassification, matching, and weighting.
 
-For further reading on propensity scores, overlap, and balancing weights, see Paul Rosenbaum and Donald Rubin's foundational paper [*The Central Role of the Propensity Score in Observational Studies for Causal Effects*](https://doi.org/10.1093/biomet/70.1.41) in *Biometrika*, Elizabeth Stuart's review [*Matching Methods for Causal Inference: A Review and a Look Forward*](https://doi.org/10.1214/09-STS313) in *Statistical Science*, the [**MatchIt** balance assessment vignette](https://kosukeimai.github.io/MatchIt/articles/assessing-balance.html), and the [**WeightIt** introduction vignette](https://ngreifer.github.io/WeightIt/articles/WeightIt.html).
+For more, see Rosenbaum and Rubin's [*The Central Role of the Propensity Score in Observational Studies for Causal Effects*](https://doi.org/10.1093/biomet/70.1.41), Elizabeth Stuart's [*Matching Methods for Causal Inference*](https://doi.org/10.1214/09-STS313), the [**MatchIt** balance vignette](https://kosukeimai.github.io/MatchIt/articles/assessing-balance.html), and the [**WeightIt** introduction](https://ngreifer.github.io/WeightIt/articles/WeightIt.html).
 
 ### Exercise 1
 
@@ -1412,7 +1474,7 @@ Your answer should look like `https://github.com/your-github-username/observatio
 
 ###
 
-Your finished Quarto page pairs a birthweight-overlap diagnostic exposing `92.7%` unsupported controls above `2,500` grams with a covariate-balance Love plot showing how propensity restructuring compresses `4.68`-SD baseline gaps below `0.16` SDs and recovers `+8.5` to `+10.4`-point ATT estimates near the `+7.4` experimental benchmark.
+Each section of your page ends with a diagnostic plot: missing overlap in birthweight, then balance before and after matching. Both check the design of the study before any estimate of the effect is trusted.
 
 ### Exercise 2
 
@@ -1440,7 +1502,7 @@ Your answer should look like `https://your-github-username.github.io/observation
 
 ###
 
-The next tutorial, "Additional Topics in Causal Inference," addresses settings where ignorability fails because key confounders remain unmeasured, introducing instrumental variables, regression discontinuity, and difference-in-differences designs.
+Everything in this tutorial rests on ignorability, the assumption that every confounder was measured. When one is missing, matching and weighting cannot fix it, and other designs, such as instrumental variables, are needed.
 
 ## Your Answers
 

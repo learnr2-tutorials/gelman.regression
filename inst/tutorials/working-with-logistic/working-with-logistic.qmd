@@ -31,7 +31,7 @@ learnr2::student_info()
 
 ## Introduction
 
-This tutorial covers Chapter 14: Working with Logistic Regression from [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/) by Andrew Gelman, Jennifer Hill & Aki Vehtari. You will learn how to center predictors in logistic interaction models, translate log-odds estimates into average predictive differences across observed households, diagnose systematic misfit with binned residual plots and proper scoring rules, and stabilize separated discrete data using Bayesian priors.
+This tutorial covers Chapter 14: Working with Logistic Regression from [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/) by Andrew Gelman, Jennifer Hill, and Aki Vehtari. You will center predictors in a logistic model, turn its coefficients into average changes in probability, and check where it fits badly. Open this tutorial in Chrome or Edge, so that its voice questions work.
 
 ### Exercise 1
 
@@ -69,7 +69,7 @@ analysis_files
 
 ###
 
-Fitting a logistic model is only the start of discrete-data analysis because log-odds coefficients act nonlinearly on outcome probabilities. Rescaling inputs, averaging probability comparisons across the sample, and binning binary residuals turn opaque logit tables into concrete substantive findings.
+Fitting a logistic regression is only the start, because its coefficients act on the log-odds, not on probabilities. The same coefficient implies a larger change in probability near 50% than near 0% or 100%.
 
 ### Exercise 2
 
@@ -99,15 +99,15 @@ library(scales)
 
 ###
 
-Loading **tidyverse** attaches **[dplyr](https://dplyr.tidyverse.org/)**, **[purrr](https://purrr.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)** alongside **broom** and **scales** for tidying model tables and formatting probability axes. The **rstanarm** package supplies both precompiled Bayesian generalized linear models and the `wells` groundwater arsenic survey from Araihazar, Bangladesh.
+**rstanarm** fits Bayesian regression models that come already compiled, and it also ships the `wells` survey from Araihazar, Bangladesh. **broom** turns fitted models into tidy tables.
 
 ## Centering interactions and averaging predictive comparisons
 
-In a logistic model with interactions or skewed predictors, raw main-effect coefficients evaluate at zero on every interacting variable—a baseline that often lies outside the data—while unit log-odds shifts correspond to varying probability changes across the sample. Working with `wells` from **rstanarm**, this section centers continuous inputs around their sample means, incorporates schooling and logarithmic arsenic transformations, fits Bayesian posterior draws, and computes average predictive differences across all `3,020` observed households.
+In a model with an interaction, each main effect describes a case where the other predictor is zero. This section centers the predictors and turns coefficients into average changes in probability across the households in `wells`.
 
 ### Exercise 1
 
-Start a new chunk in `analysis.qmd` that converts `wells` from **rstanarm** into a tibble and prints it. Render.
+Add a chunk that prints `wells`, from **rstanarm**, as a tibble. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -115,7 +115,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: centering-interactions-and-averaging-predictive-comparisons-1
 #| echo: false
 learnr2::question(
-  "Start a new chunk in analysis.qmd that converts wells from rstanarm into a tibble and prints it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Add a chunk that prints wells, from rstanarm, as a tibble. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -131,11 +131,11 @@ as_tibble(wells)
 
 ###
 
-Each of the `3,020` rows in `wells` represents a Bangladeshi household whose private tube well exceeded the national arsenic safety threshold of `0.5` (`50` micrograms per liter, recorded here in `100`-microgram-per-liter units). Field researchers recorded whether the household switched to a safe neighboring or community well (`switch`), its well `arsenic` concentration, walking distance in meters to the closest safe well (`dist`), community organization membership (`assoc`), and the respondent's years of schooling (`educ`).
+Each of the 3,020 rows is a household whose well was above the safety threshold of 0.5, in units of 100 micrograms of arsenic per liter. The outcome `switch` records whether the household moved to a safe well.
 
 ### Exercise 2
 
-Explore the empirical ranges of those household predictors before modeling interactions. Replace the code in that chunk to create `dist100 = dist / 100` (`100`-meter distance units) and summarize `n`, `prop_switch`, `min_arsenic`, `mean_arsenic`, `mean_dist100`, and `prop_zero_educ` (the share of respondents with `educ == 0`). Render.
+Replace the code in that chunk with a one-row summary of `wells`: the number of households, the proportion who switched, the minimum and mean of `arsenic`, the mean distance in units of 100 meters, and the share with no schooling. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -143,7 +143,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: centering-interactions-and-averaging-predictive-comparisons-2
 #| echo: false
 learnr2::question(
-  "Explore the empirical ranges of those household predictors before modeling interactions. Replace the code in that chunk to create dist100 = dist / 100 (100-meter distance units) and summarize n, prop_switch, min_arsenic, mean_arsenic, mean_dist100, and prop_zero_educ (the share of respondents with educ == 0). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk with a one-row summary of wells: the number of households, the proportion who switched, the minimum and mean of arsenic, the mean distance in units of 100 meters, and the share with no schooling. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -168,11 +168,11 @@ as_tibble(wells) |>
 
 ###
 
-Overall, `57.5%` (`0.575`) of households switched wells, facing an average `48.3`-meter walk (`mean_dist100 = 0.483`) and an average arsenic level of `1.66` (`166` micrograms per liter), while `29.4%` (`0.294`) reported zero years of schooling. Crucially, `min_arsenic` is `0.51` because safe wells (`arsenic <= 0.50`) are excluded from this subsample, meaning `arsenic = 0` never occurs in the data.
+The smallest arsenic level is 0.51, because only households with unsafe wells are in the data. A coefficient that describes arsenic of 0 therefore describes a household that does not exist here.
 
 ### Exercise 3
 
-Fit an uncentered logistic regression of `switch` on `dist100`, `arsenic`, and their multiplicative interaction (`dist100 * arsenic`) to see why raw interaction tables are hard to read. Replace the code in that chunk to create `dist100 = dist / 100`, fit that binomial logit model, and display `term`, `estimate`, `std.error`, `conf.low`, and `conf.high` (`95%` confidence bounds). Render.
+Replace the code in that chunk with a classical logistic regression of `switch` on distance, in units of 100 meters, `arsenic`, and their interaction. Show the coefficients with 95% confidence intervals. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -180,7 +180,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: centering-interactions-and-averaging-predictive-comparisons-3
 #| echo: false
 learnr2::question(
-  "Fit an uncentered logistic regression of switch on dist100, arsenic, and their multiplicative interaction (dist100 * arsenic) to see why raw interaction tables are hard to read. Replace the code in that chunk to create dist100 = dist / 100, fit that binomial logit model, and display term, estimate, std.error, conf.low, and conf.high (95% confidence bounds). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk with a classical logistic regression of switch on distance, in units of 100 meters, arsenic, and their interaction. Show the coefficients with 95% confidence intervals. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -200,11 +200,11 @@ as_tibble(wells) |>
 
 ###
 
-In this uncentered parameterization, `(Intercept)` (`-0.148`) and `dist100` (`-0.577`) describe hypothetical wells with `arsenic = 0`, extrapolating below the `0.51` threshold where no unsafe household exists. The interaction `-0.179` (`std.error = 0.102`, `95%` CI `[-0.380, 0.0223]`) implies that each `100` meters of extra walking distance trims the positive `arsenic` log-odds slope by `0.179`, though with substantial estimation uncertainty.
+Here the intercept and the distance slope describe wells with no arsenic, which do not occur in the data. The interaction of -0.179 means each extra 100 meters weakens the arsenic slope by 0.179, though with much uncertainty.
 
 ### Exercise 4
 
-Center both continuous inputs at their sample means—without dividing by standard deviations so `100`-meter and arsenic-concentration units stay intact—and re-fit the interaction model. Replace the code in that chunk to define `c_dist100 = dist100 - mean(dist100)` and `c_arsenic = arsenic - mean(arsenic)`, fit the binomial logit regression of `switch` on `c_dist100 * c_arsenic`, and display `term`, `estimate`, `std.error`, `conf.low`, and `conf.high`. Render.
+Replace the code in that chunk with the same interaction model, but with distance and `arsenic` each centered at its mean. Show the coefficients with 95% confidence intervals. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -212,7 +212,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: centering-interactions-and-averaging-predictive-comparisons-4
 #| echo: false
 learnr2::question(
-  "Center both continuous inputs at their sample means—without dividing by standard deviations so 100-meter and arsenic-concentration units stay intact—and re-fit the interaction model. Replace the code in that chunk to define c_dist100 = dist100 - mean(dist100) and c_arsenic = arsenic - mean(arsenic), fit the binomial logit regression of switch on c_dist100 * c_arsenic, and display term, estimate, std.error, conf.low, and conf.high. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk with the same interaction model, but with distance and arsenic each centered at its mean. Show the coefficients with 95% confidence intervals. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -236,11 +236,11 @@ as_tibble(wells) |>
 
 ###
 
-Centering the inputs leaves predicted probabilities and the `-0.179` interaction identical while making every lower-order term directly meaningful at the data center (`48.3` m and `1.66` arsenic): $\text{logit}^{-1}(0.351) = 0.587$ is the switching probability at average predictors, and `std.error` on `(Intercept)` drops from `0.118` to `0.0399`. Dividing the centered slopes by `4` converts log-odds into upper-bound probability differences near `50%`, giving roughly `-0.874 / 4 = -0.219` (`-22` percentage points per `100` m at mean arsenic) and `0.470 / 4 = 0.118` (`+12` percentage points per arsenic unit at mean distance).
+Centering leaves the predictions and the interaction unchanged but makes each main effect describe a household at the average distance and arsenic. The intercept of 0.351 now gives a switching probability of 0.587 for such a household.
 
 ### Exercise 5
 
-Test whether social resources and schooling predict well switching after accounting for distance and arsenic. Replace the code in that chunk to create `c_dist100`, `c_arsenic`, and `educ4 = educ / 4` (four-year schooling increments), fit an additive binomial logit model of `switch` on `c_dist100 + c_arsenic + educ4 + assoc`, and display `term`, `estimate`, `std.error`, `conf.low`, and `conf.high`. Render.
+Replace the code in that chunk with a model of `switch` on centered distance, centered `arsenic`, schooling in units of four years, and `assoc`. Show the coefficients with 95% confidence intervals. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -248,7 +248,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: centering-interactions-and-averaging-predictive-comparisons-5
 #| echo: false
 learnr2::question(
-  "Test whether social resources and schooling predict well switching after accounting for distance and arsenic. Replace the code in that chunk to create c_dist100, c_arsenic, and educ4 = educ / 4 (four-year schooling increments), fit an additive binomial logit model of switch on c_dist100 + c_arsenic + educ4 + assoc, and display term, estimate, std.error, conf.low, and conf.high. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk with a model of switch on centered distance, centered arsenic, schooling in units of four years, and assoc. Show the coefficients with 95% confidence intervals. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -273,11 +273,11 @@ as_tibble(wells) |>
 
 ###
 
-Comparing respondents who differ by four years of schooling (`educ4`) yields a well-estimated `+0.170` log-odds difference (`std.error = 0.0384`, roughly `+4.2` percentage points via divide-by-4), whereas community association membership (`assoc`) shows an imprecise negative association of `-0.124` (`std.error = 0.0770`, `95%` CI `[-0.275, 0.0266]`). Because `wells` is observational, these estimates describe conditional between-household differences rather than causal effects of schooling.
+Four more years of schooling go with a log-odds difference of 0.170, while membership in a community association has an imprecise negative estimate. These data are observational, so the estimates compare households and are not causal effects.
 
 ### Exercise 6
 
-Drop `assoc` for stability, center `educ4` as `c_educ4 = educ4 - mean(educ4)`, and allow schooling to modify the associations of both distance and arsenic. Replace the code in that chunk to fit the binomial logit regression predicting `switch` from `(c_dist100 + c_arsenic) * c_educ4`, displaying `term`, `estimate`, `std.error`, `conf.low`, and `conf.high`. Render.
+Replace the code in that chunk with a model that drops `assoc`, centers schooling too, and lets schooling interact with both distance and `arsenic`. Show the coefficients with 95% confidence intervals. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -285,7 +285,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: centering-interactions-and-averaging-predictive-comparisons-6
 #| echo: false
 learnr2::question(
-  "Drop assoc for stability, center educ4 as c_educ4 = educ4 - mean(educ4), and allow schooling to modify the associations of both distance and arsenic. Replace the code in that chunk to fit the binomial logit regression predicting switch from (c_dist100 + c_arsenic) * c_educ4, displaying term, estimate, std.error, conf.low, and conf.high. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk with a model that drops assoc, centers schooling too, and lets schooling interact with both distance and arsenic. Show the coefficients with 95% confidence intervals. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -315,11 +315,11 @@ as_tibble(wells) |>
 
 ###
 
-Four extra years of schooling adds `+0.331` (`std.error = 0.106`, `95%` CI `[0.124, 0.542]`) to the `-0.918` `c_dist100` slope, cushioning the burden of a longer walk among better-educated households. Meanwhile `c_arsenic:c_educ4 = 0.0765` (`std.error = 0.0435`) points toward slightly stronger arsenic sensitivity among educated respondents, while centering keeps `(Intercept) = 0.345` anchored at the sample average.
+The distance-by-schooling interaction of 0.331 means a longer walk deters households with more schooling less. The arsenic-by-schooling interaction is smaller and less certain.
 
 ### Exercise 7
 
-Because `arsenic` is strictly positive and right-skewed (`0.51` to `9.65`), fit a Bayesian logistic model in **rstanarm** using `log_arsenic = log(arsenic)` alongside `dist100` and `educ4`. Replace the code in that chunk to fit that binomial logit model with `2` chains, `1,000` iterations, refresh set to `0`, and seed `1`, then summarize the posterior parameter draws in a table with `term`, `median`, `mad_sd`, `q025`, and `q975` (`2.5%` and `97.5%` quantiles). Render.
+Replace the code in that chunk with a Bayesian logistic regression, fitted with **rstanarm**, of `switch` on distance in units of 100 meters, the log of `arsenic`, and schooling in units of four years. Show the posterior median, MAD SD, and 95% interval of each coefficient. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -327,7 +327,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: centering-interactions-and-averaging-predictive-comparisons-7
 #| echo: false
 learnr2::question(
-  "Because arsenic is strictly positive and right-skewed (0.51 to 9.65), fit a Bayesian logistic model in rstanarm using log_arsenic = log(arsenic) alongside dist100 and educ4. Replace the code in that chunk to fit that binomial logit model with 2 chains, 1,000 iterations, refresh set to 0, and seed 1, then summarize the posterior parameter draws in a table with term, median, mad_sd, q025, and q975 (2.5% and 97.5% quantiles). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk with a Bayesian logistic regression, fitted with rstanarm, of switch on distance in units of 100 meters, the log of arsenic, and schooling in units of four years. Show the posterior median, MAD SD, and 95% interval of each coefficient. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -367,11 +367,11 @@ tibble(term = colnames(draws_log)) |>
 
 ###
 
-Across `1,000` post-warmup Markov chain Monte Carlo draws, `log_arsenic` has posterior median `0.889` (`mad_sd = 0.0708`, `95%` credible interval `[0.762, 1.03]`) while `dist100` sharpens to `-0.985` (`[-1.19, -0.776]`) and `educ4` holds steady at `0.172` (`[0.0967, 0.245]`). Because $\log(2) \approx 0.693$, each doubling of arsenic adds $0.889 \times 0.693 = 0.616$ to the log-odds of switching regardless of the starting concentration.
+The coefficient on log arsenic has a posterior median of 0.889. Since the log of 2 is about 0.693, each doubling of arsenic adds about 0.616 to the log-odds of switching, whatever the starting level.
 
 ### Exercise 8
 
-Demonstrate why evaluating a logistic comparison at the sample mean of background predictors can mislead when observations cluster near the tails. Replace the code in that chunk to create a `200`-row tibble where `100` rows have `v = -4` and `100` rows have `v = 4` under true model $\Pr(y = 1 \mid u, v) = \text{logit}^{-1}(-0.5 + u + v)$, summarizing `mean_v`, `pred_u0_at_mean`, `pred_u1_at_mean`, `diff_at_mean` (for $u = 1$ minus $u = 0$ at `mean_v`), and `avg_pred_diff` (averaged over all `200` rows). Render.
+Replace the code in that chunk with a simulation of 200 cases, half with `v` of -4 and half with 4, where `y` is 1 with probability inverse logit of -0.5 + `u` + `v`. Compare the effect of moving `u` from 0 to 1 at the mean of `v` with its average effect over the cases. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -379,7 +379,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: centering-interactions-and-averaging-predictive-comparisons-8
 #| echo: false
 learnr2::question(
-  "Demonstrate why evaluating a logistic comparison at the sample mean of background predictors can mislead when observations cluster near the tails. Replace the code in that chunk to create a 200-row tibble where 100 rows have v = -4 and 100 rows have v = 4 under true model Pr(y = 1 | u, v) = invlogit(-0.5 + u + v), summarizing mean_v, pred_u0_at_mean, pred_u1_at_mean, diff_at_mean (for u = 1 minus u = 0 at mean_v), and avg_pred_diff (averaged over all 200 rows). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk with a simulation of 200 cases, half with v of -4 and half with 4, where y is 1 with probability inverse logit of -0.5 + u + v. Compare the effect of moving u from 0 to 1 at the mean of v with its average effect over the cases. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -402,11 +402,11 @@ tibble(v = rep(c(-4, 4), each = 100)) |>
 
 ###
 
-Evaluating $u = 1$ versus $u = 0$ at the central value `mean_v = 0` lands on the steepest middle section of the logistic curve (`0.622 - 0.378 = 0.245`), even though zero actual observations sit near `v = 0`. Every real case lives at `v = -4` or `v = 4` where probabilities are already near `0.01` or `0.98`, making the true population average predictive difference just `0.0183` (`1.8` percentage points, more than thirteen times smaller than `0.245`).
+At the mean of `v`, which is 0, changing `u` moves the probability by 0.245, because the curve is steepest there. No case actually sits near 0, and the average effect across the real cases is only 0.0183.
 
 ### Exercise 9
 
-Compute average predictive differences on the probability scale across all `3,020` observed households in `wells` for the additive linear-arsenic model `switch ~ dist100 + arsenic + educ4`. Replace the code in that chunk to fit that binomial logit model and print a three-row table (`comparison` and `avg_pred_diff`) holding each household's other two observed predictors fixed while shifting `dist100` from `0` to `1` (`100` m vs `0` m), `arsenic` from `0.5` to `1.0`, and `educ4` from `0` to `3` (`12` vs `0` years of schooling). Render.
+Replace the code in that chunk with a classical model of `switch` on distance, `arsenic`, and schooling. Average over all households the predicted change from moving distance from 0 to 100 meters, `arsenic` from 0.5 to 1.0, and schooling from 0 to 12 years. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -414,7 +414,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: centering-interactions-and-averaging-predictive-comparisons-9
 #| echo: false
 learnr2::question(
-  "Compute average predictive differences on the probability scale across all 3,020 observed households in wells for the additive linear-arsenic model switch ~ dist100 + arsenic + educ4. Replace the code in that chunk to fit that binomial logit model and print a three-row table (comparison and avg_pred_diff) holding each household's other two observed predictors fixed while shifting dist100 from 0 to 1 (100 m vs 0 m), arsenic from 0.5 to 1.0, and educ4 from 0 to 3 (12 vs 0 years of schooling). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk with a classical model of switch on distance, arsenic, and schooling. Average over all households the predicted change from moving distance from 0 to 100 meters, arsenic from 0.5 to 1.0, and schooling from 0 to 12 years. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -454,11 +454,11 @@ tibble(
 
 ###
 
-Averaging $\Pr(\text{switch} = 1 \mid u_{\text{hi}}, v_i) - \Pr(\text{switch} = 1 \mid u_{\text{lo}}, v_i)$ over all `3,020` empirical covariate profiles shows that living `100` meters from a safe well instead of right beside one lowers predicted switching by `-0.204` (`-20.4` percentage points). Doubling arsenic from the `0.5` cutoff to `1.0` adds `+0.0564` (`+5.6` percentage points) under this linear specification, while `12` versus `0` years of schooling adds `+0.117` (`+11.7` percentage points).
+An average predictive difference computes the change in probability for each household, holding its other predictors at their observed values, and then averages. Living 100 meters from a safe well instead of next to one lowers switching by 0.204 on average.
 
 ### Exercise 10
 
-Compare how linear `arsenic` (`switch ~ dist100 + arsenic + educ4`) and logarithmic `log(arsenic)` (`switch ~ dist100 + log(arsenic) + educ4`) allocate average predictive differences across successive arsenic doublings (`1.0` vs `0.5`, `2.0` vs `1.0`, and `4.0` vs `2.0`) alongside `dist100` (`1` vs `0`). Replace the code in that chunk to print a four-row comparison table with `comparison`, `linear_diff`, and `log_diff`. Render.
+Replace the code in that chunk with average predictive differences from two models of `switch` on distance, schooling, and either `arsenic` or its log. Compare them for arsenic doubling from 0.5 to 1.0, from 1.0 to 2.0, and from 2.0 to 4.0, and for distance rising from 0 to 100 meters. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -466,7 +466,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: centering-interactions-and-averaging-predictive-comparisons-10
 #| echo: false
 learnr2::question(
-  "Compare how linear arsenic (switch ~ dist100 + arsenic + educ4) and logarithmic log(arsenic) (switch ~ dist100 + log(arsenic) + educ4) allocate average predictive differences across successive arsenic doublings (1.0 vs 0.5, 2.0 vs 1.0, and 4.0 vs 2.0) alongside dist100 (1 vs 0). Replace the code in that chunk to print a four-row comparison table with comparison, linear_diff, and log_diff. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk with average predictive differences from two models of switch on distance, schooling, and either arsenic or its log. Compare them for arsenic doubling from 0.5 to 1.0, from 1.0 to 2.0, and from 2.0 to 4.0, and for distance rising from 0 to 100 meters. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -514,11 +514,11 @@ tibble(
 
 ###
 
-Near the `0.5` safety boundary (`1.0` vs `0.5`), the logarithmic model predicts a `+0.145` (`+14.5` percentage point) jump in switching—more than double the linear model's `+0.0564`—before tapering gently to `+0.142` and `+0.119` as probabilities approach `1.0` at higher arsenic levels. Meanwhile, the `100`-meter distance penalty stays nearly invariant across both functional forms (`-0.204` vs `-0.220`).
+With log arsenic, the first doubling, from 0.5 to 1.0, raises switching by 0.145, more than double the linear model's 0.0564. The effect of distance barely changes between the two models.
 
 ### Exercise 11
 
-Build a rough graphic showing binary well-switching outcomes (`switch`) jittered slightly vertically against `arsenic`, overlaid with predicted probability curves from the interaction model `switch ~ dist100 * arsenic` evaluated at `0` meters (`dist100 = 0`) and `100` meters (`dist100 = 1`) to the nearest safe well. Render.
+Replace the code in that chunk with a plot of `switch`, jittered a little, against `arsenic`. Add fitted curves from a model with a distance-by-arsenic interaction, for households 0 and 100 meters from a safe well. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -526,7 +526,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: centering-interactions-and-averaging-predictive-comparisons-11
 #| echo: false
 learnr2::question(
-  "Build a rough graphic showing binary well-switching outcomes (switch) jittered slightly vertically against arsenic, overlaid with predicted probability curves from the interaction model switch ~ dist100 * arsenic evaluated at 0 meters (dist100 = 0) and 100 meters (dist100 = 1) to the nearest safe well. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace the code in that chunk with a plot of switch, jittered a little, against arsenic. Add fitted curves from a model with a distance-by-arsenic interaction, for households 0 and 100 meters from a safe well. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -561,11 +561,11 @@ w_plot1 |>
 
 ###
 
-Even with vertical jittering and low opacity, `3,020` binary `0`/`1` points form dense horizontal bands that hide whether empirical switching rates climb smoothly or bend sharply right above `arsenic = 0.51`. Pairing fitted curves with binned empirical switching rates makes discrete-data patterns legible.
+Even jittered, 3,020 points of 0 and 1 form two dense bands that hide how the switching rate changes. Plotting the share who switched within bins of arsenic makes the pattern readable.
 
 ### Exercise 12
 
-Polish that figure by replacing raw `0`/`1` dots with `12` equal-sized binned switching proportions inside two distance groups—`"Short Walk (< 50 m)"` and `"Longer Walk (>= 50 m)"`—and overlaying predicted curves from `switch ~ dist100 * log(arsenic)` evaluated at each distance group's mean `dist100`. Format the vertical axis as percentages from `0%` to `100%`, place the legend on top with a minimal theme, and add a declarative title, a takeaway subtitle citing the steep early arsenic climb and `~20` percentage point distance gap, clear axis titles, and a source caption. Render.
+Improve the plot. Show the share who switched in 12 bins of `arsenic`, for walks under 50 meters and 50 meters or more, with a curve for each from a model using log arsenic. Use percentages on the y-axis, put the legend on top, and add a title, axis labels, a subtitle that states the main finding, and a source caption. Give it a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -573,7 +573,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: centering-interactions-and-averaging-predictive-comparisons-12
 #| echo: false
 learnr2::question(
-  "Polish that figure by replacing raw 0/1 dots with 12 equal-sized binned switching proportions inside two distance groups—\"Short Walk (< 50 m)\" and \"Longer Walk (>= 50 m)\"—and overlaying predicted curves from switch ~ dist100 * log(arsenic) evaluated at each distance group's mean dist100. Format the vertical axis as percentages from 0% to 100%, place the legend on top with a minimal theme, and add a declarative title, a takeaway subtitle citing the steep early arsenic climb and ~20 percentage point distance gap, clear axis titles, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Show the share who switched in 12 bins of arsenic, for walks under 50 meters and 50 meters or more, with a curve for each from a model using log arsenic. Use percentages on the y-axis, put the legend on top, and add a title, axis labels, a subtitle that states the main finding, and a source caption. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -643,9 +643,34 @@ ggplot() +
 
 ###
 
-Plotting `12`-bin empirical switching proportions directly over the `log(arsenic)` curves confirms both patterns visually: switching surges from around `30%–45%` near `arsenic = 0.55` to above `75%` past `arsenic = 3.0`, while households walking `50` meters or more (`mean_dist100 = 0.885` vs `0.258`) trail nearby households across every arsenic bin. Notice, however, that the leftmost empirical dots right near `0.51` sit visibly below both curves, hinting at a local threshold discrepancy that formal residual diagnostics can test.
+Switching climbs steeply as arsenic rises above 0.5, and households with longer walks switch less at every arsenic level. The leftmost bins, just above 0.51, sit below both curves.
 
 ### Exercise 13
+
+Describe what this graphic shows.
+
+```{r}
+#| label: centering-interactions-and-averaging-predictive-comparisons-13
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The graphic shows the share of households that switched wells rising steeply with arsenic, for short and for longer walks. Households with walks of 50 meters or more switch about 20 percentage points less.
+
+###
+
+Binning is a simple way to look at yes-or-no data. Within each bin, the share of 1s estimates the probability that the model is trying to describe.
+
+### Exercise 14
 
 Commit `analysis.qmd` with the message below, and push.
 
@@ -656,7 +681,7 @@ Model well-switching interactions and predictive differences
 In the bash Terminal, run `git log --oneline -3`. CP/CR.
 
 ```{r}
-#| label: centering-interactions-and-averaging-predictive-comparisons-13
+#| label: centering-interactions-and-averaging-predictive-comparisons-14
 #| echo: false
 learnr2::question(
   "Commit analysis.qmd with the message below, and push. Model well-switching interactions and predictive differences In the bash Terminal, run git log --oneline -3. CP/CR.",
@@ -675,15 +700,15 @@ working-with-logistic $ git log --oneline -3
 
 ###
 
-Point estimates and average predictive differences summarize what a fitted logistic model claims, yet they cannot reveal whether the model's functional form systematically misfits specific regions of the predictor space. Evaluating classification error rates, proper probabilistic scoring rules, and binned residuals exposes exactly where discrete-data specifications break down.
+Coefficients and predictive differences say what a model claims, not whether it fits the data. Residuals, the observed outcomes minus the predictions, show where it does not.
 
 ## Evaluating discrete predictions and binned residuals
 
-Judging a binary regression requires tools tailored to discrete `0`/`1` outcomes rather than continuous least-squares diagnostics. Using `wells` alongside targeted discrete-data simulations, this section benchmarks classification error rates against the null baseline, contrasts error rate with Brier and logarithmic scores, constructs `40`-bin residual plots with `95%` theoretical bounds to uncover low-arsenic misfit, and resolves complete separation with Bayesian weakly informative priors.
+A yes-or-no outcome needs its own tools for checking a model. This section compares models by error rate and by scores, uses binned residuals to find where a model misfits, and handles data that perfectly separate the outcomes.
 
 ### Exercise 1
 
-Start a new chunk in `analysis.qmd` that compares the intercept-only null logistic model (`switch ~ 1`) against the additive linear-arsenic model (`switch ~ dist100 + arsenic + educ4`) on `wells`. Display a two-row table with `model`, `mean_pred`, deterministic classification `error_rate` (guessing `1` when predicted probability exceeds `0.5` and `0` otherwise), and `accuracy = 1 - error_rate`. Render.
+Start a new chunk that compares an intercept-only model of `switch` with a model on distance, `arsenic`, and schooling. For each, show the mean prediction, the error rate when predicting a switch whenever the probability is above 0.5, and the accuracy. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -691,7 +716,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: evaluating-discrete-predictions-and-binned-residuals-1
 #| echo: false
 learnr2::question(
-  "Start a new chunk in analysis.qmd that compares the intercept-only null logistic model (switch ~ 1) against the additive linear-arsenic model (switch ~ dist100 + arsenic + educ4) on wells. Display a two-row table with model, mean_pred, deterministic classification error_rate (guessing 1 when predicted probability exceeds 0.5 and 0 otherwise), and accuracy = 1 - error_rate. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Start a new chunk that compares an intercept-only model of switch with a model on distance, arsenic, and schooling. For each, show the mean prediction, the error rate when predicting a switch whenever the probability is above 0.5, and the accuracy. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -724,11 +749,11 @@ tibble(
 
 ###
 
-Because `57.5%` (`0.575`) of respondents switched, the null model assigns `0.575` to every household, predicts `switch = 1` universally, and achieves a `0.425` (`42.5%`) baseline error rate. Adding distance, arsenic, and schooling lowers the error rate by `4.1` percentage points to `0.384` (`61.6%` accuracy), a modest classification gain because most households sit near moderate distances and arsenic levels where switching probabilities stay between `0.40` and `0.70`.
+The intercept-only model predicts a switch for everyone and gets 42.5% of households wrong. Adding the three predictors lowers the error rate only to 38.4%.
 
 ### Exercise 2
 
-Illustrate why deterministic error rate can completely miss genuine predictive gains when outcome probabilities stay below `0.5`. Replace the code in that chunk to set `set.seed(1)` and simulate `1,000` individuals (`950` low-risk with `true_prob = 0.002` and `50` high-risk with `true_prob = 0.40`), comparing a constant-probability null model against a binomial logit subgroup model (`disease ~ high_risk`) on `max_pred`, `error_rate`, Brier score `mean((disease - p)^2)`, and mean logarithmic score `mean(disease * log(p) + (1 - disease) * log(1 - p))`. Render.
+Replace the code in that chunk with a simulation of 1,000 people: 950 with a disease risk of 0.002 and 50 with a risk of 0.40. Compare a constant-probability model with one that knows the risk group, by error rate, Brier score, and mean log score. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -736,7 +761,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: evaluating-discrete-predictions-and-binned-residuals-2
 #| echo: false
 learnr2::question(
-  "Illustrate why deterministic error rate can completely miss genuine predictive gains when outcome probabilities stay below 0.5. Replace the code in that chunk to set set.seed(1) and simulate 1,000 individuals (950 low-risk with true_prob = 0.002 and 50 high-risk with true_prob = 0.40), comparing a constant-probability null model against a binomial logit subgroup model (disease ~ high_risk) on max_pred, error_rate, Brier score mean((disease - p)^2), and mean logarithmic score mean(disease * log(p) + (1 - disease) * log(1 - p)). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk with a simulation of 1,000 people: 950 with a disease risk of 0.002 and 50 with a risk of 0.40. Compare a constant-probability model with one that knows the risk group, by error rate, Brier score, and mean log score. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -778,11 +803,11 @@ tibble(
 
 ###
 
-Because even the high-risk subgroup's fitted risk (`max_pred = 0.340`) stays below `0.50`, both models guess `0` for all `1,000` people and tie identically at `error_rate = 0.018` (`18` cases). Proper scoring rules immediately separate the two models: Brier squared error drops by `31%` (`0.0177` to `0.0122`) and mean log score more than halves its penalty (`-0.0901` to `-0.0399`).
+Both models predict no disease for everyone, so they tie on error rate at 0.018. The Brier score and the log score, which use the full probabilities, both favor the model that knows the risk group.
 
 ### Exercise 3
 
-Evaluate four `wells` specifications—`Null` (`switch ~ 1`), `Linear arsenic` (`switch ~ dist100 + arsenic + educ4`), `Linear interactions` (`switch ~ (c_dist100 + c_arsenic) * c_educ4`), and `Log-arsenic interactions` (`switch ~ (c_dist100 + c_log_arsenic) * c_educ4`)—using `error_rate`, `brier` score, and total log-likelihood `log_lik`. Replace the code in that chunk to fit all four models and display `model`, `error_rate`, `brier`, and `log_lik`. Render.
+Replace the code in that chunk with a comparison of four models of `switch` by error rate, Brier score, and log-likelihood: intercept only, linear in `arsenic`, linear with schooling interactions, and log `arsenic` with schooling interactions. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -790,7 +815,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: evaluating-discrete-predictions-and-binned-residuals-3
 #| echo: false
 learnr2::question(
-  "Evaluate four wells specifications—Null (switch ~ 1), Linear arsenic (switch ~ dist100 + arsenic + educ4), Linear interactions (switch ~ (c_dist100 + c_arsenic) * c_educ4), and Log-arsenic interactions (switch ~ (c_dist100 + c_log_arsenic) * c_educ4)—using error_rate, brier score, and total log-likelihood log_lik. Replace the code in that chunk to fit all four models and display model, error_rate, brier, and log_lik. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk with a comparison of four models of switch by error rate, Brier score, and log-likelihood: intercept only, linear in arsenic, linear with schooling interactions, and log arsenic with schooling interactions. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -846,11 +871,11 @@ tibble(
 
 ###
 
-Replacing linear `c_arsenic` with `c_log_arsenic` cuts classification `error_rate` down to `0.362` (`36.2%` vs `42.5%` null), lowers `brier` to `0.224` (`0.244` null), and lifts `log_lik` by `15` points from `-1947` to `-1932` without adding a single extra parameter. For out-of-sample Bayesian validation on `stan_glm()` fits, the **[loo](https://mc-stan.org/loo/)** package approximates leave-one-out log scores and reports an identical `~15`-point gain for `log(arsenic)`.
+Replacing `arsenic` with its log lifts the log-likelihood by 15, from -1947 to -1932, without adding a parameter. For Bayesian fits, **[loo](https://mc-stan.org/loo/)** estimates the same kind of score for data the model has not seen.
 
 ### Exercise 4
 
-Check why raw binary residuals $\text{resid}_i = y_i - \hat{p}_i$ cannot be interpreted on an ordinary residual-versus-fitted scatterplot. Replace the code in that chunk to fit `switch ~ dist100 + arsenic + educ4` on `wells`, compute `resid = switch - pred`, and summarize `n`, `min_resid`, `max_resid`, and `mean_resid` grouped by `switch` (`0` vs `1`). Render.
+Replace the code in that chunk with the residuals, observed minus predicted, from the model on distance, `arsenic`, and schooling. Show their count, minimum, maximum, and mean separately for households that did and did not switch. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -858,7 +883,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: evaluating-discrete-predictions-and-binned-residuals-4
 #| echo: false
 learnr2::question(
-  "Check why raw binary residuals resid = y - p_hat cannot be interpreted on an ordinary residual-versus-fitted scatterplot. Replace the code in that chunk to fit switch ~ dist100 + arsenic + educ4 on wells, compute resid = switch - pred, and summarize n, min_resid, max_resid, and mean_resid grouped by switch (0 vs 1). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk with the residuals, observed minus predicted, from the model on distance, arsenic, and schooling. Show their count, minimum, maximum, and mean separately for households that did and did not switch. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -889,11 +914,11 @@ w2 |>
 
 ###
 
-Because `switch` can only equal `0` or `1`, all `1,283` non-switchers carry strictly negative residuals (`-0.964` to `-0.0821`, mean `-0.537`) while all `1,737` switchers carry strictly positive residuals (`0.0203` to `0.764`, mean `0.397`). Plotting raw residuals against $\hat{p}_i$ therefore traces two parallel deterministic diagonal tracks ($-\hat{p}_i$ and $1 - \hat{p}_i$) regardless of whether the model is right or wrong.
+Every household that did not switch has a negative residual, and every household that switched has a positive one. A plot of raw residuals against predictions therefore shows two lines, whether or not the model is right.
 
 ### Exercise 5
 
-Aggregate those discrete residuals into `40` equal-sized bins ordered by fitted probability `pred` (`~75.5` households per bin) and check calibration against theoretical `95%` binomial error bounds $\pm 2\sqrt{\bar{p}_j(1 - \bar{p}_j)/n_j}$. Replace the code in that chunk to compute `40` equal-count `pred` bins for `switch ~ dist100 + arsenic + educ4` and summarize `bins`, `mean_bin_n`, `bins_outside_95` (count of bins with `abs(mean_resid) > se_2`), `prop_within_95`, and `max_abs_resid`. Render.
+Replace the code in that chunk with binned residuals: sort the households by predicted probability into 40 bins of equal size, and count how many bins have a mean residual beyond two standard errors. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -901,7 +926,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: evaluating-discrete-predictions-and-binned-residuals-5
 #| echo: false
 learnr2::question(
-  "Aggregate those discrete residuals into 40 equal-sized bins ordered by fitted probability pred (~75.5 households per bin) and check calibration against theoretical 95% binomial error bounds +/- 2 * sqrt(mean_pred * (1 - mean_pred) / n). Replace the code in that chunk to compute 40 equal-count pred bins for switch ~ dist100 + arsenic + educ4 and summarize bins, mean_bin_n, bins_outside_95 (count of bins with abs(mean_resid) > se_2), prop_within_95, and max_abs_resid. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk with binned residuals: sort the households by predicted probability into 40 bins of equal size, and count how many bins have a mean residual beyond two standard errors. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -940,19 +965,44 @@ w2 |>
 
 ###
 
-Only `1` of the `40` fitted-probability bins (`prop_within_95 = 0.975`, `max_abs_resid = 0.133`) falls outside its `±2` standard-error band, right in line with the `~2` exceedances (`5%` of `40`) expected by chance under a true model. Yet binning solely by combined fitted probability can mask opposing specification errors on individual predictors that cancel out in the linear combination.
+A binned residual is the average residual within a group of households with similar predictions, and two standard errors mark the range expected by chance. Only 1 of the 40 bins falls outside it, about what chance alone would give.
 
 ### Exercise 6
 
-Bin the exact same residuals from `switch ~ dist100 + arsenic + educ4` into `40` equal-sized bins along each continuous predictor separately—first by `dist100`, then by `arsenic`. Replace the code in that chunk to print a two-row summary (`binned_by`, `bins_outside_95`, `min_resid`, `max_resid`, and root-mean-squared binned residual `rmse_resid`). Render.
-
-In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+In your own words, what is a binned residual?
 
 ```{r}
 #| label: evaluating-discrete-predictions-and-binned-residuals-6
 #| echo: false
 learnr2::question(
-  "Bin the exact same residuals from switch ~ dist100 + arsenic + educ4 into 40 equal-sized bins along each continuous predictor separately—first by dist100, then by arsenic. Replace the code in that chunk to print a two-row summary (binned_by, bins_outside_95, min_resid, max_resid, and root-mean-squared binned residual rmse_resid). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "In your own words, what is a binned residual?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+A binned residual is the average of observed minus predicted outcomes within a group of households with similar predictions. Comparing it with a band of two standard errors shows whether the model misses in that range.
+
+###
+
+Binning by the overall prediction can hide errors in single predictors that cancel each other out, so check bins of each important input too.
+
+### Exercise 7
+
+Replace the code in that chunk with binned residuals from the same model, using 40 bins of distance and then 40 bins of `arsenic`. Summarize each in one row, including how many bins fall beyond two standard errors. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: evaluating-discrete-predictions-and-binned-residuals-7
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk with binned residuals from the same model, using 40 bins of distance and then 40 bins of arsenic. Summarize each in one row, including how many bins fall beyond two standard errors. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -961,7 +1011,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: evaluating-discrete-predictions-and-binned-residuals-6-answer
+#| label: evaluating-discrete-predictions-and-binned-residuals-7-answer
 #| echo: true
 w_res <- as_tibble(wells) |>
   mutate(dist100 = dist / 100, educ4 = educ / 4) |>
@@ -993,19 +1043,19 @@ bind_rows(
 
 ###
 
-While `Distance (dist100)` bins stay bounded between `-0.138` and `0.150` (`rmse_resid = 0.0663`), binning by `Arsenic (linear)` exposes an extreme `min_resid = -0.274`—nearly `27` percentage points of overprediction in a `76`-household bin. Always check binned residuals against key individual inputs rather than stopping at overall predicted probability.
+Bins of distance look fine, but bins of arsenic reveal a mean residual of -0.274, an overprediction of about 27 percentage points. Check residuals against each key input, not only against the overall prediction.
 
-### Exercise 7
+### Exercise 8
 
-Inspect the lowest four (`1:4`) and highest four (`37:40`) `arsenic` bins of that linear-arsenic model to pinpoint where and why the linear functional form fails. Replace the code in that chunk to group `wells` into `40` equal-count `arsenic` bins and print `bin`, `n`, `min_ars`, `max_ars`, `obs_rate`, `pred_rate`, `mean_resid`, and `se_2` for bins `1:4` and `37:40`. Render.
+Replace the code in that chunk with the four lowest and four highest of those 40 `arsenic` bins, showing each bin's arsenic range, observed and predicted switching rates, mean residual, and two standard errors. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: evaluating-discrete-predictions-and-binned-residuals-7
+#| label: evaluating-discrete-predictions-and-binned-residuals-8
 #| echo: false
 learnr2::question(
-  "Inspect the lowest four (1:4) and highest four (37:40) arsenic bins of that linear-arsenic model to pinpoint where and why the linear functional form fails. Replace the code in that chunk to group wells into 40 equal-count arsenic bins and print bin, n, min_ars, max_ars, obs_rate, pred_rate, mean_resid, and se_2 for bins 1:4 and 37:40. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk with the four lowest and four highest of those 40 arsenic bins, showing each bin's arsenic range, observed and predicted switching rates, mean residual, and two standard errors. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1014,7 +1064,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: evaluating-discrete-predictions-and-binned-residuals-7-answer
+#| label: evaluating-discrete-predictions-and-binned-residuals-8-answer
 #| echo: true
 w_res <- as_tibble(wells) |>
   mutate(dist100 = dist / 100, educ4 = educ / 4) |>
@@ -1041,19 +1091,19 @@ w_res |>
 
 ###
 
-In Bin `1` (`arsenic` from `0.51` to `0.53`, barely over the `0.50` threshold) and Bin `2` (`0.53` to `0.56`), the linear model predicts `49.8%` and `48.9%` switching (`pred_rate`), yet only `22.4%` and `28.9%` (`obs_rate`) actually switched (`mean_resid = -0.274` and `-0.200`, far beyond `±0.115`). At the upper tail (`bins 38–40`, `arsenic` `3.43` to `9.65`), residuals turn negative again (`-0.0561`, `-0.0480`, `-0.0640`), forming a classic concave rising-then-falling residual arc that calls for a logarithmic predictor transformation.
+In the two lowest bins, just above the 0.50 threshold, the model predicts nearly 50% switching, but only 22.4% and 28.9% switched. Negative residuals at both ends and positive ones in the middle suggest taking the log of arsenic.
 
-### Exercise 8
+### Exercise 9
 
-Verify how replacing linear `arsenic` with `log(arsenic)` (`switch ~ dist100 + log(arsenic) + educ4`) reshapes those `40` arsenic-binned residuals across the low, middle (`bins 10:25`), and upper (`bins 36:40`) ranges. Replace the code in that chunk to compute `40`-bin `arsenic` residuals for both `Linear arsenic` and `Log arsenic` and display `model`, `outside_95`, `bin1_resid`, `mid_mean`, `top5_mean`, and `rmse_resid`. Render.
+Replace the code in that chunk with a comparison of the 40-bin `arsenic` residuals from the linear model and from a model with log `arsenic`, across the lowest bin, the middle bins, and the top bins. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: evaluating-discrete-predictions-and-binned-residuals-8
+#| label: evaluating-discrete-predictions-and-binned-residuals-9
 #| echo: false
 learnr2::question(
-  "Verify how replacing linear arsenic with log(arsenic) (switch ~ dist100 + log(arsenic) + educ4) reshapes those 40 arsenic-binned residuals across the low, middle (bins 10:25), and upper (bins 36:40) ranges. Replace the code in that chunk to compute 40-bin arsenic residuals for both Linear arsenic and Log arsenic and display model, outside_95, bin1_resid, mid_mean, top5_mean, and rmse_resid. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk with a comparison of the 40-bin arsenic residuals from the linear model and from a model with log arsenic, across the lowest bin, the middle bins, and the top bins. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1062,7 +1112,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: evaluating-discrete-predictions-and-binned-residuals-8-answer
+#| label: evaluating-discrete-predictions-and-binned-residuals-9-answer
 #| echo: true
 w2 <- as_tibble(wells) |>
   mutate(dist100 = dist / 100, educ4 = educ / 4)
@@ -1102,19 +1152,19 @@ bind_rows(
 
 ###
 
-Taking `log(arsenic)` cuts overall binned root-mean-squared residual error by `21%` (`0.0744` down to `0.0587`), shrinks upper-tail bias `top5_mean` nearly four-fold (`-0.0293` to `-0.00828`), and trims midrange overshoot (`0.0373` to `0.0217`). Bin `1` (`0.51–0.53`) improves from `-0.274` to `-0.197` yet stays negative, pointing to a substantive behavioral or measurement threshold effect among households whose wells tested barely over `0.50`.
+Taking the log of arsenic cuts the typical binned residual by 21% and nearly removes the bias at the top. The lowest bin improves from -0.274 to -0.197 but stays negative.
 
-### Exercise 9
+### Exercise 10
 
-Examine a distinct discrete-data pathology—**complete separation**—modeled on the `1964` US pre-election survey where `0` of `87` Black respondents supported the Republican ticket. Replace the code in that chunk to set `set.seed(1)`, simulate a `240`-voter poll (`30` voters with `black = 1` who all have `rep_vote = 0`, and `210` voters with `black = 0` whose vote follows $\text{logit}^{-1}(-0.4 - 0.15 \cdot \text{female} + 0.25 \cdot \text{income})$ across `income` in `-2:2`), and compare classical maximum likelihood (suppressing its boundary convergence warning) against **rstanarm** Bayesian estimation (`2` chains, `1,000` iterations, refresh `0`, seed `1`) in a table with `term`, `mle_est`, `mle_se`, `bayes_median`, and `bayes_mad_sd`. Render.
+Replace the code in that chunk with a simulated poll of 240 voters in which none of the 30 Black voters supports the Republican. Fit a classical and a Bayesian logistic regression of the vote on `black`, `female`, and `income`, using **rstanarm** for the Bayesian one, and compare the estimates. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: evaluating-discrete-predictions-and-binned-residuals-9
+#| label: evaluating-discrete-predictions-and-binned-residuals-10
 #| echo: false
 learnr2::question(
-  "Examine a distinct discrete-data pathology—complete separation—modeled on the 1964 US pre-election survey where 0 of 87 Black respondents supported the Republican ticket. Replace the code in that chunk to set set.seed(1), simulate a 240-voter poll (30 voters with black = 1 who all have rep_vote = 0, and 210 voters with black = 0 whose vote follows invlogit(-0.4 - 0.15 * female + 0.25 * income) across income in -2:2), and compare classical maximum likelihood (suppressing its boundary convergence warning) against rstanarm Bayesian estimation (2 chains, 1,000 iterations, refresh 0, seed 1) in a table with term, mle_est, mle_se, bayes_median, and bayes_mad_sd. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk with a simulated poll of 240 voters in which none of the 30 Black voters supports the Republican. Fit a classical and a Bayesian logistic regression of the vote on black, female, and income, using rstanarm for the Bayesian one, and compare the estimates. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1123,7 +1173,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: evaluating-discrete-predictions-and-binned-residuals-9-answer
+#| label: evaluating-discrete-predictions-and-binned-residuals-10-answer
 #| echo: true
 set.seed(1)
 poll_sep <- tibble(
@@ -1164,19 +1214,19 @@ mle_sep |>
 
 ###
 
-Because `rep_vote == 0` for every single `black == 1` respondent, the profile likelihood peaks at $-\infty$ and classical iteratively reweighted least squares halts at an arbitrary `mle_est = -17.3` with a meaningless `mle_se = 705`. Applying **rstanarm**'s weakly informative default prior regularizes `black` to a finite `bayes_median = -7.13` (`bayes_mad_sd = 3.55`) while leaving identified predictors like `income` (`0.242` vs `0.246`) virtually untouched.
+This is complete separation: no Black voter supports the Republican, so the classical estimate for `black` heads toward minus infinity and stops at a meaningless -17.3. The default prior in **rstanarm** keeps it finite, at -7.13.
 
-### Exercise 10
+### Exercise 11
 
-Return to `wells` and build a rough `40`-bin residual plot for the linear-arsenic model `switch ~ dist100 + arsenic + educ4`, plotting each arsenic bin's `mean_resid` against `mean_ars` alongside a horizontal zero line and dotted `95%` error bounds (`+se_2` and `-se_2`). Render.
+Replace the code in that chunk with a rough plot of the 40-bin `arsenic` residuals from the linear model against mean arsenic, with a line at zero and dotted lines at plus and minus two standard errors. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: evaluating-discrete-predictions-and-binned-residuals-10
+#| label: evaluating-discrete-predictions-and-binned-residuals-11
 #| echo: false
 learnr2::question(
-  "Return to wells and build a rough 40-bin residual plot for the linear-arsenic model switch ~ dist100 + arsenic + educ4, plotting each arsenic bin's mean_resid against mean_ars alongside a horizontal zero line and dotted 95% error bounds (+se_2 and -se_2). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace the code in that chunk with a rough plot of the 40-bin arsenic residuals from the linear model against mean arsenic, with a line at zero and dotted lines at plus and minus two standard errors. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1187,7 +1237,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: evaluating-discrete-predictions-and-binned-residuals-10-answer
+#| label: evaluating-discrete-predictions-and-binned-residuals-11-answer
 #| echo: true
 #| fig-alt: "Binned residual scatterplot of 40 equal-sized arsenic bins across mean arsenic concentrations from 0.52 to 5.9, showing mean observed-minus-predicted residuals for the linear-arsenic logistic model alongside a horizontal zero line and dotted +/-2 standard-error bounds. Two lowest-arsenic bins plunge to -0.27 and -0.20 well below the lower dotted bound, midrange bins between arsenic 1 and 3 sit mostly above zero, and top bins past arsenic 3.5 drift below zero."
 w2 <- as_tibble(wells) |>
@@ -1217,19 +1267,19 @@ w2 |>
 
 ###
 
-The rough diagnostic makes the linear specification's failure unmistakable: two sharp negative outliers below `-0.20` at `mean_ars < 0.6`, a hump of positive residuals across `mean_ars` from `0.8` to `2.8`, and a downward drift across the highest arsenic bins. Placing the `log(arsenic)` binned residuals side by side shows exactly how much of that structure a log transformation resolves.
+Two low bins fall below -0.20, the middle bins form a hump of positive residuals, and the highest bins drift down. That curved pattern is what a log transformation can fix.
 
-### Exercise 11
+### Exercise 12
 
-Polish that diagnostic into a two-panel faceted figure comparing `Linear Arsenic Specification` (left) and `Logarithmic log(Arsenic) Specification` (right) across `40` equal-sized arsenic bins, coloring bins by whether `abs(mean_resid) > se_2` (`"Outside 95% Bound"` vs `"Within 95% Bound"`) with dashed `±2` standard-error curves. Format the vertical axis in whole percentage points, apply a minimal theme with the legend on top, and add a declarative title, a takeaway subtitle noting how `log(arsenic)` removes midrange and upper-tail curvature while leaving a threshold dip right above `0.51`, clear axis labels, and a source caption. Render.
+Improve the plot. Show the linear and log `arsenic` models side by side, color the bins beyond two standard errors, and draw the bounds as dashed lines. Show the y-axis in percentage points, put the legend on top, and add a title, axis labels, a subtitle that states the main finding, and a source caption. Give it a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: evaluating-discrete-predictions-and-binned-residuals-11
+#| label: evaluating-discrete-predictions-and-binned-residuals-12
 #| echo: false
 learnr2::question(
-  "Polish that diagnostic into a two-panel faceted figure comparing Linear Arsenic Specification (left) and Logarithmic log(Arsenic) Specification (right) across 40 equal-sized arsenic bins, coloring bins by whether abs(mean_resid) > se_2 (\"Outside 95% Bound\" vs \"Within 95% Bound\") with dashed +/-2 standard-error curves. Format the vertical axis in whole percentage points, apply a minimal theme with the legend on top, and add a declarative title, a takeaway subtitle noting how log(arsenic) removes midrange and upper-tail curvature while leaving a threshold dip right above 0.51, clear axis labels, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Show the linear and log arsenic models side by side, color the bins beyond two standard errors, and draw the bounds as dashed lines. Show the y-axis in percentage points, put the legend on top, and add a title, axis labels, a subtitle that states the main finding, and a source caption. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1240,7 +1290,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: evaluating-discrete-predictions-and-binned-residuals-11-answer
+#| label: evaluating-discrete-predictions-and-binned-residuals-12-answer
 #| echo: true
 #| fig-alt: "Two-panel faceted binned residual plot across 40 equal-sized arsenic bins (mean arsenic 0.52 to 5.9 in 100 ug/L units) comparing Linear Arsenic Specification on the left with Logarithmic log(Arsenic) Specification on the right, showing dashed +/-2 standard-error bounds around 0% and red points for bins outside the 95% bound. Logging arsenic eliminates the midrange positive hump and upper-tail negative drift and shrinks the lowest-bin dip from -27% to -20%, leaving just two low-threshold bins outside the 95% band."
 w2 <- as_tibble(wells) |>
@@ -1303,13 +1353,38 @@ both_40 |>
 
 ###
 
-Side-by-side binned residuals show both what a transformation fixes and what no smooth curve can absorb: `log(arsenic)` flattens the entire residual trajectory above `arsenic = 0.60` inside the `±2` standard-error envelope (`~±11%`), while the persistent dip at `0.51–0.56` flags households right on the `0.50` safety border for substantive follow-up on risk perception or assay noise.
+With log arsenic, nearly every bin above 0.60 sits inside the band. The dip just above 0.51 remains, so households right at the safety border need a closer look.
+
+### Exercise 13
+
+Describe what this graphic shows.
+
+```{r}
+#| label: evaluating-discrete-predictions-and-binned-residuals-13
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The graphic shows binned residuals across arsenic levels for a linear and a log arsenic model. With log arsenic, the hump in the middle and the drift at the top go away, leaving a narrower dip just above 0.51.
+
+###
+
+A residual plot cannot prove that a model is right. It can only show where the model and the data disagree.
 
 ## Summary
 
-This tutorial covered Chapter 14: Working with Logistic Regression from [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/) by Andrew Gelman, Jennifer Hill & Aki Vehtari. You have learned how to center predictors in logistic interaction models, translate log-odds estimates into average predictive differences across observed households, diagnose systematic misfit with binned residual plots and proper scoring rules, and stabilize separated discrete data using Bayesian priors.
+This tutorial covered Chapter 14: Working with Logistic Regression from [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/) by Andrew Gelman, Jennifer Hill, and Aki Vehtari. You centered predictors in a logistic model, turned its coefficients into average changes in probability, and checked where it fits badly.
 
-For deeper methodological detail on these tools, see Andrew Gelman and Iain Pardoe's `2007` *Sociological Methodology* paper [*Average Predictive Comparisons for Models with Nonlinearity, Interactions, and Variance Components*](https://doi.org/10.1111/j.1467-9531.2007.00181.x) and Andrew Gelman, Aleks Jakulin, Maria Grazia Pittau, and Yu-Sung Su's `2008` *Annals of Applied Statistics* article [*A Weakly Informative Default Prior Distribution for Logistic and Other Regression Models*](https://doi.org/10.1214/08-AOAS191).
+For more on these tools, see Andrew Gelman and Iain Pardoe's 2007 *Sociological Methodology* paper [*Average Predictive Comparisons for Models with Nonlinearity, Interactions, and Variance Components*](https://doi.org/10.1111/j.1467-9531.2007.00181.x) and Andrew Gelman, Aleks Jakulin, Maria Grazia Pittau, and Yu-Sung Su's 2008 *Annals of Applied Statistics* article [*A Weakly Informative Default Prior Distribution for Logistic and Other Regression Models*](https://doi.org/10.1214/08-AOAS191).
 
 ### Exercise 1
 
@@ -1333,7 +1408,7 @@ Your answer should look like `https://github.com/your-github-username/working-wi
 
 ###
 
-Your completed Quarto analysis connects centered interaction estimates (`-0.874` per `100` m and `+0.470` per arsenic unit at sample means) and average predictive differences (`-20.4%` for a `100` m walk, `+14.5%` for doubling arsenic from `0.5` to `1.0`) to `40`-bin residual diagnostics and Bayesian regularization under complete separation.
+Your report shows that a 100-meter walk lowers switching by 20.4 percentage points on average, and that log arsenic fits the data better than arsenic itself.
 
 ### Exercise 2
 
@@ -1361,7 +1436,7 @@ Your answer should look like `https://your-github-username.github.io/working-wit
 
 ###
 
-The next tutorial, "Other Generalized Linear Models," extends link-function modeling, overdispersion diagnostics, and predictive simulation to count, rate, ordered categorical, and discrete-choice outcomes.
+Centering, average predictive differences, and binned residuals work for any generalized linear model, not only for logistic regression.
 
 ## Your Answers
 

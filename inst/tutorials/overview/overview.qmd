@@ -31,7 +31,7 @@ learnr2::student_info()
 
 ## Introduction
 
-This tutorial covers Chapter 1: Overview from [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/) by Andrew Gelman, Jennifer Hill & Aki Vehtari. You will learn how regression supports prediction, description, extrapolation, and causal inference by fitting classical and Bayesian election models and analyzing pre-treatment adjustments in a multi-grade classroom reading experiment.
+This tutorial covers Chapter 1: Overview from [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/) by Andrew Gelman, Jennifer Hill & Aki Vehtari. You will use regression to forecast elections from economic growth and to estimate the effect of a television show on children's reading. Open this tutorial in Chrome or Edge, so that its voice questions work.
 
 ### Exercise 1
 
@@ -69,7 +69,7 @@ analysis_files
 
 ###
 
-Applied statistics centers on three generalization leaps: projecting from an observed sample to a broader population, comparing outcomes across treatment and control conditions, and linking imperfect measurements to underlying scientific constructs. Every one of those leaps is a prediction task for unmeasured individuals, counterfactual assignments, or latent quantities.
+Applied statistics makes three leaps: from a sample to a population, from treated units to control units, and from measurements to the things we really care about. Each leap is a kind of prediction.
 
 ### Exercise 2
 
@@ -99,7 +99,7 @@ library(scales)
 
 ###
 
-Attaching **tidyverse** loads **[readr](https://readr.tidyverse.org/)**, **[dplyr](https://dplyr.tidyverse.org/)**, **[tidyr](https://tidyr.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)** alongside **scales** and **broom** for wrangling tables, formatting axes, and tidying classical model outputs. For Bayesian modeling, **rstanarm** compiles Stan regression models using standard R formulas, pairing naturally with **[loo](https://mc-stan.org/loo/)** for cross-validation and **[lme4](https://github.com/lme4/lme4)** for classical multilevel models.
+**rstanarm** fits Bayesian regression models with the same formulas that base R uses. **broom** turns the output of those models into tidy tibbles.
 
 ### Exercise 3
 
@@ -126,7 +126,7 @@ analysis.html  analysis.qmd  data
 
 ###
 
-Analysts turn to regression for four distinct goals: forecasting new outcomes, summarizing associations among predictors, extrapolating from skewed samples to target populations, and estimating causal effects. For instance, multilevel regression and poststratification turned `750,148` opt-in Xbox gaming interviews from `345,858` respondents during `2012` into accurate national voter-opinion tracking despite heavy demographic skew.
+Regression has four main uses: prediction, describing associations, extrapolating from a sample to a population, and estimating causal effects. Adjusting a skewed opt-in poll of 345,858 Xbox users, for example, tracked national voter opinion in 2012.
 
 ### Exercise 4
 
@@ -169,11 +169,11 @@ Arguments:
 
 ###
 
-Base R's **[stats](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/00Index.html)** linear model solver chooses coefficients by minimizing squared residuals (`sum(e^2)`) from the sample data alone, without incorporating prior distributions. When samples are tiny or noisy, pairing classical least squares with **rstanarm** reveals how prior knowledge stabilizes erratic intervals.
+`lm()`, from base R's **[stats](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/00Index.html)** package, chooses the coefficients that make the sum of squared residuals as small as possible, using the data alone. **rstanarm** adds prior information, which matters most when the data are few or noisy.
 
 ## Forecasting elections from economic growth
 
-Political scientist Douglas Hibbs popularized the "bread and peace" framework connecting U.S. presidential vote shares to real personal income growth ahead of Election Day. This section fits both classical least-squares and Bayesian linear regressions to `16` postwar elections (`1952`–`2012`) to examine slope estimates, wartime outliers, and forecast uncertainty.
+Political scientist Douglas Hibbs linked the incumbent party's share of the presidential vote to growth in voters' real incomes. This section fits classical and Bayesian regressions to 16 elections from 1952 to 2012.
 
 ### Exercise 1
 
@@ -200,11 +200,11 @@ hibbs.csv
 
 ###
 
-Each row in `hibbs.csv` represents one U.S. presidential contest between `1952` and `2012`, pairing annualized real disposable personal income growth per capita (`growth`, in percentage points) with the White House party's share of the two-party popular vote (`vote`, excluding third-party ballots).
+Each row of `hibbs.csv` is one presidential election. `growth` is the growth in real personal income per person, in percent, and `vote` is the incumbent party's share of the two-party vote.
 
 ### Exercise 2
 
-Add a new chunk to `analysis.qmd` that reads `data/hibbs.csv` without printing column-type messages and displays all `16` rows. Render.
+Add a chunk that reads `data/hibbs.csv` and prints all 16 rows, with no column-type messages. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -212,7 +212,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: forecasting-elections-from-economic-growth-2
 #| echo: false
 learnr2::question(
-  "Add a new chunk to analysis.qmd that reads data/hibbs.csv without printing column-type messages and displays all 16 rows. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Add a chunk that reads data/hibbs.csv and prints all 16 rows, with no column-type messages. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -229,11 +229,11 @@ read_csv("data/hibbs.csv", show_col_types = FALSE) |>
 
 ###
 
-Notice that `inc_party_candidate` tracks whoever ran on the *incumbent party's* ticket, whether a sitting president seeking re-election (`Reagan` at `59.2%` in `1984`, `Carter` at `44.7%` in `1980`) or a party successor (`Stevenson` in `1952`, `Gore` in `2000`, `McCain` in `2008`).
+`inc_party_candidate` is whoever ran for the party holding the White House, whether a sitting president, such as Reagan in 1984, or a successor, such as Gore in 2000.
 
 ### Exercise 3
 
-Replace the code in that chunk to summarize all `16` contests with `n_elections`, `min_growth`, `mean_growth`, `max_growth`, `min_vote`, `mean_vote`, and `max_vote`. Render.
+Replace the code in that chunk with a one-row summary: the number of elections, and the minimum, mean, and maximum of both `growth` and `vote`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -241,7 +241,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: forecasting-elections-from-economic-growth-3
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk to summarize all 16 contests with n_elections, min_growth, mean_growth, max_growth, min_vote, mean_vote, and max_vote. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk with a one-row summary: the number of elections, and the minimum, mean, and maximum of both growth and vote. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -266,11 +266,11 @@ read_csv("data/hibbs.csv", show_col_types = FALSE) |>
 
 ###
 
-Real income growth spanned `-0.39%` (`1980`) to `4.21%` (`1964`) around a postwar average of `1.90%`, while incumbent-party two-party vote share spanned `44.6%` (`1952`) to `61.8%` (`1972`) around a `52.1%` average.
+The incumbent party's share of the two-party vote ranged from 44.6% to 61.8%, with an average of 52.1%. A regression asks how much of that spread income growth can explain.
 
 ### Exercise 4
 
-Split the `16` contests into `"Strong (2%+)"` (`growth >= 2`) and `"Weak (<2%)"` economies, and summarize `elections`, `mean_growth`, `mean_vote`, and `popular_win_rate` (the proportion of contests with `vote > 50`) for each group. Render.
+Replace the code so that it compares elections with `growth` of 2% or more to the rest: the number of elections, the mean `growth`, the mean `vote`, and how often the incumbent party won the popular vote. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -278,7 +278,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: forecasting-elections-from-economic-growth-4
 #| echo: false
 learnr2::question(
-  "Split the 16 contests into \"Strong (2%+)\" (growth >= 2) and \"Weak (<2%)\" economies, and summarize elections, mean_growth, mean_vote, and popular_win_rate (the proportion of contests with vote > 50) for each group. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code so that it compares elections with growth of 2% or more to the rest: the number of elections, the mean growth, the mean vote, and how often the incumbent party won the popular vote. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -302,11 +302,11 @@ read_csv("data/hibbs.csv", show_col_types = FALSE) |>
 
 ###
 
-Incumbent-party tickets averaged `54.8%` of the two-party vote and cleared `50%` in `6` of `8` races (`0.750`) when growth topped `2%` (`3.08%` average growth), compared with `49.3%` and `3` of `8` (`0.375`) under weaker growth (`0.716%`). Notice a measurement-to-construct subtlety in `2000`: `Gore` won `50.27%` of the two-party popular vote under `2.36%` growth yet lost the Electoral College.
+In strong economies, the incumbent party averaged 54.8% of the vote, against 49.3% in weak ones.
 
 ### Exercise 5
 
-Fit an ordinary least-squares linear regression of `vote` on `growth` using `data/hibbs.csv` and display a tidy table with `term`, `estimate`, `std.error`, `conf.low`, and `conf.high` (`95%` confidence bounds). Render.
+Replace the code so that it fits a least-squares regression of `vote` on `growth` and shows each coefficient with its standard error and 95% confidence interval. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -314,7 +314,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: forecasting-elections-from-economic-growth-5
 #| echo: false
 learnr2::question(
-  "Fit an ordinary least-squares linear regression of vote on growth using data/hibbs.csv and display a tidy table with term, estimate, std.error, conf.low, and conf.high (95% confidence bounds). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code so that it fits a least-squares regression of vote on growth and shows each coefficient with its standard error and 95% confidence interval. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -333,11 +333,11 @@ read_csv("data/hibbs.csv", show_col_types = FALSE) |>
 
 ###
 
-The fitted line $\widehat{\text{Vote}} = 46.2 + 3.06 \cdot \text{Growth}$ projects `46.2%` (`95%` CI `[42.8%, 49.7%]`) for an incumbent party facing stagnant `0%` income growth, adding `3.06` percentage points (`SE = 0.70`, `95%` CI `[1.57, 4.55]`) per point of annual income growth.
+The fitted line predicts 46.2% of the vote for the incumbent party when incomes do not grow at all. Each extra percentage point of growth adds 3.06 points.
 
 ### Exercise 6
 
-Inspect which elections departed furthest from that straight-line economic benchmark. Replace the code in that chunk to attach fitted values and residuals from the least-squares `vote ~ growth` model onto `data/hibbs.csv` and print the `5` elections with the largest absolute residuals (`year`, `inc_party_candidate`, `growth`, `vote`, `.fitted`, `.resid`), ordered from largest to smallest miss. Render.
+Replace the code so that it shows the 5 elections that the least-squares line missed by the most, with each one's fitted value and residual. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -345,7 +345,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: forecasting-elections-from-economic-growth-6
 #| echo: false
 learnr2::question(
-  "Inspect which elections departed furthest from that straight-line economic benchmark. Replace the code in that chunk to attach fitted values and residuals from the least-squares vote ~ growth model onto data/hibbs.csv and print the 5 elections with the largest absolute residuals (year, inc_party_candidate, growth, vote, .fitted, .resid), ordered from largest to smallest miss. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code so that it shows the 5 elections that the least-squares line missed by the most, with each one's fitted value and residual. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -366,11 +366,11 @@ lm(vote ~ growth, data = hibbs) |>
 
 ###
 
-The two steepest shortfalls occurred in `1952` (`Stevenson` at `44.6%` vs `53.6%` predicted, `-8.99` points during the Korean War) and `1968` (`Humphrey` at `49.6%` vs `55.5%` predicted, `-5.89` points during the Vietnam War), illustrating why Hibbs paired economic "bread" with wartime "peace." Conversely, `Clinton` in `1996` outperformed his `1.04%` growth forecast by `+5.31` points (`54.7%` vs `49.4%`).
+The two biggest misses came during the Korean War in 1952 and the Vietnam War in 1968, when the incumbent party fell 8.99 and 5.89 points below the line. That is why Hibbs paired economic "bread" with "peace."
 
 ### Exercise 7
 
-Summarize overall fit and the growth rate needed to reach a `50%` majority. Replace the code in that chunk to produce a one-row summary of the least-squares `vote ~ growth` fit showing `r.squared`, residual standard deviation `sigma`, `nobs`, and `breakeven_growth` (the `growth` value where predicted `vote` equals `50`). Render.
+Replace the code so that it shows, in one row, how well the least-squares line fits: its R-squared, its residual standard deviation, the number of elections, and the `growth` at which the predicted `vote` is 50%. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -378,7 +378,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: forecasting-elections-from-economic-growth-7
 #| echo: false
 learnr2::question(
-  "Summarize overall fit and the growth rate needed to reach a 50% majority. Replace the code in that chunk to produce a one-row summary of the least-squares vote ~ growth fit showing r.squared, residual standard deviation sigma, nobs, and breakeven_growth (the growth value where predicted vote equals 50). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code so that it shows, in one row, how well the least-squares line fits: its R-squared, its residual standard deviation, the number of elections, and the growth at which the predicted vote is 50%. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -397,11 +397,11 @@ glance(fit_ols) |>
 
 ###
 
-Income growth accounts for `58.0%` of variance ($R^2 = 0.580$) with residual standard deviation `sigma = 3.76` percentage points and a `50%` breakeven threshold at `1.23%` growth. Contrast that tight `3.76`-point scatter with regressing adult annual earnings on height: a positive slope of `\$1,500` per inch above `60` inches describes an association, yet `±\$22,000` residual noise renders individual income predictions useless and unrandomized height precludes causal claims.
+Income growth explains 58% of the variation in vote share. The line predicts a tie at 1.23% growth, but a typical election lands 3.76 points away from it.
 
 ### Exercise 8
 
-Fit the Bayesian version of `vote ~ growth` on `data/hibbs.csv` with **rstanarm** using `2` chains, `1,000` iterations, `refresh = 0`, and `seed = 1`, printing the fitted model summary to `2` decimal places. Render.
+Replace the code so that it fits the Bayesian version of this regression with **rstanarm**, using 2 chains of 1,000 iterations, a seed of 1, and no progress messages. Print the model summary. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -409,7 +409,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: forecasting-elections-from-economic-growth-8
 #| echo: false
 learnr2::question(
-  "Fit the Bayesian version of vote ~ growth on data/hibbs.csv with rstanarm using 2 chains, 1,000 iterations, refresh = 0, and seed = 1, printing the fitted model summary to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code so that it fits the Bayesian version of this regression with rstanarm, using 2 chains of 1,000 iterations, a seed of 1, and no progress messages. Print the model summary. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -433,11 +433,11 @@ stan_glm(
 
 ###
 
-With weakly informative default priors, the Bayesian posterior medians (`46.20` with `MAD_SD = 1.67` for the intercept, `3.05` with `MAD_SD = 0.71` for `growth`, and `3.85` for `sigma`) virtually match ordinary least squares (`46.25`, `3.06`, and `3.76`). Priors matter far more when data are noisy, as in the `127`-child Jamaican toddler trial where a classical `+42%` earnings boost (`95%` CI `[+2%, +98%]`) shrinks under realistic `±10%` prior expectations to a `95%` posterior interval of `[-8%, +28%]`.
+With the default weakly informative priors, the Bayesian estimates of 46.20 and 3.05 nearly match least squares. Priors matter more when the data are few or noisy.
 
 ### Exercise 9
 
-Use posterior simulation draws from that Bayesian model (`chains = 2`, `iter = 1000`, `refresh = 0`, `seed = 1`) to compare uncertainty in the *expected regression line* at `growth = 2` against forecast uncertainty for *one new election* at `growth = 2` (setting random seed `1` before drawing predictions). Print a two-row tibble (`"Line average (growth = 2%)"` and `"Single election (growth = 2%)"`) with `median`, `sd`, `q05`, `q95`, and `prob_majority` (share of draws above `50`). Render.
+Replace the code so that it uses the Bayesian model's draws to compare two predictions at 2% `growth`: the average vote on the line, and the vote in one new election. Show each one's median, spread, and chance of a majority. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -445,7 +445,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: forecasting-elections-from-economic-growth-9
 #| echo: false
 learnr2::question(
-  "Use posterior simulation draws from that Bayesian model (chains = 2, iter = 1000, refresh = 0, seed = 1) to compare uncertainty in the expected regression line at growth = 2 against forecast uncertainty for one new election at growth = 2 (setting random seed 1 before drawing predictions). Print a two-row tibble (\"Line average (growth = 2%)\" and \"Single election (growth = 2%)\") with median, sd, q05, q95, and prob_majority (share of draws above 50). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code so that it uses the Bayesian model's draws to compare two predictions at 2% growth: the average vote on the line, and the vote in one new election. Show each one's median, spread, and chance of a majority. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -484,19 +484,44 @@ tibble(
 
 ###
 
-Both distributions center at `52.3%`, yet uncertainty quadruples from `sd = 1.04` points (`90%` interval `[50.7%, 54.0%]`, `98.9%` above `50%`) for the long-run line average to `sd = 4.27` points (`[45.4%, 59.3%]`, `71.4%` majority chance) for a single election once `sigma = 3.85` points of idiosyncratic campaign and wartime shocks enter.
+Both predictions center at 52.3%, but the standard deviation grows from 1.04 points for the line to 4.27 for one election. A single election adds its own random shocks to the uncertainty in the line.
 
 ### Exercise 10
 
-Build a rough plot of `vote` against `growth` from `data/hibbs.csv` showing a dashed horizontal reference line at `50`, a linear regression trend line with its confidence ribbon, points, and election `year` text labels above each point. Render.
-
-Take a screenshot of the plot in your rendered page and paste it below.
+In your own words, what is the difference between predicting the average on the line and predicting one new election?
 
 ```{r}
 #| label: forecasting-elections-from-economic-growth-10
 #| echo: false
 learnr2::question(
-  "Build a rough plot of vote against growth from data/hibbs.csv showing a dashed horizontal reference line at 50, a linear regression trend line with its confidence ribbon, points, and election year text labels above each point. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "In your own words, what is the difference between predicting the average on the line and predicting one new election?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The average on the line carries only the uncertainty in the fitted line. One new election adds its own random shocks, so its standard deviation is 4.27 points instead of 1.04.
+
+###
+
+The chance of a majority is just the share of draws above 50%. It is 98.9% for the line's average but only 71.4% for one election.
+
+### Exercise 11
+
+Replace the code with a rough scatterplot of `vote` against `growth`, with the regression line and its confidence band, each point labeled by `year`, and a dashed line at 50%. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: forecasting-elections-from-economic-growth-11
+#| echo: false
+learnr2::question(
+  "Replace the code with a rough scatterplot of vote against growth, with the regression line and its confidence band, each point labeled by year, and a dashed line at 50%. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -507,7 +532,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: forecasting-elections-from-economic-growth-10-answer
+#| label: forecasting-elections-from-economic-growth-11-answer
 #| echo: true
 #| fig-alt: "Scatterplot of incumbent-party vote share (44.6 to 61.8) against annual income growth (-0.39 to 4.21) across 16 U.S. presidential elections labeled by year, with a dashed horizontal line at 50 and an upward-sloping linear fit ribbon. Most elections cluster within four points of the fitted line, while 1952 (44.6) and 1968 (49.6) fall noticeably below the confidence band."
 read_csv("data/hibbs.csv", show_col_types = FALSE) |>
@@ -520,19 +545,19 @@ read_csv("data/hibbs.csv", show_col_types = FALSE) |>
 
 ###
 
-Plotting data alongside the model highlights both the steep upward economic gradient and its boundaries: `1952` (`44.6%` at `2.40%` growth) and `1968` (`49.6%` at `3.02%` growth) sit well beneath the shaded ribbon, whereas `1996` (`54.7%` at `1.04%` growth) sits well above it.
+The wartime elections of 1952 and 1968 sit well below the band, and 1996 sits well above it. A plot shows at a glance which elections the line fits poorly.
 
-### Exercise 11
+### Exercise 12
 
-Polish that scatterplot into a finished chart. Format both axes with percentage tick labels (`scale = 1`), keep the dashed `50%` majority line, linear regression fit with ribbon, points, and nudged `year` labels, apply `theme_minimal()`, and add a title, a takeaway subtitle citing the `+3.06`-point slope and `3.76`-point residual SD, readable axis titles, and a source caption. Render.
+Improve the plot. Show both axes as percentages, and add a title, axis labels, a subtitle that states the slope and the residual standard deviation, and a caption giving the source. Give it a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: forecasting-elections-from-economic-growth-11
+#| label: forecasting-elections-from-economic-growth-12
 #| echo: false
 learnr2::question(
-  "Polish that scatterplot into a finished chart. Format both axes with percentage tick labels (scale = 1), keep the dashed 50% majority line, linear regression fit with ribbon, points, and nudged year labels, apply theme_minimal(), and add a title, a takeaway subtitle citing the +3.06-point slope and 3.76-point residual SD, readable axis titles, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Show both axes as percentages, and add a title, axis labels, a subtitle that states the slope and the residual standard deviation, and a caption giving the source. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -543,7 +568,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: forecasting-elections-from-economic-growth-11-answer
+#| label: forecasting-elections-from-economic-growth-12-answer
 #| echo: true
 #| fig-alt: "Scatterplot of U.S. incumbent-party two-party vote share (45% to 62%) against average annual real personal income growth (-0.4% to 4.2%) from 1952 to 2012 with year labels, a dashed 50% line, and a linear regression line and 95% confidence band. Vote share rises 3.06 percentage points per 1% of income growth around a 3.76-point residual standard deviation, crossing 50% near 1.2% growth."
 read_csv("data/hibbs.csv", show_col_types = FALSE) |>
@@ -566,9 +591,34 @@ read_csv("data/hibbs.csv", show_col_types = FALSE) |>
 
 ###
 
-Summarizing `16` elections with $\widehat{\text{Vote}} = 46.2\% + 3.06 \cdot \text{Growth}$ delivers useful conditional forecasts only under the substantive assumption that upcoming elections follow the same postwar relationship between pocketbook growth and partisan voting.
+Forecasting with this line assumes that future elections follow the same pattern as the 16 elections from 1952 to 2012.
 
-### Exercise 12
+### Exercise 13
+
+Describe what this graphic shows.
+
+```{r}
+#| label: forecasting-elections-from-economic-growth-13
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The graphic plots the incumbent party's share of the two-party vote against income growth for 16 elections from 1952 to 2012. Vote share rises 3.06 points for each point of growth, with a residual standard deviation of 3.76 points.
+
+###
+
+The fitted line crosses the dashed 50% line near 1.23% growth, the tie point you computed earlier.
+
+### Exercise 14
 
 Commit `analysis.qmd` with the message below, and push.
 
@@ -579,7 +629,7 @@ Model presidential vote share from economic growth
 In the bash Terminal, run `git log --oneline -3`. CP/CR.
 
 ```{r}
-#| label: forecasting-elections-from-economic-growth-12
+#| label: forecasting-elections-from-economic-growth-14
 #| echo: false
 learnr2::question(
   "Commit analysis.qmd with the message below, and push. Model presidential vote share from economic growth In the bash Terminal, run git log --oneline -3. CP/CR.",
@@ -597,11 +647,11 @@ learnr2::question(
 
 ###
 
-Because presidents do not randomly assign economic recessions, the Hibbs line is descriptive and predictive rather than an unconfounded experiment. Evaluating an active intervention requires comparing comparable treated and control units or adjusting for pre-treatment differences.
+Nobody randomly assigns recessions, so the Hibbs line describes and predicts but does not measure a causal effect. Estimating a causal effect needs comparable treated and control groups.
 
 ## Classroom experiments and pre-treatment adjustment
 
-Around `1970`, education researchers evaluated the children's television series *The Electric Company* across Grades `1`–`4` in Fresno and Youngstown by selecting the two lowest-scoring reading classrooms per grade in each school and randomly assigning one classroom per pair to watch the program. This section analyzes `192` classrooms (`96` matched pairs) in `data/electric.csv` to uncover why raw post-test comparisons zig-zag across grades until we adjust for baseline pre-test scores.
+Around 1970, researchers paired the two weakest reading classrooms in each grade of each school and randomly chose one of each pair to watch the TV show *The Electric Company*. This section analyzes those 192 classrooms in Grades 1 to 4.
 
 ### Exercise 1
 
@@ -628,11 +678,11 @@ electric.csv  hibbs.csv
 
 ###
 
-Within each participating school and grade (`1` through `4`), one classroom stayed with its regular reading curriculum (`treatment = 0`) while its paired counterpart watched *The Electric Company* (`treatment = 1`), with classroom-average reading tested in autumn (`pre_test`) and spring (`post_test`).
+In each pair, the classroom with `treatment` equal to 1 watched the show and the other did not. Each classroom's average reading score was measured in the autumn, `pre_test`, and in the spring, `post_test`.
 
 ### Exercise 2
 
-Start a new chunk in `analysis.qmd` that reads `data/electric.csv` without column-type messages and prints the tibble. Render.
+Start a new chunk that reads `data/electric.csv` and prints it, with no column-type messages. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -640,7 +690,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: classroom-experiments-and-pre-treatment-adjustment-2
 #| echo: false
 learnr2::question(
-  "Start a new chunk in analysis.qmd that reads data/electric.csv without column-type messages and prints the tibble. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Start a new chunk that reads data/electric.csv and prints it, with no column-type messages. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -656,11 +706,11 @@ read_csv("data/electric.csv", show_col_types = FALSE)
 
 ###
 
-Each of the `192` rows is one classroom: `pre_test` and `post_test` hold autumn and spring reading averages, `grade` runs `1` to `4`, `treatment` indicates viewing the TV show (`1` vs `0`), `supp` indicates supplementing (`1`) versus replacing (`0`) regular reading lessons, and `pair_id` (`1` to `96`) links each matched school pair.
+Each of the 192 rows is one classroom, and `pair_id` links the two classrooms in each pair. `supp` records whether a treated classroom watched the show in addition to its regular reading lessons or instead of them.
 
 ### Exercise 3
 
-Check the experimental balance and missing values in `supp` before modeling outcomes. Replace the code in that chunk to count classrooms across every combination of `grade`, `treatment`, and `supp`, printing all `12` rows. Render.
+Replace the code so that it counts the classrooms in each combination of `grade`, `treatment`, and `supp`, showing all 12 rows. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -668,7 +718,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: classroom-experiments-and-pre-treatment-adjustment-3
 #| echo: false
 learnr2::question(
-  "Check the experimental balance and missing values in supp before modeling outcomes. Replace the code in that chunk to count classrooms across every combination of grade, treatment, and supp, printing all 12 rows. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code so that it counts the classrooms in each combination of grade, treatment, and supp, showing all 12 rows. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -686,11 +736,11 @@ read_csv("data/electric.csv", show_col_types = FALSE) |>
 
 ###
 
-Every grade splits evenly between `treatment = 0` and `treatment = 1` (`21`, `34`, `20`, and `21` classrooms per arm in Grades `1`–`4`), and all `96` `NA` entries in `supp` belong to control classrooms that never aired the show (`61` treated classes used it as a supplement and `35` as a replacement).
+Each grade has as many treated classrooms as control ones. The 96 missing values of `supp` all belong to control classrooms, which never watched the show.
 
 ### Exercise 4
 
-Compute the unadjusted spring `post_test` comparison across grades first. Replace the code in that chunk to calculate mean `post_test` for `"Treated"` and `"Control"` classrooms in each `grade`, reshape so `"Treated"` and `"Control"` are separate columns, and add `raw_post_diff` (`Treated - Control`). Render.
+Replace the code so that it shows, for each `grade`, the mean `post_test` of treated and control classrooms side by side, and the difference between them. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -698,7 +748,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: classroom-experiments-and-pre-treatment-adjustment-4
 #| echo: false
 learnr2::question(
-  "Compute the unadjusted spring post_test comparison across grades first. Replace the code in that chunk to calculate mean post_test for \"Treated\" and \"Control\" classrooms in each grade, reshape so \"Treated\" and \"Control\" are separate columns, and add raw_post_diff (Treated - Control). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code so that it shows, for each grade, the mean post_test of treated and control classrooms side by side, and the difference between them. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -719,11 +769,11 @@ read_csv("data/electric.csv", show_col_types = FALSE) |>
 
 ###
 
-Look closely at the odd zig-zag in `raw_post_diff`: Grade `2` (`+8.36` points, `101.6` vs `93.2`) appears slightly stronger than Grade `1` (`+8.30` points, `77.1` vs `68.8`), and Grade `4` (`+3.71`, `113.8` vs `110.1`) jumps elevenfold above Grade `3` (`+0.335`, `106.5` vs `106.2`).
+The differences zig-zag instead of changing steadily with grade. Grade 4's difference of 3.71 points is about eleven times Grade 3's 0.335.
 
 ### Exercise 5
 
-Investigate why `raw_post_diff` zig-zags by checking autumn baseline `pre_test` averages in each grade. Replace the code in that chunk to summarize `pre_control`, `pre_treated`, `pre_diff` (`pre_treated - pre_control`), and `raw_post_diff` for Grades `1` through `4`. Render.
+Replace the code so that it shows, for each `grade`, the mean `pre_test` of treated and control classrooms, the difference between them, and the difference in mean `post_test`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -731,7 +781,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: classroom-experiments-and-pre-treatment-adjustment-5
 #| echo: false
 learnr2::question(
-  "Investigate why raw_post_diff zig-zags by checking autumn baseline pre_test averages in each grade. Replace the code in that chunk to summarize pre_control, pre_treated, pre_diff (pre_treated - pre_control), and raw_post_diff for Grades 1 through 4. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code so that it shows, for each grade, the mean pre_test of treated and control classrooms, the difference between them, and the difference in mean post_test. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -755,11 +805,11 @@ read_csv("data/electric.csv", show_col_types = FALSE) |>
 
 ###
 
-Randomization guarantees balance *in expectation*, not in every finite sample of `20` to `34` pairs: by chance, Treated classrooms began `+5.19` points ahead in Grade `2` (`75.9` vs `70.7`) and `+3.06` ahead in Grade `4` (`107.1` vs `104.0`), while starting `-2.30` points *behind* in Grade `3` (`93.5` vs `95.8`). Notice also that Grade `1` `pre_test` averages near `15.5` versus `70.7`–`107.1` in Grades `2`–`4` because incoming first-graders took a shorter early-literacy baseline subset.
+Randomization balances the groups on average, not in every sample. By chance, treated classrooms started 5.19 points ahead in Grade 2 and 2.30 points behind in Grade 3.
 
 ### Exercise 6
 
-Subtract each classroom's autumn baseline by examining reading `gain` (`post_test - pre_test`) across grades. Replace the code in that chunk to compute `gain_control`, `gain_treated`, and `gain_diff` (`gain_treated - gain_control`) for Grades `1` through `4`. Render.
+Replace the code so that it computes each classroom's gain from autumn to spring and shows, for each `grade`, the mean gain of treated and control classrooms and the difference between them. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -767,7 +817,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: classroom-experiments-and-pre-treatment-adjustment-6
 #| echo: false
 learnr2::question(
-  "Subtract each classroom's autumn baseline by examining reading gain (post_test - pre_test) across grades. Replace the code in that chunk to compute gain_control, gain_treated, and gain_diff (gain_treated - gain_control) for Grades 1 through 4. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code so that it computes each classroom's gain from autumn to spring and shows, for each grade, the mean gain of treated and control classrooms and the difference between them. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -791,11 +841,11 @@ read_csv("data/electric.csv", show_col_types = FALSE) |>
 
 ###
 
-Accounting for starting scores erases the zig-zag completely: the treated gain advantage steps smoothly downward from `+8.40` points in Grade `1` (`61.6` vs `53.2`) to `+3.17` in Grade `2`, `+2.64` in Grade `3`, and `+0.65` in Grade `4` because most third- and fourth-graders already knew how to read.
+Using gains removes the zig-zag: the treated advantage falls steadily from 8.40 points in Grade 1 to 0.65 in Grade 4. Most third- and fourth-graders already knew how to read.
 
 ### Exercise 7
 
-Compare unadjusted regression (`post_test ~ treatment`) against pre-test-adjusted regression (`post_test ~ treatment + pre_test`) fitted separately inside each `grade`, displaying `grade`, `unadj_est`, `unadj_se`, `adj_est`, and `adj_se` for the `treatment` slope. Render.
+Replace the code so that, within each `grade`, it fits two regressions of `post_test` on `treatment`, one without and one with `pre_test` as a predictor. Show the `treatment` estimate and standard error from each. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -803,7 +853,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: classroom-experiments-and-pre-treatment-adjustment-7
 #| echo: false
 learnr2::question(
-  "Compare unadjusted regression (post_test ~ treatment) against pre-test-adjusted regression (post_test ~ treatment + pre_test) fitted separately inside each grade, displaying grade, unadj_est, unadj_se, adj_est, and adj_se for the treatment slope. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code so that, within each grade, it fits two regressions of post_test on treatment, one without and one with pre_test as a predictor. Show the treatment estimate and standard error from each. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -830,11 +880,11 @@ read_csv("data/electric.csv", show_col_types = FALSE) |>
 
 ###
 
-Adjusting for `pre_test` aligns the estimated treatment effect into a clean monotone decline (`+8.79`, `+4.27`, `+1.91`, and `+1.70` points) while slashing standard errors roughly in half (`4.62` to `2.61` in Grade `1`, and `2.35` to `0.78` in Grade `3`). Focused pre-treatment adjustment also anchors Page Fortna's observational UN peacekeeping analysis (`56%` vs `34%` staying at peace across `96` ceasefires, with peacekeepers sent to tougher conflicts), in sharp contrast to unfocused cross-state regressions fitting `25` gun laws across `50` states simultaneously.
+Adjusting for `pre_test` makes the estimated effect fall steadily with grade and shrinks its standard error. In Grade 1, the standard error drops from 4.62 to 2.61.
 
 ### Exercise 8
 
-Test directly whether the treatment effect differs across grades using an interaction model on `data/electric.csv`. Replace the code in that chunk to regress `post_test` on `treatment` interacted with categorical `grade` plus `pre_test` interacted with categorical `grade`, filtering the tidy output to rows whose `term` contains `"treatment"` (`term`, `estimate`, `std.error`, `p.value`). Render.
+Replace the code so that it fits one regression, with `grade` as a category, that lets both the `treatment` effect and the `pre_test` slope differ by grade. Show only the terms involving `treatment`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -842,7 +892,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: classroom-experiments-and-pre-treatment-adjustment-8
 #| echo: false
 learnr2::question(
-  "Test directly whether the treatment effect differs across grades using an interaction model on data/electric.csv. Replace the code in that chunk to regress post_test on treatment interacted with categorical grade plus pre_test interacted with categorical grade, filtering the tidy output to rows whose term contains \"treatment\" (term, estimate, std.error, p.value). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code so that it fits one regression, with grade as a category, that lets both the treatment effect and the pre_test slope differ by grade. Show only the terms involving treatment. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -862,11 +912,11 @@ read_csv("data/electric.csv", show_col_types = FALSE) |>
 
 ###
 
-Relative to Grade `1`'s `+8.79`-point baseline boost (`SE = 1.65`), the interaction terms subtract `-4.52` points in Grade `2` (`p = 0.034`), `-6.88` in Grade `3` (`p = 0.0042`), and `-7.09` in Grade `4` (`p = 0.0030`). Interactions capture real-world effect heterogeneity—just as household radon exposure elevates lung cancer risk far more steeply among smokers than among nonsmokers.
+An interaction lets an effect differ across groups. The effect is 8.79 points in Grade 1, and the interaction terms show it is 4.52 to 7.09 points smaller in Grades 2 to 4.
 
 ### Exercise 9
 
-Use `pair_id` (`1` through `96`) to evaluate the matched-pair experimental design directly. Replace the code in that chunk to reshape `data/electric.csv` to one row per `pair_id`, compute within-pair `post_test` differences (`Treated - Control`), and summarize by `grade` the count of `pairs`, `mean_post_diff`, `paired_se` (`sd / sqrt(pairs)`), and `share_positive` (proportion of pairs where Treated outscored Control). Render.
+Replace the code so that it takes the treated minus control `post_test` difference within each pair. For each `grade`, show the number of pairs, the mean difference, its standard error, and how often the treated classroom scored higher. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -874,7 +924,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: classroom-experiments-and-pre-treatment-adjustment-9
 #| echo: false
 learnr2::question(
-  "Use pair_id (1 through 96) to evaluate the matched-pair experimental design directly. Replace the code in that chunk to reshape data/electric.csv to one row per pair_id, compute within-pair post_test differences (Treated - Control), and summarize by grade the count of pairs, mean_post_diff, paired_se (sd / sqrt(pairs)), and share_positive (proportion of pairs where Treated outscored Control). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code so that it takes the treated minus control post_test difference within each pair. For each grade, show the number of pairs, the mean difference, its standard error, and how often the treated classroom scored higher. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -901,11 +951,11 @@ read_csv("data/electric.csv", show_col_types = FALSE) |>
 
 ###
 
-Matching classrooms inside the same school trims the unadjusted Grade `1` standard error from `4.62` down to `2.63`, with Treated classrooms beating their paired Control classroom in `66.7%` of Grade `1` pairs and `79.4%` of Grade `2` pairs (`60.0%` and `57.1%` in Grades `3`–`4`).
+Comparing classrooms within the same school cuts the Grade 1 standard error from 4.62 to 2.63. Pairing removes the differences between schools from the comparison.
 
 ### Exercise 10
 
-Compare reading gains when teachers aired *The Electric Company* to `"Replace"` (`supp == 0`) versus `"Supplement"` (`supp == 1`) regular reading instruction. Replace the code in that chunk to link each `pair_id` to its treated classroom's `mode` (`"Replace"` or `"Supplement"`) and summarize `pairs` and mean `gain_diff` (`Treated - Control` on `post_test - pre_test`) by `grade` and `mode`. Render.
+Replace the code so that it splits the pairs by whether the treated classroom's show replaced or supplemented its regular reading lessons. For each `grade` and group, show the number of pairs and the treated minus control difference in gain. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -913,7 +963,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: classroom-experiments-and-pre-treatment-adjustment-10
 #| echo: false
 learnr2::question(
-  "Compare reading gains when teachers aired The Electric Company to \"Replace\" (supp == 0) versus \"Supplement\" (supp == 1) regular reading instruction. Replace the code in that chunk to link each pair_id to its treated classroom's mode (\"Replace\" or \"Supplement\") and summarize pairs and mean gain_diff (Treated - Control on post_test - pre_test) by grade and mode. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code so that it splits the pairs by whether the treated classroom's show replaced or supplemented its regular reading lessons. For each grade and group, show the number of pairs and the treated minus control difference in gain. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -940,11 +990,11 @@ electric |>
 
 ###
 
-Audit how `supp` was assigned before interpreting `+9.71` (`Replace`, `7` pairs) versus `+7.74` (`Supplement`, `14` pairs) in Grade `1` causally: researchers randomized `treatment` within each school pair, whereas teachers *chose* whether to replace or supplement lessons, making `mode` an observational subgroup comparison inside a randomized trial.
+Researchers randomized `treatment`, but teachers chose whether to replace or supplement. So the comparison of 9.71 and 7.74 points in Grade 1 is observational, even inside a randomized experiment.
 
 ### Exercise 11
 
-Make a rough four-panel plot of `post_test` against `pre_test` from `data/electric.csv`, coloring points and linear trend lines (`se = FALSE`) by `"Treated"` versus `"Control"` and faceting by `grade` with `scales = "free"`. Render.
+Replace the code with a rough scatterplot of `post_test` against `pre_test`, with points and straight trend lines colored by treated or control, and one panel per `grade`, each with its own axes. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -952,7 +1002,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: classroom-experiments-and-pre-treatment-adjustment-11
 #| echo: false
 learnr2::question(
-  "Make a rough four-panel plot of post_test against pre_test from data/electric.csv, coloring points and linear trend lines (se = FALSE) by \"Treated\" versus \"Control\" and faceting by grade with scales = \"free\". Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace the code with a rough scatterplot of post_test against pre_test, with points and straight trend lines colored by treated or control, and one panel per grade, each with its own axes. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -976,11 +1026,11 @@ read_csv("data/electric.csv", show_col_types = FALSE) |>
 
 ###
 
-Plotting `post_test` directly against `pre_test` makes regression adjustment visual: the vertical separation between the `"Treated"` and `"Control"` lines at any fixed `pre_test` score is wide in Grade `1`, moderate in Grade `2`, and compressed under `2` points near the `110`–`120` test ceiling in Grades `3` and `4`.
+The vertical gap between the two lines at a given `pre_test` is the adjusted treatment effect. It is wide in Grade 1 and nearly gone in Grades 3 and 4, where scores approach the top of the test.
 
 ### Exercise 12
 
-Polish that four-panel figure into a publication-ready graphic. Label facets `"Grade 1"` through `"Grade 4"`, label legend arms `"Control (Regular Class)"` and `"Treated (Electric Company)"`, plot semi-transparent points and linear trend lines (`se = FALSE`) with `scales = "free"`, apply `theme_minimal()` with the legend on top, and add a title, a takeaway subtitle citing the pre-test-adjusted effects (`+8.79`, `+4.27`, `+1.91`, and `+1.70` points across Grades `1`–`4`), readable axis titles, and a source caption. Render.
+Improve the plot. Label the panels and groups clearly, put the legend on top, and add a title, axis labels, a subtitle giving the adjusted effect in each grade, and a source caption. Give it a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -988,7 +1038,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: classroom-experiments-and-pre-treatment-adjustment-12
 #| echo: false
 learnr2::question(
-  "Polish that four-panel figure into a publication-ready graphic. Label facets \"Grade 1\" through \"Grade 4\", label legend arms \"Control (Regular Class)\" and \"Treated (Electric Company)\", plot semi-transparent points and linear trend lines (se = FALSE) with scales = \"free\", apply theme_minimal() with the legend on top, and add a title, a takeaway subtitle citing the pre-test-adjusted effects (+8.79, +4.27, +1.91, and +1.70 points across Grades 1-4), readable axis titles, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Label the panels and groups clearly, put the legend on top, and add a title, axis labels, a subtitle giving the adjusted effect in each grade, and a source caption. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1025,13 +1075,38 @@ read_csv("data/electric.csv", show_col_types = FALSE) |>
 
 ###
 
-Applied regression cycles iteratively through building models, fitting parameters, graphing data against predictions, and criticizing how far findings generalize—recognizing here that even a clean randomized trial in Fresno and Youngstown requires careful extrapolation to project nationwide classroom gains.
+These classrooms were in Fresno and Youngstown. Even a clean randomized experiment needs careful extrapolation before it says anything about classrooms across the country.
+
+### Exercise 13
+
+Describe what this graphic shows.
+
+```{r}
+#| label: classroom-experiments-and-pre-treatment-adjustment-13
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+Each panel plots classrooms' spring reading scores against their autumn scores for one grade, with treated and control classrooms in different colors. After adjusting for the autumn score, the show's effect falls from 8.79 points in Grade 1 to 1.70 in Grade 4.
+
+###
+
+Grade 1's `pre_test` scores sit far below the other grades' because first-graders took a shorter baseline test. That is why each panel needs its own axes.
 
 ## Summary
 
-This tutorial covered Chapter 1: Overview from [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/) by Andrew Gelman, Jennifer Hill & Aki Vehtari. You have learned how regression supports prediction, description, extrapolation, and causal inference by fitting classical and Bayesian election models and analyzing pre-treatment adjustments in a multi-grade classroom reading experiment.
+This tutorial covered Chapter 1: Overview from [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/) by Andrew Gelman, Jennifer Hill & Aki Vehtari. You used regression to forecast elections from economic growth and to estimate the effect of a television show on children's reading.
 
-For deeper background on the studies examined in this chapter, read Douglas Hibbs's [*Bread and Peace Voting in U.S. Presidential Elections*](https://doi.org/10.1023/A:1005078124552) in *Public Choice*, Page Fortna's [*Does Peacekeeping Keep Peace? International Intervention and the Duration of Peace After Civil War*](https://doi.org/10.1111/j.0020-8833.2004.00301.x) in *International Studies Quarterly*, and the [**rstanarm** continuous-outcome modeling vignette](https://mc-stan.org/rstanarm/articles/continuous.html).
+For more on the studies in this chapter, read Douglas Hibbs's [*Bread and Peace Voting in U.S. Presidential Elections*](https://doi.org/10.1023/A:1005078124552) in *Public Choice*, Page Fortna's [*Does Peacekeeping Keep Peace? International Intervention and the Duration of Peace After Civil War*](https://doi.org/10.1111/j.0020-8833.2004.00301.x) in *International Studies Quarterly*, and the [**rstanarm** continuous-outcome modeling vignette](https://mc-stan.org/rstanarm/articles/continuous.html).
 
 ### Exercise 1
 
@@ -1055,7 +1130,7 @@ Your answer should look like `https://github.com/your-github-username/overview/b
 
 ###
 
-Your finished Quarto page pairs a `16`-election economic forecast ($\widehat{\text{Vote}} = 46.2\% + 3.06 \cdot \text{Growth}$) with a `192`-classroom experimental panel showing pre-test-adjusted reading gains tapering from `+8.79` points in Grade `1` down to `+1.70` in Grade `4`.
+Your page pairs a forecast from 16 elections with an experiment in 192 classrooms. The first uses regression to predict, and the second to estimate a causal effect.
 
 ### Exercise 2
 
@@ -1083,7 +1158,7 @@ Your answer should look like `https://your-github-username.github.io/overview/`.
 
 ###
 
-The next tutorial, "Data and Measurement," examines how measurement reliability, validity, transformations, and exploratory graphics shape what regression models can uncover.
+Applied regression is a cycle: build a model, fit it, graph the data against its predictions, and criticize the result.
 
 ## Your Answers
 

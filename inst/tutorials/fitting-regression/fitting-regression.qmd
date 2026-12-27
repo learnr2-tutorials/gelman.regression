@@ -40,7 +40,7 @@ learnr2::student_info()
 
 ## Introduction
 
-This tutorial covers Chapter 8: Fitting Regression Models from [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/) by [Andrew Gelman](https://sites.stat.columbia.edu/gelman/), Jennifer Hill, and Aki Vehtari. You will learn how ordinary least squares, maximum likelihood, robust loss functions, and Bayesian simulation estimate linear regressions and respond to high-leverage observations and extreme outliers.
+This tutorial covers Chapter 8: Fitting Regression Models from [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/) by [Andrew Gelman](https://sites.stat.columbia.edu/gelman/), Jennifer Hill, and Aki Vehtari. You will learn how least squares, maximum likelihood, and Bayesian simulation fit a regression, and how a robust fit protects the line from extreme outliers. Open this tutorial in Chrome or Edge, so that its voice questions work.
 
 ### Exercise 1
 
@@ -78,7 +78,7 @@ analysis_files
 
 ###
 
-Every linear regression distinguishes unobserved population errors $\epsilon_i = y_i - (a + bx_i)$ from observable sample residuals $r_i = y_i - (\hat{a} + \hat{b}x_i)$. Because true parameters $a$ and $b$ are never known in empirical data, estimation algorithms choose $(\hat{a}, \hat{b})$ by optimizing a penalty on those sample residuals or combining a probability model with prior distributions.
+An error, $\epsilon_i = y_i - (a + bx_i)$, uses the true line, which you never know, while a residual, $r_i = y_i - (\hat{a} + \hat{b}x_i)$, uses the fitted line. Every fitting method chooses $\hat{a}$ and $\hat{b}$ by penalizing the residuals, or by combining a probability model with priors.
 
 ### Exercise 2
 
@@ -110,7 +110,7 @@ library(scales)
 
 ###
 
-Loading **MASS** before **tidyverse** ensures **[dplyr](https://dplyr.tidyverse.org/)** keeps column selection unmasked alongside **[readr](https://readr.tidyverse.org/)**, **[tidyr](https://tidyr.tidyverse.org/)**, **[purrr](https://purrr.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)**. While **MASS** supplies classical Huber M-estimation for outlier-resistant fits, **rstanarm** fits precompiled Bayesian regressions via Markov chain Monte Carlo and integrates with **[loo](https://mc-stan.org/loo/)** for cross-validation.
+Loading **MASS** before **tidyverse** keeps **MASS** from hiding the **tidyverse** tool for selecting columns. **MASS** supplies robust regression, which resists outliers, and **rstanarm** fits Bayesian regressions.
 
 ### Exercise 3
 
@@ -137,11 +137,11 @@ analysis.html  analysis.qmd  data
 
 ###
 
-Classical least squares, Gaussian maximum likelihood, and flat-prior Bayesian inference all locate the exact same peak when errors follow a bell-shaped curve. Divergences appear when samples are small, when informative priors regularize noisy slopes, or when extreme observations violate squared-error assumptions.
+Least squares, normal maximum likelihood, and Bayesian regression with flat priors all give the same line when the errors are normal. They differ when samples are small, when priors are informative, or when extreme values break the squared-error assumption.
 
 ## Least squares, likelihood, and point influence
 
-Fitting a single-predictor regression $y_i = a + bx_i + \epsilon_i$ connects calculus, geometry, and probability in one closed-form estimator. Using `16` postwar U.S. presidential elections (`1952`–`2012`), this section verifies least-squares minimization, Gaussian log-likelihood maximization, pairwise slope weighting, classical versus Bayesian uncertainty intervals, and each individual contest's leverage on the fitted slope.
+This section fits a regression of vote share on income growth for 16 presidential elections, 1952 to 2012, in several ways. It then measures how much each election moves the slope.
 
 ### Exercise 1
 
@@ -168,11 +168,11 @@ hibbs.csv
 
 ###
 
-Assembled by political economist Douglas Hibbs, `hibbs.csv` records real per-capita personal income growth (`growth`, in percentage points) and the incumbent party's two-party popular vote percentage (`vote`) across `16` presidential races from `1952` to `2012`.
+The political economist Douglas Hibbs assembled these data. `growth` is income growth in percentage points, and `vote` is the incumbent party's share of the two-party vote, in 16 elections from 1952 to 2012.
 
 ### Exercise 2
 
-Add a new chunk to `analysis.qmd` that reads `data/hibbs.csv` without column-type messages and summarizes `n_elections`, the sample means and standard deviations of `growth` and `vote`, and the closed-form ordinary least-squares slope `b_hat` and intercept `a_hat` computed directly from sample deviations around the means, rounded to `2` decimal places. Render.
+Add a new chunk that reads `data/hibbs.csv` and summarizes it: the number of elections, the mean and standard deviation of `growth` and of `vote`, and the least-squares slope and intercept, computed directly from the deviations around the means. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -180,7 +180,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: least-squares-likelihood-and-point-influence-2
 #| echo: false
 learnr2::question(
-  "Add a new chunk to analysis.qmd that reads data/hibbs.csv without column-type messages and summarizes n_elections, the sample means and standard deviations of growth and vote, and the closed-form ordinary least-squares slope b_hat and intercept a_hat computed directly from sample deviations around the means, rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Add a new chunk that reads data/hibbs.csv and summarizes it: the number of elections, the mean and standard deviation of growth and of vote, and the least-squares slope and intercept, computed directly from the deviations around the means. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -207,11 +207,11 @@ read_csv("data/hibbs.csv", show_col_types = FALSE) |>
 
 ###
 
-Across all `16` elections, income growth averages `1.90%` (`SD = 1.40`) and incumbent vote share averages `52.1%` (`SD = 5.61`), yielding a closed-form slope $\hat{b} = 3.06$ percentage points per `1%` growth and intercept $\hat{a} = 46.2$ percentage points. Because $\hat{a} = \bar{y} - \hat{b}\bar{x}$, every ordinary least-squares line passes directly through the center of gravity $(\bar{x}, \bar{y}) = (1.90, 52.1)$.
+The slope is 3.06 points of vote per point of growth. Because $\hat{a} = \bar{y} - \hat{b}\bar{x}$, a least-squares line always passes through the point of means, here 1.90% growth and 52.1% vote.
 
 ### Exercise 3
 
-Check directly that $(\hat{a}, \hat{b}) = (46.2, 3.06)$ minimizes the residual sum of squares and simultaneously maximizes the normal log-likelihood. Replace the code in that chunk to evaluate candidate slopes `1.5`, `2.25`, `3.0`, `3.75`, and `4.5` alongside the exact closed-form slope (anchoring each line through $(\bar{x}, \bar{y})$ via $a = \bar{y} - b\bar{x}$), computing residual sum of squares `rss`, unadjusted maximum-likelihood residual SD `sigma_mle` (dividing by `16`), classical residual SD `sigma_ols` (dividing by `16 - 2 = 14`), and Gaussian log-likelihood `log_lik` at `sigma_mle`, ordered by `rss` and rounded to `2` decimal places. Render.
+Try slopes of 1.5, 2.25, 3, 3.75, and 4.5, plus the exact least-squares slope, each with a line through the point of means. For each, compute the residual sum of squares, the residual standard deviation dividing by 16 and by 14, and the normal log-likelihood. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -219,7 +219,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: least-squares-likelihood-and-point-influence-3
 #| echo: false
 learnr2::question(
-  "Check directly that (a_hat, b_hat) = (46.2, 3.06) minimizes the residual sum of squares and simultaneously maximizes the normal log-likelihood. Replace the code in that chunk to evaluate candidate slopes 1.5, 2.25, 3.0, 3.75, and 4.5 alongside the exact closed-form slope (anchoring each line through (x_bar, y_bar) via a = y_bar - b * x_bar), computing residual sum of squares rss, unadjusted maximum-likelihood residual SD sigma_mle (dividing by 16), classical residual SD sigma_ols (dividing by 16 - 2 = 14), and Gaussian log-likelihood log_lik at sigma_mle, ordered by rss and rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Try slopes of 1.5, 2.25, 3, 3.75, and 4.5, plus the exact least-squares slope, each with a line through the point of means. For each, compute the residual sum of squares, the residual standard deviation dividing by 16 and by 14, and the normal log-likelihood. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -253,11 +253,11 @@ tibble(b = sort(c(seq(1.5, 4.5, by = 0.75), b_exact))) |>
 
 ###
 
-Under independent normal errors $y_i \sim \text{Normal}(a + bx_i, \sigma)$, the exponent inside the Gaussian density is $-\frac{1}{2\sigma^2}\sum r_i^2$, so minimizing `rss` at `198.27` (`b = 3.06`) automatically peaks `log_lik` at `-42.84`. Notice the subtle difference in error scale: maximum likelihood divides `rss` by $n = 16$ (`sigma_mle = 3.52`), whereas classical least squares divides by $n - 2 = 14$ (`sigma_ols = 3.76`) to correct downward overfitting bias from estimating two parameters.
+The slope of 3.06 gives both the smallest residual sum of squares and the highest log-likelihood, because the normal likelihood depends on the squared residuals. Maximum likelihood divides by 16, giving a sigma of 3.52, while least squares divides by 14, giving 3.76.
 
 ### Exercise 4
 
-Verify that the least-squares slope equals a weighted average of all two-point slopes connecting pairs of observations. Replace the code in that chunk to generate all `120` distinct election pairs (`i < j`) from `data/hibbs.csv`, compute each pair's growth difference `dx`, vote difference `dy`, and two-point slope `dy / dx`, and summarize `n_pairs`, the unweighted mean pairwise slope, the `|dx|`-weighted mean, and the `dx^2`-weighted mean alongside the exact ordinary least-squares slope, rounded to `3` decimal places. Render.
+For all 120 pairs of elections, compute the slope of the line through the two points. Compare the plain average of those slopes, averages weighted by the pair's distance in `growth` and by its square, and the least-squares slope. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -265,7 +265,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: least-squares-likelihood-and-point-influence-4
 #| echo: false
 learnr2::question(
-  "Verify that the least-squares slope equals a weighted average of all two-point slopes connecting pairs of observations. Replace the code in that chunk to generate all 120 distinct election pairs (i < j) from data/hibbs.csv, compute each pair's growth difference dx, vote difference dy, and two-point slope dy / dx, and summarize n_pairs, the unweighted mean pairwise slope, the |dx|-weighted mean, and the dx^2-weighted mean alongside the exact ordinary least-squares slope, rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "For all 120 pairs of elections, compute the slope of the line through the two points. Compare the plain average of those slopes, averages weighted by the pair's distance in growth and by its square, and the least-squares slope. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -297,11 +297,11 @@ expand_grid(i = seq_len(nrow(h_df)), j = seq_len(nrow(h_df))) |>
 
 ###
 
-An unweighted average across all `120` pairs gives a nonsensical `-0.415` because nearly tied growth years like `2000` (`2.36%`) and `1952` (`2.40%`) divide a `-5.7`-point vote gap by `0.04%`, producing `-142.5`! Weighting each pair by squared horizontal distance $(x_j - x_i)^2$ silences near-tied pairs and reproduces `ols_slope = 3.061` down to machine precision.
+The plain average is -0.415, because nearly tied years such as 1952 and 2000 give wild slopes. Weighting each pair by its squared distance in growth gives back the least-squares slope, 3.061, exactly.
 
 ### Exercise 5
 
-Compare in-sample residual standard deviations against leave-one-out cross-validation before fitting the Bayesian model. Replace the code in that chunk to build a three-row table reporting `sigma_est` (rounded to `2` decimal places) for `"Maximum likelihood (dividing by n = 16)"`, `"Least squares adjusted (dividing by n - 2 = 14)"`, and `"Leave-one-out cross-validation (16 held-out folds)"` computed by holding out each election in turn and predicting its vote share from a regression fit to the remaining `15` contests. Render.
+Estimate the residual standard deviation three ways: dividing by 16, dividing by 14, and by leave-one-out cross-validation, which predicts each election from a fit to the other 15. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -309,7 +309,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: least-squares-likelihood-and-point-influence-5
 #| echo: false
 learnr2::question(
-  "Compare in-sample residual standard deviations against leave-one-out cross-validation before fitting the Bayesian model. Replace the code in that chunk to build a three-row table reporting sigma_est (rounded to 2 decimal places) for \"Maximum likelihood (dividing by n = 16)\", \"Least squares adjusted (dividing by n - 2 = 14)\", and \"Leave-one-out cross-validation (16 held-out folds)\" computed by holding out each election in turn and predicting its vote share from a regression fit to the remaining 15 contests. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Estimate the residual standard deviation three ways: dividing by 16, dividing by 14, and by leave-one-out cross-validation, which predicts each election from a fit to the other 15. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -344,11 +344,11 @@ tibble(
 
 ###
 
-Evaluating residuals on the exact same `16` rows used to pick $(\hat{a}, \hat{b})$ understates typical error (`3.52` points), while dividing by $n - 2 = 14$ raises the estimate to `3.76`. Predicting genuinely held-out elections yields `3.91` points because each out-of-sample forecast absorbs estimation error in the line alongside irreducible election noise.
+Residuals from the 16 elections used to fit the line give a typical error of 3.52 points. Predicting held-out elections gives 3.91, because each forecast also carries the error in the fitted line.
 
 ### Exercise 6
 
-Replace the code in that chunk so it stores `data/hibbs.csv` in `hibbs`, fits both a classical ordinary least-squares model `ols_hibbs` and a Bayesian linear regression `fit_hibbs` (`2` chains, `1,000` iterations, `refresh = 0`, `seed = 1`) of `vote` on `growth`, and prints `fit_hibbs` to `2` decimal places. Render.
+Save the data as `hibbs`, a least-squares fit of `vote` on `growth` as `ols_hibbs`, and an **rstanarm** fit as `fit_hibbs`, with 2 chains of 1,000 iterations, a seed of 1, and no progress messages. Print `fit_hibbs` to 2 decimal places. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -356,7 +356,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: least-squares-likelihood-and-point-influence-6
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk so it stores data/hibbs.csv in hibbs, fits both a classical ordinary least-squares model ols_hibbs and a Bayesian linear regression fit_hibbs (2 chains, 1,000 iterations, refresh = 0, seed = 1) of vote on growth, and prints fit_hibbs to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Save the data as hibbs, a least-squares fit of vote on growth as ols_hibbs, and an rstanarm fit as fit_hibbs, with 2 chains of 1,000 iterations, a seed of 1, and no progress messages. Print fit_hibbs to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -382,11 +382,11 @@ print(fit_hibbs, digits = 2)
 
 ###
 
-Summarized by posterior medians and scaled median absolute deviations (`MAD_SD`), **rstanarm** reports `(Intercept) = 46.20` (`MAD_SD = 1.67`), `growth = 3.05` (`MAD_SD = 0.71`), and `sigma = 3.85` (`MAD_SD = 0.77`). Because default weakly informative priors barely constrain a well-identified two-parameter fit, Bayesian posterior centers align closely with least squares (`46.25`, `3.06`, and `3.76`) while automatically propagating uncertainty in `sigma`.
+**rstanarm** puts the growth coefficient at 3.05, with a MAD SD of 0.71, close to least squares. Its default priors barely matter for a simple fit like this one.
 
 ### Exercise 7
 
-Remove `print(fit_hibbs, digits = 2)` from that model chunk so `hibbs`, `ols_hibbs`, and `fit_hibbs` stay saved silently, then add a new working chunk below it comparing `(Intercept)` and `growth` across `"Classical OLS (lm)"` and `"Bayesian (stan_glm)"` with `estimate`, `uncertainty` (`std.error` vs `MAD_SD`), and `95%` compatibility intervals (`low_95`, `high_95` from $t_{14}$ critical values vs `2.5%` and `97.5%` posterior quantiles), rounded to `2` decimal places. Render.
+Remove the print line, so that the model chunk only saves the data and the two fits. Then add a new chunk below it that compares the intercept and slope from the two fits: each estimate, its uncertainty, and its 95% interval. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -394,7 +394,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: least-squares-likelihood-and-point-influence-7
 #| echo: false
 learnr2::question(
-  "Remove print(fit_hibbs, digits = 2) from that model chunk so hibbs, ols_hibbs, and fit_hibbs stay saved silently, then add a new working chunk below it comparing (Intercept) and growth across \"Classical OLS (lm)\" and \"Bayesian (stan_glm)\" with estimate, uncertainty (std.error vs MAD_SD), and 95% compatibility intervals (low_95, high_95 from t_14 critical values vs 2.5% and 97.5% posterior quantiles), rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Remove the print line, so that the model chunk only saves the data and the two fits. Then add a new chunk below it that compares the intercept and slope from the two fits: each estimate, its uncertainty, and its 95% interval. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -435,11 +435,11 @@ bind_rows(
 
 ###
 
-With $16 - 2 = 14$ degrees of freedom, classical `95%` confidence intervals widen standard errors by $t_{0.975, 14} = 2.14$ rather than `1.96`, spanning `[1.57, 4.55]` on `growth` alongside the Bayesian `95%` posterior interval `[1.68, 4.46]`. Calling both ranges compatibility or uncertainty intervals emphasizes what analysts actually need: the range of slope values reasonably consistent with the `16` observed elections under the linear model.
+The classical 95% interval for the slope runs from 1.57 to 4.55, and the Bayesian one from 1.68 to 4.46. Either can be called an uncertainty interval: the range of slopes consistent with these 16 elections.
 
 ### Exercise 8
 
-Examine why the likelihood surface and posterior simulations correlate the intercept negatively with the slope. Replace the code in the working chunk to group the `1,000` posterior draws from `fit_hibbs` into `"Flattest 25%"`, `"Middle 50%"`, and `"Steepest 25%"` of `growth` slopes, reporting `n_draws`, `mean_slope`, `mean_intercept`, `vote_at_xbar` (predicted vote at average growth `1.90%`), and the overall posterior correlation `cor_ab` between `(Intercept)` and `growth`, rounded to `2` decimal places. Render.
+Split the posterior draws from `fit_hibbs` into the flattest 25% of slopes, the middle 50%, and the steepest 25%. For each group, show the number of draws, the average slope and intercept, and the predicted vote at average growth, and add the correlation of intercept and slope. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -447,7 +447,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: least-squares-likelihood-and-point-influence-8
 #| echo: false
 learnr2::question(
-  "Examine why the likelihood surface and posterior simulations correlate the intercept negatively with the slope. Replace the code in the working chunk to group the 1,000 posterior draws from fit_hibbs into \"Flattest 25%\", \"Middle 50%\", and \"Steepest 25%\" of growth slopes, reporting n_draws, mean_slope, mean_intercept, vote_at_xbar (predicted vote at average growth 1.90%), and the overall posterior correlation cor_ab between (Intercept) and growth, rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Split the posterior draws from fit_hibbs into the flattest 25% of slopes, the middle 50%, and the steepest 25%. For each group, show the number of draws, the average slope and intercept, and the predicted vote at average growth, and add the correlation of intercept and slope. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -485,11 +485,11 @@ draws_h |>
 
 ###
 
-Every plausible regression line must pass near the data cloud's center `(1.90%, 52.1%)`, so `vote_at_xbar` barely budges (`52.0%`–`52.1%`) across all three groups! Because `15` of `16` elections have positive income growth, tilting the slope steeper (`3.94` vs `2.16`) forces the line to cross `growth = 0` much lower (`44.5%` vs `48.0%`), creating a strong negative inferential correlation ($r = -0.80$).
+Every plausible line passes near the point of means, so the predicted vote at average growth barely moves. A steeper line must then cross zero growth lower, which makes the intercept and slope strongly negatively correlated, at -0.80.
 
 ### Exercise 9
 
-Quantify each individual election's exact influence on the least-squares slope $\hat{b}$. Replace the code in the working chunk to compute both the linear influence formula $(x_i - \bar{x}) / \sum_{j=1}^n (x_j - \bar{x})^2$ (`formula_inf`) and the empirical slope change `plus1_inf` when refitting least squares after adding `+1` percentage point to `vote` in row `i` alone, printing the `3` most negative-influence contests, the contest nearest zero (`2004`), and the `3` most positive-influence contests, rounded to `4` decimal places. Render.
+Measure how much each election moves the least-squares slope when its vote rises by 1 point, both by the influence formula and by refitting. Show the three elections with the most negative influence, 2004, and the three with the most positive. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -497,7 +497,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: least-squares-likelihood-and-point-influence-9
 #| echo: false
 learnr2::question(
-  "Quantify each individual election's exact influence on the least-squares slope b_hat. Replace the code in the working chunk to compute both the linear influence formula (x_i - x_bar) / sum((x_j - x_bar)^2) (formula_inf) and the empirical slope change plus1_inf when refitting least squares after adding +1 percentage point to vote in row i alone, printing the 3 most negative-influence contests, the contest nearest zero (2004), and the 3 most positive-influence contests, rounded to 4 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Measure how much each election moves the least-squares slope when its vote rises by 1 point, both by the influence formula and by refitting. Show the three elections with the most negative influence, 2004, and the three with the most positive. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -527,11 +527,11 @@ hibbs |>
 
 ###
 
-Think of the regression line as a rigid rod attached to each election by vertical springs: lifting `2004` (`growth = 1.72%`, right beside the `1.90%` fulcrum) by `+1%` nudges the slope by just `-0.0061`. Lifting extreme endpoints exerts `13` times as much torque, tilting the slope down by `-0.0783` in recessionary `1980` (`-0.39%` growth) and up by `+0.0792` in booming `1964` (`4.21%` growth).
+Raising the vote in 2004, near average growth, moves the slope by only -0.0061. The same change in 1980 or 1964, at the extremes of growth, moves it about 13 times as much.
 
 ### Exercise 10
 
-Make a rough scatterplot of `vote` against `growth` in `hibbs` showing `50` posterior regression lines drawn from `fit_hibbs`, the ordinary least-squares line, a vertical dashed line at average `growth`, and election points sized by their absolute slope influence. Render.
+Plot `vote` against `growth` with 50 posterior lines from `fit_hibbs`, the least-squares line, a dashed line at average growth, and points sized by their influence on the slope. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -539,7 +539,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: least-squares-likelihood-and-point-influence-10
 #| echo: false
 learnr2::question(
-  "Make a rough scatterplot of vote against growth in hibbs showing 50 posterior regression lines drawn from fit_hibbs, the ordinary least-squares line, a vertical dashed line at average growth, and election points sized by their absolute slope influence. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Plot vote against growth with 50 posterior lines from fit_hibbs, the least-squares line, a dashed line at average growth, and points sized by their influence on the slope. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -576,11 +576,11 @@ ggplot(hibbs_inf, aes(x = growth, y = vote)) +
 
 ###
 
-Notice the bowtie geometry of the `50` Bayesian draws: uncertainty is narrowest right at the vertical dashed line (`1.90%` mean growth) and widens symmetrically toward the left and right edges, where high-leverage contests simultaneously govern the slope and widen extrapolation intervals.
+The 50 posterior lines are closest together at average growth and fan out toward both edges. The elections at the edges have the most influence on the slope.
 
 ### Exercise 11
 
-Polish that scatterplot into a publication-ready graphic. Color each election by its signed slope influence (`red` for negative left-side leverage, `gray` near zero, `blue` for positive right-side leverage) and size points by absolute influence, overlay `50` light-blue posterior lines, the dark-navy least-squares line, dashed/dotted crosshairs at `(1.90%, 52.1%)`, and non-overlapping `year` labels, format both axes as percentages (`scale = 1`), apply `theme_minimal()`, and add a title, a takeaway subtitle citing the `-0.80` intercept-slope correlation and `13x` leverage gap between `1980`/`1964` and `2004`, readable axis and legend titles, and a source caption. Render.
+Finish the plot. Color and size the points by their influence on the slope, mark the point of means, label each point by `year`, and show both axes as percentages. Add a title, a subtitle that states the main finding, axis and legend labels, and a caption giving the source. Give it a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -588,7 +588,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: least-squares-likelihood-and-point-influence-11
 #| echo: false
 learnr2::question(
-  "Polish that scatterplot into a publication-ready graphic. Color each election by its signed slope influence (red for negative left-side leverage, gray near zero, blue for positive right-side leverage) and size points by absolute influence, overlay 50 light-blue posterior lines, the dark-navy least-squares line, dashed/dotted crosshairs at (1.90%, 52.1%), and non-overlapping year labels, format both axes as percentages (scale = 1), apply theme_minimal(), and add a title, a takeaway subtitle citing the -0.80 intercept-slope correlation and 13x leverage gap between 1980/1964 and 2004, readable axis and legend titles, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Finish the plot. Color and size the points by their influence on the slope, mark the point of means, label each point by year, and show both axes as percentages. Add a title, a subtitle that states the main finding, axis and legend labels, and a caption giving the source. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -655,9 +655,34 @@ ggplot(hibbs_inf, aes(x = growth, y = vote)) +
 
 ###
 
-High horizontal distance $|x_i - \bar{x}|$ is pure potential energy (*leverage*): when endpoint contests like `1980` (`44.7%`) and `1964` (`61.3%`) land right along the linear trend, they stabilize $\hat{b}$ cleanly. When an extreme vertical outlier lands near an edge of $x$, however, squared-error loss hands that single anomalous row massive control over the entire line.
+An election far from average growth has high *leverage*. When it lies close to the trend, as 1980 and 1964 do, it steadies the slope, but an outlier in that position would control the whole line.
 
 ### Exercise 12
+
+Describe what this graphic shows.
+
+```{r}
+#| label: least-squares-likelihood-and-point-influence-12
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The graphic shows the 16 elections with 50 posterior lines and the least-squares line, all pivoting around the point of means, 1.90% growth and 52.1% vote. The elections at the edges, 1980 and 1964, pull on the slope 13 times as hard as 2004 in the middle.
+
+###
+
+Leverage depends only on how far a point's predictor lies from the average. Whether that leverage steadies the line or distorts it depends on how far the point's outcome lies from the trend.
+
+### Exercise 13
 
 Commit `analysis.qmd` with the message below, and push.
 
@@ -668,7 +693,7 @@ Fit election regressions and quantify point influence
 In the bash Terminal, run `git log --oneline -3`. CP/CR.
 
 ```{r}
-#| label: least-squares-likelihood-and-point-influence-12
+#| label: least-squares-likelihood-and-point-influence-13
 #| echo: false
 learnr2::question(
   "Commit analysis.qmd with the message below, and push. Fit election regressions and quantify point influence In the bash Terminal, run git log --oneline -3. CP/CR.",
@@ -687,15 +712,15 @@ fitting-regression $ git log --oneline -3
 
 ###
 
-Every postwar election residual stayed within `8` percentage points of the fitted line, making normal errors a reasonable approximation. Physical and social measurements routinely contain gross recording or instrument shocks that put squared-error loss to a much harsher test.
+Every election's residual is within 8 points of the line, so normal errors are a fair approximation here. Many measurements contain gross recording errors, which test squared-error loss much harder.
 
 ## Outliers, loss functions, and robust estimation
 
-In `1882`, astronomer Simon Newcomb timed light pulses bouncing `7,442` meters round-trip between Fort Myer and the Washington Monument across `66` sequential trials (`newcomb` in **MASS**, coded in nanoseconds above `24,800` ns, where modern physics places the true passage time at `33.02` ns). This section tests how ordinary least squares, Gaussian Bayesian regression, and Huber M-estimation respond when two extreme negative outliers collide with edge leverage.
+In 1882, the astronomer Simon Newcomb timed light over a round trip of 7,442 meters in 66 trials, stored as `newcomb` in **MASS**. This section compares how least squares, Bayesian regression, and robust regression handle the two extreme outliers in his data.
 
 ### Exercise 1
 
-Start a new chunk in `analysis.qmd` that builds a two-column tibble (`trial` from `1` to `66` and `passage_time` as numeric values from **MASS**'s `newcomb` dataset) and prints the `10` lowest measurements ordered by `passage_time`. Render.
+Start a new chunk that makes a table of `newcomb`, with a trial number from 1 to 66 and the passage time, and prints the 10 lowest passage times. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -703,7 +728,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: outliers-loss-functions-and-robust-estimation-1
 #| echo: false
 learnr2::question(
-  "Start a new chunk in analysis.qmd that builds a two-column tibble (trial from 1 to 66 and passage_time as numeric values from MASS's newcomb dataset) and prints the 10 lowest measurements ordered by passage_time. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Start a new chunk that makes a table of newcomb, with a trial number from 1 to 66 and the passage time, and prints the 10 lowest passage times. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -724,11 +749,11 @@ tibble(
 
 ###
 
-Sixty-four of Newcomb's `66` trials fall cleanly between `16` and `40` nanoseconds above `24,800` ns, yet `trial = 2` (`-44`) and `trial = 54` (`-2`) sit `60` and `18` nanoseconds below the next lowest reading (`16`)! Worse still for regression against measurement order, the most extreme outlier (`-44`) sits at `trial = 2`, right at the far-left boundary of `1:66`.
+Times are in nanoseconds above 24,800, and most trials fall between 16 and 40. Trial 2 reads -44 and trial 54 reads -2, far below the rest.
 
 ### Exercise 2
 
-Compare classical and outlier-resistant summaries of `passage_time` before fitting regression lines. Replace the code in that chunk to compute `n_trials`, `mean_time`, `median_time`, `sd_time`, and `mad_time` across `"All 66 trials"` versus `"64 positive trials"` (filtering `passage_time > 0`), rounded to `2` decimal places. Render.
+Compare the mean, median, standard deviation, and MAD SD of the passage times for all 66 trials and for the 64 positive ones. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -736,7 +761,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: outliers-loss-functions-and-robust-estimation-2
 #| echo: false
 learnr2::question(
-  "Compare classical and outlier-resistant summaries of passage_time before fitting regression lines. Replace the code in that chunk to compute n_trials, mean_time, median_time, sd_time, and mad_time across \"All 66 trials\" versus \"64 positive trials\" (filtering passage_time > 0), rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Compare the mean, median, standard deviation, and MAD SD of the passage times for all 66 trials and for the 64 positive ones. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -766,11 +791,11 @@ bind_rows(
 
 ###
 
-Just two negative readings drag `mean_time` down by `1.6` nanoseconds (`26.2` vs `27.8`) and more than double `sd_time` from `5.08` to `10.75` nanoseconds! Meanwhile, `median_time` (`27.0` vs `27.5`) and `mad_time` (`4.45` vs `5.19`) barely flinch because rank- and quantile-based summaries ignore how far extreme tail values wander.
+Two negative readings pull the mean down from 27.8 to 26.2 and more than double the standard deviation. The median and MAD SD barely change, because they ignore how far the extreme values lie.
 
 ### Exercise 3
 
-Contrast squared-error loss $\sum (y_i - \mu)^2$ against absolute-deviation loss $\sum |y_i - \mu|$ across candidate center values `mu`. Replace the code in that chunk to evaluate `mu` at `24`, `25`, `26`, the exact `66`-trial mean, `27`, `28`, and `29`, computing `sq_error_sum`, the percentage of total squared error contributed by `trial = 2` (`-44`) alone (`trial2_sq_pct`), and `abs_error_sum`, rounding `mu` to `2` decimal places and the remaining columns to `1` decimal place. Render.
+For candidate centers of 24, 25, 26, the mean, 27, 28, and 29, compute the sum of squared errors, the percentage of it that comes from trial 2 alone, and the sum of absolute errors. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -778,7 +803,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: outliers-loss-functions-and-robust-estimation-3
 #| echo: false
 learnr2::question(
-  "Contrast squared-error loss sum((y_i - mu)^2) against absolute-deviation loss sum(|y_i - mu|) across candidate center values mu. Replace the code in that chunk to evaluate mu at 24, 25, 26, the exact 66-trial mean, 27, 28, and 29, computing sq_error_sum, the percentage of total squared error contributed by trial = 2 (-44) alone (trial2_sq_pct), and abs_error_sum, rounding mu to 2 decimal places and the remaining columns to 1 decimal place. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "For candidate centers of 24, 25, 26, the mean, 27, 28, and 29, compute the sum of squared errors, the percentage of it that comes from trial 2 alone, and the sum of absolute errors. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -805,11 +830,11 @@ tibble(mu = sort(c(24, 25, 26, mean(y_nc), 27, 28, 29))) |>
 
 ###
 
-At the squared-error minimum (`mu = 26.21`, `sq_error_sum = 7505.1`), that single anomalous row `trial = 2` contributes `(-44 - 26.21)^2 = 4,929.8`—an astonishing `65.7%` of the entire `66`-trial sum of squares! Minimizing absolute deviations (`abs_error_sum = 350.0` at the median `mu = 27`) penalizes `-44` linearly (`71` out of `350`, or `20.3%`), preventing one bad reading from dominating `65` others.
+At the mean, 26.21, trial 2 alone contributes 65.7% of the squared error. Absolute error penalizes it far less, so one bad reading cannot outweigh the other 65.
 
 ### Exercise 4
 
-Now test whether Newcomb's measurements drifted systematically across the `66` sequential runs under three regression estimators. Replace the code in that chunk so it stores `newcomb_df` (`trial` and `passage_time`), fits ordinary least squares `ols_newcomb`, Huber M-estimation robust regression `rlm_newcomb` (**MASS**), and Gaussian Bayesian regression `bayes_newcomb` (**rstanarm**, `2` chains, `1,000` iterations, `refresh = 0`, `seed = 1`) of `passage_time` on `trial`, and prints `bayes_newcomb` to `3` decimal places. Render.
+Save the data as `newcomb_df`, and regress passage time on trial number three ways: least squares as `ols_newcomb`, robust regression from **MASS** as `rlm_newcomb`, and **rstanarm** as `bayes_newcomb`, with 2 chains of 1,000 iterations, a seed of 1, and no progress messages. Print `bayes_newcomb` to 3 decimal places. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -817,7 +842,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: outliers-loss-functions-and-robust-estimation-4
 #| echo: false
 learnr2::question(
-  "Now test whether Newcomb's measurements drifted systematically across the 66 sequential runs under three regression estimators. Replace the code in that chunk so it stores newcomb_df (trial and passage_time), fits ordinary least squares ols_newcomb, Huber M-estimation robust regression rlm_newcomb (MASS), and Gaussian Bayesian regression bayes_newcomb (rstanarm, 2 chains, 1,000 iterations, refresh = 0, seed = 1) of passage_time on trial, and prints bayes_newcomb to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Save the data as newcomb_df, and regress passage time on trial number three ways: least squares as ols_newcomb, robust regression from MASS as rlm_newcomb, and rstanarm as bayes_newcomb, with 2 chains of 1,000 iterations, a seed of 1, and no progress messages. Print bayes_newcomb to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -847,11 +872,11 @@ print(bayes_newcomb, digits = 3)
 
 ###
 
-Default Bayesian regression (`bayes_newcomb`) estimates `(Intercept) = 24.186` (`MAD_SD = 2.607`), `trial = 0.064` (`MAD_SD = 0.070`), and `sigma = 10.809`! Switching from classical estimation to Bayesian sampling does *not* make a regression outlier-resistant when both models assume the exact same Gaussian (squared-error) likelihood.
+The Bayesian fit gives a slope of 0.064 and a sigma of 10.809. A Bayesian fit is no more resistant to outliers than least squares when it assumes the same normal errors.
 
 ### Exercise 5
 
-Remove `print(bayes_newcomb, digits = 3)` from that model chunk so `newcomb_df`, `ols_newcomb`, `rlm_newcomb`, and `bayes_newcomb` stay stored silently, then add a new working chunk below it comparing `(Intercept)` and `trial` across four models—`"OLS (all 66)"`, `"Gaussian Bayes (all 66)"`, `"Huber robust (all 66)"`, and `"OLS without 2 outliers (64)"`—with `estimate`, `uncertainty`, and `95%` intervals (`low_95`, `high_95`) rounded to `3` decimal places. Render.
+Remove the print line, so that the model chunk only saves the data and the fits. Then add a new chunk below it that compares the intercept and slope, with uncertainty and 95% intervals, from least squares, the Bayesian fit, the robust fit, and least squares without the 2 negative trials. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -859,7 +884,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: outliers-loss-functions-and-robust-estimation-5
 #| echo: false
 learnr2::question(
-  "Remove print(bayes_newcomb, digits = 3) from that model chunk so newcomb_df, ols_newcomb, rlm_newcomb, and bayes_newcomb stay stored silently, then add a new working chunk below it comparing (Intercept) and trial across four models---\"OLS (all 66)\", \"Gaussian Bayes (all 66)\", \"Huber robust (all 66)\", and \"OLS without 2 outliers (64)\"---with estimate, uncertainty, and 95% intervals (low_95, high_95) rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Remove the print line, so that the model chunk only saves the data and the fits. Then add a new chunk below it that compares the intercept and slope, with uncertainty and 95% intervals, from least squares, the Bayesian fit, the robust fit, and least squares without the 2 negative trials. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -919,11 +944,11 @@ bind_rows(
 
 ###
 
-Both Gaussian models (`"OLS (all 66)"` and `"Gaussian Bayes (all 66)"`) get dragged down to a `24.2` intercept and tilted up to `+0.060`–`+0.064` ns/trial (`4.0` ns across `66` runs) with doubled standard errors (`2.68` and `0.070`). Without manually deleting any rows, `"Huber robust (all 66)"` recovers a flat `-0.003` slope (`SE = 0.035`) and `27.5` intercept (`SE = 1.33`), nearly matching clean `64`-trial least squares (`28.1` and `-0.009`)!
+Both normal-error fits tilt upward, to a slope of about 0.06, with large standard errors. The robust fit, with no rows deleted, gives a flat slope of -0.003, close to least squares without the outliers.
 
 ### Exercise 6
 
-Compare residual scale estimates across those four models alongside `66`-fold leave-one-out cross-validated root-mean-square error for ordinary least squares. Replace the code in the working chunk to print a five-row summary tibble (`estimator` and `scale_ns`, rounded to `2` decimal places). Render.
+Compare five estimates of the residual scale: the least-squares residual standard deviation, the Bayesian sigma, the leave-one-out cross-validation error for least squares, least squares without the 2 outliers, and the robust fit's scale. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -931,7 +956,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: outliers-loss-functions-and-robust-estimation-6
 #| echo: false
 learnr2::question(
-  "Compare residual scale estimates across those four models alongside 66-fold leave-one-out cross-validated root-mean-square error for ordinary least squares. Replace the code in the working chunk to print a five-row summary tibble (estimator and scale_ns, rounded to 2 decimal places). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Compare five estimates of the residual scale: the least-squares residual standard deviation, the Bayesian sigma, the leave-one-out cross-validation error for least squares, least squares without the 2 outliers, and the robust fit's scale. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -970,11 +995,11 @@ tibble(
 
 ###
 
-Every squared-error scale estimate—in-sample OLS (`10.82` ns), Gaussian Bayesian `sigma` (`10.81` ns), and leave-one-out RMSE (`11.12` ns)—is more than twice the true `5.12` ns scatter of the `64` normal runs! Huber M-estimation estimates scale from median absolute residuals (`s = 5.02` ns), preventing two corrupted readings from inflating uncertainty intervals across the rest of the experiment.
+Every squared-error estimate is more than twice the 5.12 nanoseconds of scatter among the 64 good trials. The robust fit estimates its scale from the median absolute residual, so it gives 5.02.
 
 ### Exercise 7
 
-See how Huber M-estimation blends quadratic loss near the center with absolute-deviation loss in the tails via iteratively reweighted least squares. Replace the code in the working chunk to attach fitted values (`fitted_rlm`), residuals (`resid_rlm`), and final Huber weights (`huber_weight`) from `rlm_newcomb` to `newcomb_df`, sort from smallest to largest weight, and print the `8` most downweighted trials rounded to `3` decimal places. Render.
+Add the robust fit's fitted values, residuals, and final weights to the data, and show the 8 trials with the smallest weights. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -982,7 +1007,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: outliers-loss-functions-and-robust-estimation-7
 #| echo: false
 learnr2::question(
-  "See how Huber M-estimation blends quadratic loss near the center with absolute-deviation loss in the tails via iteratively reweighted least squares. Replace the code in the working chunk to attach fitted values (fitted_rlm), residuals (resid_rlm), and final Huber weights (huber_weight) from rlm_newcomb to newcomb_df, sort from smallest to largest weight, and print the 8 most downweighted trials rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Add the robust fit's fitted values, residuals, and final weights to the data, and show the 8 trials with the smallest weights. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1006,19 +1031,44 @@ newcomb_df |>
 
 ###
 
-Huber's loss keeps full least-squares efficiency (`huber_weight = 1`) for the `53` trials within $1.345 \times 5.02 = 6.75$ ns of the line, then smoothly scales weights down as $6.75 / |r_i|$ for larger residuals. Rather than forcing an arbitrary all-or-nothing deletion rule, `trial = 2` (`resid_rlm = -71.5`) receives `9.4%` weight (`0.094`) and `trial = 54` (`-29.3`) receives `23.0%` weight (`0.230`).
+The robust fit, Huber's method, gives full weight to the 53 trials within 6.75 nanoseconds of the line and less weight to the rest. Trial 2 gets a weight of 0.094 instead of being deleted outright.
 
 ### Exercise 8
 
-Measure each trial's empirical deletion influence on the slope under ordinary least squares versus Huber robust regression. Replace the code in the working chunk to refit both models `66` times (omitting one row per fold), compute how much including row `i` shifts each slope (`ols_slope_drop` and `rlm_slope_drop`, defined as full-sample slope minus leave-one-out slope), and print the `6` rows with the largest absolute `ols_slope_drop` rounded to `4` decimal places. Render.
-
-In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+In your own words, how does robust regression treat an outlier?
 
 ```{r}
 #| label: outliers-loss-functions-and-robust-estimation-8
 #| echo: false
 learnr2::question(
-  "Measure each trial's empirical deletion influence on the slope under ordinary least squares versus Huber robust regression. Replace the code in the working chunk to refit both models 66 times (omitting one row per fold), compute how much including row i shifts each slope (ols_slope_drop and rlm_slope_drop, defined as full-sample slope minus leave-one-out slope), and print the 6 rows with the largest absolute ols_slope_drop rounded to 4 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "In your own words, how does robust regression treat an outlier?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+Robust regression gives points far from the line less weight instead of deleting them. Newcomb's trial 2 kept a weight of only 0.094, so it could not pull the line far.
+
+###
+
+Least squares gives every point full weight, so one wild point can move the line a long way. Robust regression limits how hard any single point can pull.
+
+### Exercise 9
+
+For each trial, refit least squares and the robust regression without it, and show how much including the trial changes each slope. Print the 6 trials that move the least-squares slope most. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: outliers-loss-functions-and-robust-estimation-9
+#| echo: false
+learnr2::question(
+  "For each trial, refit least squares and the robust regression without it, and show how much including the trial changes each slope. Print the 6 trials that move the least-squares slope most. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1027,7 +1077,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: outliers-loss-functions-and-robust-estimation-8-answer
+#| label: outliers-loss-functions-and-robust-estimation-9-answer
 #| echo: true
 b_ols_full <- coef(ols_newcomb)[["trial"]]
 b_rlm_full <- coef(rlm_newcomb)[["trial"]]
@@ -1048,19 +1098,19 @@ newcomb_df |>
 
 ###
 
-Including `trial = 2` (`-44` right at the left edge of `1:66`) shifts the ordinary least-squares slope upward by `+0.0952` ns/trial—flipping a slightly negative `-0.0347` slope among the other `65` runs into `+0.0605`! Under Huber M-estimation, bounded linear tail influence caps `trial = 2`'s pull at `+0.0116` (`8.2` times smaller), no larger than ordinary clean edge runs like `trial = 65` (`-0.0121`).
+Trial 2 alone raises the least-squares slope by 0.0952, turning a slightly negative slope into a positive one. In the robust fit its pull is 8.2 times smaller, no bigger than an ordinary trial's.
 
-### Exercise 9
+### Exercise 10
 
-Compare predicted passage times and their standard errors at the start (`trial = 1`), midpoint (`trial = 33.5`), and end (`trial = 66`) of Newcomb's experiment across `"OLS (all 66)"`, `"Gaussian Bayes (all 66)"`, and `"Huber robust (all 66)"`, rounded to `2` decimal places. Render.
+Compare the three models' predicted passage times and standard errors at trial 1, at the midpoint, 33.5, and at trial 66. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: outliers-loss-functions-and-robust-estimation-9
+#| label: outliers-loss-functions-and-robust-estimation-10
 #| echo: false
 learnr2::question(
-  "Compare predicted passage times and their standard errors at the start (trial = 1), midpoint (trial = 33.5), and end (trial = 66) of Newcomb's experiment across \"OLS (all 66)\", \"Gaussian Bayes (all 66)\", and \"Huber robust (all 66)\", rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Compare the three models' predicted passage times and standard errors at trial 1, at the midpoint, 33.5, and at trial 66. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1069,7 +1119,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: outliers-loss-functions-and-robust-estimation-9-answer
+#| label: outliers-loss-functions-and-robust-estimation-10-answer
 #| echo: true
 t_grid <- tibble(trial = c(1, 33.5, 66))
 ols_p <- predict(ols_newcomb, newdata = t_grid, se.fit = TRUE)
@@ -1101,19 +1151,19 @@ bind_rows(
 
 ###
 
-At `trial = 1`, squared-error fits predict `24.24`–`24.27` ns (`SE = 2.55`–`2.62`) before climbing `4` ns to `28.18`–`28.34` at `trial = 66`, whereas Huber robust regression stays steady at `27.51`, `27.40`, and `27.30` ns (`SE = 0.62` at the midpoint)! Even Newcomb's clean `27.4` ns cluster sits `5.6` ns below the modern `33.02` ns truth—a reminder that neither robust loss nor larger samples can remove systematic physical bias in an experimental apparatus.
+The squared-error fits climb about 4 nanoseconds over the experiment, while the robust fit stays near 27.4. Even that is well below the modern value of 33.02, a bias in the apparatus that no fitting method can remove.
 
-### Exercise 10
+### Exercise 11
 
-Make a rough scatterplot of `passage_time` against `trial` across all `66` runs overlaid with the three fitted regression lines (`"OLS (squared loss)"`, `"Gaussian Bayes (stan_glm)"`, and `"Huber robust (MASS::rlm)"`) distinguished by color and line type. Render.
+Plot passage time against trial number for all 66 trials, with the three fitted lines told apart by color and line type. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: outliers-loss-functions-and-robust-estimation-10
+#| label: outliers-loss-functions-and-robust-estimation-11
 #| echo: false
 learnr2::question(
-  "Make a rough scatterplot of passage_time against trial across all 66 runs overlaid with the three fitted regression lines (\"OLS (squared loss)\", \"Gaussian Bayes (stan_glm)\", and \"Huber robust (MASS::rlm)\") distinguished by color and line type. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Plot passage time against trial number for all 66 trials, with the three fitted lines told apart by color and line type. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1124,7 +1174,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: outliers-loss-functions-and-robust-estimation-10-answer
+#| label: outliers-loss-functions-and-robust-estimation-11-answer
 #| echo: true
 #| fig-alt: "Scatterplot of Simon Newcomb's 66 light-passage time measurements against trial sequence number (1 to 66), showing 64 points clustered between 16 and 40 nanoseconds and two extreme low outliers at trial 2 (-44) and trial 54 (-2). Both the OLS and Gaussian Bayesian lines tilt upward from 24.2 to 28.3 because of trial 2, whereas the Huber robust line runs horizontally through the center of the main cloud at 27.4."
 nc_draws <- as_tibble(as.matrix(bayes_newcomb))
@@ -1148,19 +1198,19 @@ ggplot(newcomb_df, aes(x = trial, y = passage_time)) +
 
 ###
 
-Seeing all three lines over the raw data exposes the core lesson immediately: `"OLS (squared loss)"` and `"Gaussian Bayes (stan_glm)"` sit almost directly on top of one another, tilted away from the main `64`-trial cloud by `trial = 2` (`-44`), while `"Huber robust (MASS::rlm)"` slices cleanly along the horizontal center of the valid measurements.
+The least-squares and Bayesian lines lie almost on top of each other, both tilted by trial 2. The robust line runs flat through the middle of the good trials.
 
-### Exercise 11
+### Exercise 12
 
-Polish that three-model comparison into a publication-ready graphic. Distinguish heavily downweighted outliers (`w < 0.5`) from standard observations (`w >= 0.5`) by point shape, label `"Trial 2 (-44 ns)"` and `"Trial 54 (-2 ns)"` directly on the canvas, add a dotted horizontal reference line at the modern `33.02` ns speed-of-light benchmark, format the y-axis with `" ns"` suffixes, apply `theme_minimal()` with legends stacked cleanly at the top, and add a title, a takeaway subtitle citing the `+0.061` (`SE = 0.070`) versus `-0.003` (`SE = 0.035`) slopes and `w = 0.094` weight on `Trial 2`, readable axis titles, and a source caption. Render.
+Finish the plot. Give the heavily downweighted points their own shape, label the two outliers, add a dotted line at the modern value of 33.02 nanoseconds, and show the y-axis in nanoseconds, with the legends on top. Add a title, a subtitle that states the main finding, axis labels, and a caption giving the source. Give it a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: outliers-loss-functions-and-robust-estimation-11
+#| label: outliers-loss-functions-and-robust-estimation-12
 #| echo: false
 learnr2::question(
-  "Polish that three-model comparison into a publication-ready graphic. Distinguish heavily downweighted outliers (w < 0.5) from standard observations (w >= 0.5) by point shape, label \"Trial 2 (-44 ns)\" and \"Trial 54 (-2 ns)\" directly on the canvas, add a dotted horizontal reference line at the modern 33.02 ns speed-of-light benchmark, format the y-axis with \" ns\" suffixes, apply theme_minimal() with legends stacked cleanly at the top, and add a title, a takeaway subtitle citing the +0.061 (SE = 0.070) versus -0.003 (SE = 0.035) slopes and w = 0.094 weight on Trial 2, readable axis titles, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Finish the plot. Give the heavily downweighted points their own shape, label the two outliers, add a dotted line at the modern value of 33.02 nanoseconds, and show the y-axis in nanoseconds, with the legends on top. Add a title, a subtitle that states the main finding, axis labels, and a caption giving the source. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1171,7 +1221,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: outliers-loss-functions-and-robust-estimation-11-answer
+#| label: outliers-loss-functions-and-robust-estimation-12-answer
 #| echo: true
 #| fig-alt: "Scatterplot of Simon Newcomb's 66 1882 speed-of-light trials (in nanoseconds above 24,800 ns) across trials 1 to 66, comparing OLS, Gaussian Bayesian, and Huber robust regression lines against a dotted 33.02 ns modern benchmark. Trial 2 (-44 ns, Huber weight 0.094) pulls both Gaussian lines up to +0.061 ns/trial (SE = 0.070), while Huber robust regression stays flat at -0.003 ns/trial (SE = 0.035) along 27.4 ns."
 nc_draws <- as_tibble(as.matrix(bayes_newcomb))
@@ -1241,13 +1291,38 @@ ggplot(nc_plot_df, aes(x = trial, y = passage_time)) +
 
 ###
 
-Choosing between fitting routines means choosing both an uncertainty engine and an error loss function: **rstanarm** propagates parameter uncertainty cleanly through simulations, while replacing squared-error penalties with heavy-tailed or Huber loss protects slopes and standard errors when extreme observations strike high-leverage positions.
+Choosing a fitting method means choosing a loss function as well as a way to express uncertainty. **rstanarm** handles the uncertainty, and a robust loss protects the line when an outlier sits at the edge of the data.
+
+### Exercise 13
+
+Describe what this graphic shows.
+
+```{r}
+#| label: outliers-loss-functions-and-robust-estimation-13
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The graphic shows Newcomb's 66 trials with three fitted lines. Trial 2, at -44 nanoseconds, pulls the least-squares and Bayesian lines up to a slope of 0.061, while the robust line, which gives trial 2 a weight of 0.094, stays flat at -0.003.
+
+###
+
+Newcomb's two outliers stand out at once in a plot. Plotting the data before trusting a fitted line is a quick way to catch outliers like these.
 
 ## Summary
 
-This tutorial covered Chapter 8: Fitting Regression Models from [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/) by [Andrew Gelman](https://sites.stat.columbia.edu/gelman/), Jennifer Hill, and Aki Vehtari. You have learned how ordinary least squares, maximum likelihood, robust loss functions, and Bayesian simulation estimate linear regressions and respond to high-leverage observations and extreme outliers.
+This tutorial covered Chapter 8: Fitting Regression Models from [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/) by [Andrew Gelman](https://sites.stat.columbia.edu/gelman/), Jennifer Hill, and Aki Vehtari. You learned how least squares, maximum likelihood, and Bayesian simulation fit a regression, and how a robust fit protects the line from extreme outliers.
 
-For further reading on regression loss functions, historical measurement outliers, and compatibility intervals, see Stephen Stigler's [*Do Robust Estimators Work with Real Data?*](https://doi.org/10.1214/aos/1176343997) in *The Annals of Statistics*, Andrew Gelman and Sander Greenland's [*Are Confidence Intervals Better Termed "Uncertainty Intervals"?*](https://doi.org/10.1136/bmj.l5381) in *BMJ*, and the [**rstanarm** continuous linear models vignette](https://mc-stan.org/rstanarm/articles/continuous.html).
+For more, see Stephen Stigler's [*Do Robust Estimators Work with Real Data?*](https://doi.org/10.1214/aos/1176343997) in *The Annals of Statistics*, Andrew Gelman and Sander Greenland's [*Are Confidence Intervals Better Termed "Uncertainty Intervals"?*](https://doi.org/10.1136/bmj.l5381) in *BMJ*, and the [**rstanarm** continuous linear models vignette](https://mc-stan.org/rstanarm/articles/continuous.html).
 
 ### Exercise 1
 
@@ -1271,7 +1346,7 @@ Your answer should look like `https://github.com/your-github-username/fitting-re
 
 ###
 
-Your completed Quarto analysis connects classical least-squares algebra (`3.06` election slope, `198.27` minimum RSS, and `13x` endpoint leverage in `1980` and `1964`) with outlier-resistant Huber M-estimation on Newcomb's `1882` speed-of-light runs (`-0.003` vs `+0.061` ns/trial and halved standard errors).
+Least squares, maximum likelihood, and Bayesian regression agree when the errors are normal and the data are clean. The choice of method matters most when an outlier sits at the edge of the data.
 
 ### Exercise 2
 
@@ -1299,7 +1374,7 @@ Your answer should look like `https://your-github-username.github.io/fitting-reg
 
 ###
 
-The next tutorial, "Prediction and Bayesian Inference," uses posterior simulations from fitted regression models to separate expected-line ribbons from single-observation forecast intervals and combine noisy data with informative priors.
+Robust regression downweights outliers but keeps them in the data. That avoids an all-or-nothing rule for deleting points by hand.
 
 ## Your Answers
 
