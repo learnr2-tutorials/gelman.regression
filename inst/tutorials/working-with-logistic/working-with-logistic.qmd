@@ -565,7 +565,7 @@ Even jittered, 3,020 points of 0 and 1 form two dense bands that hide how the sw
 
 ### Exercise 12
 
-Improve the plot. Show the share who switched in 12 bins of `arsenic`, for walks under 50 meters and 50 meters or more, with a curve for each from a model using log arsenic. Use percentages on the y-axis, put the legend on top, and add a title, axis labels, a subtitle that states the main finding, and a source caption. Give it a minimal theme. Render.
+Improve the plot. Show the share who switched in 12 bins of `arsenic`, for walks under 50 meters and 50 meters or more, with a curve for each from a model using log arsenic. Add a title, a subtitle with the main finding, axis labels, a source caption, and a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -573,7 +573,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: centering-interactions-and-averaging-predictive-comparisons-12
 #| echo: false
 learnr2::question(
-  "Improve the plot. Show the share who switched in 12 bins of arsenic, for walks under 50 meters and 50 meters or more, with a curve for each from a model using log arsenic. Use percentages on the y-axis, put the legend on top, and add a title, axis labels, a subtitle that states the main finding, and a source caption. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Show the share who switched in 12 bins of arsenic, for walks under 50 meters and 50 meters or more, with a curve for each from a model using log arsenic. Add a title, a subtitle with the main finding, axis labels, a source caption, and a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1271,7 +1271,7 @@ Two low bins fall below -0.20, the middle bins form a hump of positive residuals
 
 ### Exercise 12
 
-Improve the plot. Show the linear and log `arsenic` models side by side, color the bins beyond two standard errors, and draw the bounds as dashed lines. Show the y-axis in percentage points, put the legend on top, and add a title, axis labels, a subtitle that states the main finding, and a source caption. Give it a minimal theme. Render.
+Improve the plot. Show the linear and log `arsenic` models side by side, and color the bins beyond two standard errors. Add a title, a subtitle with the main finding, axis labels, a source caption, and a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -1279,7 +1279,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: evaluating-discrete-predictions-and-binned-residuals-12
 #| echo: false
 learnr2::question(
-  "Improve the plot. Show the linear and log arsenic models side by side, color the bins beyond two standard errors, and draw the bounds as dashed lines. Show the y-axis in percentage points, put the legend on top, and add a title, axis labels, a subtitle that states the main finding, and a source caption. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Show the linear and log arsenic models side by side, and color the bins beyond two standard errors. Add a title, a subtitle with the main finding, axis labels, a source caption, and a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,

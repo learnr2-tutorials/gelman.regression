@@ -688,7 +688,7 @@ A Bayesian estimate combines a prior estimate and a data estimate, weighting eac
 
 ### Exercise 1
 
-Add a new working chunk that combines a prior estimate with a data estimate, weighting each by its precision, in the three cases below. Show the data's weight, the combined estimate, and its standard error. Render.
+Add a new working chunk that applies this precision weighting to the three cases below. Show the data's weight, the combined estimate, and its standard error. Render.
 
 - A forecast of 52.4% (standard error 4.1) and a poll of 400 voters, 190 of whom back the incumbent.
 - The same forecast and a noisy poll of 47.5% (standard error 7.5).
@@ -700,7 +700,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: prior-information-and-bayesian-shrinkage-1
 #| echo: false
 learnr2::question(
-  "Add a new working chunk that combines a prior estimate with a data estimate, weighting each by its precision, in the three cases below. Show the data's weight, the combined estimate, and its standard error. Render. A forecast of 52.4% (standard error 4.1) and a poll of 400 voters, 190 of whom back the incumbent. The same forecast and a noisy poll of 47.5% (standard error 7.5). A prior of 0 (standard error 0.25) and a survey estimate of 8.0 (standard error 3.0) for the extra percent of girls born to the most attractive parents. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Add a new working chunk that applies this precision weighting to the three cases below. Show the data's weight, the combined estimate, and its standard error. Render. A forecast of 52.4% (standard error 4.1) and a poll of 400 voters, 190 of whom back the incumbent. The same forecast and a noisy poll of 47.5% (standard error 7.5). A prior of 0 (standard error 0.25) and a survey estimate of 8.0 (standard error 3.0) for the extra percent of girls born to the most attractive parents. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )

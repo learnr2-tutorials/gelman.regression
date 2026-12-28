@@ -1202,7 +1202,7 @@ The least-squares and Bayesian lines lie almost on top of each other, both tilte
 
 ### Exercise 12
 
-Finish the plot. Give the heavily downweighted points their own shape, label the two outliers, add a dotted line at the modern value of 33.02 nanoseconds, and show the y-axis in nanoseconds, with the legends on top. Add a title, a subtitle that states the main finding, axis labels, and a caption giving the source. Give it a minimal theme. Render.
+Finish the plot. Give the heavily downweighted points their own shape, label the two outliers, and add a dotted line at the modern value of 33.02 nanoseconds. Add a title, a subtitle with the main finding, axis labels, a source caption, and a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -1210,7 +1210,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: outliers-loss-functions-and-robust-estimation-12
 #| echo: false
 learnr2::question(
-  "Finish the plot. Give the heavily downweighted points their own shape, label the two outliers, add a dotted line at the modern value of 33.02 nanoseconds, and show the y-axis in nanoseconds, with the legends on top. Add a title, a subtitle that states the main finding, axis labels, and a caption giving the source. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Finish the plot. Give the heavily downweighted points their own shape, label the two outliers, and add a dotted line at the modern value of 33.02 nanoseconds. Add a title, a subtitle with the main finding, axis labels, a source caption, and a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
